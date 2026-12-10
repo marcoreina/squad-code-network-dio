@@ -9,6 +9,7 @@ previews/
 
 # Node / Python
 node_modules/
+build/
 __pycache__/
 *.py[cod]
 

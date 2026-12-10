@@ -1,0 +1,247 @@
+// Unit tests for src/app.js (export toast & dynamic Claude model catalog).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function makeElement(tag = 'div', id = '') {
+  const classes = new Set();
+  const attrs = new Map();
+  const children = [];
+  let html = '';
+  let text = '';
+  return {
+    tagName: tag.toUpperCase(),
+    id,
+    hidden: false,
+    inert: false,
+    disabled: false,
+    value: '',
+    scrollTop: 0,
+    offsetWidth: 100,
+    offsetParent: {},
+    dataset: {},
+    style: { setProperty() {} },
+    children,
+    get lastElementChild() { return children.at(-1) || null; },
+    get innerHTML() { return html; },
+    set innerHTML(v) { html = String(v ?? ''); text = html.replace(/<[^>]*>/g, ''); children.length = 0; },
+    get textContent() { return text; },
+    set textContent(v) { text = String(v ?? ''); html = text; children.length = 0; },
+    classList: {
+      add: (...cs) => cs.forEach(c => c && classes.add(c)),
+      remove: (...cs) => cs.forEach(c => classes.delete(c)),
+      toggle(c, force) {
+        const on = force === undefined ? !classes.has(c) : !!force;
+        if (on) classes.add(c); else classes.delete(c);
+        return on;
+      },
+      contains: c => classes.has(c),
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    append(...nodes) { children.push(...nodes); },
+    insertAdjacentHTML() {},
+    remove() {},
+    click() {},
+    focus() {},
+    scrollIntoView() {},
+    matches: () => false,
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    dispatchEvent: () => true,
+  };
+}
+
+function loadApp() {
+  const byId = new Map();
+  for (const id of [
+    'workspace', 'mapViewport', 'cityCanvas', 'mapNodes', 'homeView', 'projectsView', 'squadsView',
+    'modeIndicator', 'leftHud', 'opsChat', 'rightHud', 'zoomValue', 'storageState',
+    'transmissionStrip', 'operationProgress', 'restoreHud', 'sqPopRoot', 'modalRoot', 'toastRoot', 'importInput',
+  ]) {
+    byId.set(id, makeElement('div', id));
+  }
+
+  const downloads = [];
+  const storage = new Map();
+  const body = makeElement('body');
+  const origAppend = body.append.bind(body);
+  body.append = (...nodes) => {
+    for (const n of nodes) {
+      if (n?.tagName === 'A' && n.download) downloads.push({ name: n.download, href: n.href });
+    }
+    origAppend(...nodes);
+  };
+
+  let blobSeq = 0;
+  const document = {
+    hidden: false,
+    body,
+    documentElement: makeElement('html'),
+    activeElement: body,
+    createElement: tag => makeElement(tag),
+    getElementById: id => byId.get(id) || null,
+    querySelector: sel => (sel.startsWith('#') && !/[\s.[\]:]/.test(sel.slice(1)) ? byId.get(sel.slice(1)) || null : null),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+
+  const SQ3 = Math.sqrt(3);
+  const GRID = 10;
+  const hexDistance = (q1, r1, q2 = 0, r2 = 0) => (Math.abs(q1 - q2) + Math.abs(r1 - r2) + Math.abs(q1 + r1 - q2 - r2)) / 2;
+  const MapNetwork = {
+    GRID,
+    hexDistance,
+    inGrid: h => h && Number.isInteger(h.q) && Number.isInteger(h.r) && hexDistance(h.q, h.r) <= GRID,
+    hexKey: h => h.q + ',' + h.r,
+    hexToWorld: (q, r) => ({ x: SQ3 * (q + r / 2), z: 1.5 * r }),
+    officeSlots: () => [
+      { id: 'CMD-1', room: 'CMD' }, { id: 'CMD-2', room: 'CMD' },
+      { id: 'REC-1', room: 'REC' }, { id: 'REC-2', room: 'REC' },
+      { id: 'A-01', room: 'A' }, { id: 'A-02', room: 'A' }, { id: 'A-03', room: 'A' }, { id: 'A-04', room: 'A' },
+      { id: 'B-01', room: 'B' }, { id: 'B-02', room: 'B' },
+    ],
+    officeRooms: () => [
+      { code: 'CMD', name: 'Sala de Comando' },
+      { code: 'REC', name: 'Reconhecimento' },
+      { code: 'A', name: 'Open Space A' },
+      { code: 'B', name: 'Open Space B' },
+    ],
+    officeOps: { live: () => '', settled: () => true },
+    set() {}, setMode() {}, setInset() {}, ops() {}, home() {}, zoom() {}, rotate() {}, focus() {},
+    isMoving: () => null, cancelMove() {}, onPosition() {}, onCreateAt() {}, onEmptyClick() {}, onRoomClick() {},
+  };
+
+  const sandbox = {
+    console, Date, Math, JSON, Number, String, Boolean, Array, Object, Set, Map, RegExp, Error,
+    DataView, ArrayBuffer, Uint8Array, TextEncoder, TextDecoder, Blob, FormData,
+    crypto: globalThis.crypto,
+    CSS: { escape: s => String(s) },
+    URL: { createObjectURL: () => `blob:test/${++blobSeq}`, revokeObjectURL() {} },
+    localStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: k => storage.delete(k),
+      clear: () => storage.clear(),
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    addEventListener() {},
+    innerWidth: 1600,
+    innerHeight: 900,
+    fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+    PORTRAITS: { commander: 'data:image/jpeg;base64,AA==' },
+    AVATARS: [],
+    MapNetwork,
+    document,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const ctx = vm.createContext(sandbox);
+  for (const rel of ['src/conventions.js', 'src/souls.js', 'src/app.js']) {
+    vm.runInContext(readFileSync(path.join(ROOT, rel), 'utf8'), ctx, { filename: rel });
+  }
+  vm.runInContext(
+    `globalThis.__exports = {
+      CLAUDE_MODELS,
+      claudeModelGroups: typeof claudeModelGroups === 'function' ? claudeModelGroups : null,
+      setClaudeModels: typeof setClaudeModels === 'function' ? setClaudeModels : null,
+      modelInfo,
+      modelLabel,
+      modelHint,
+      modelEffortSupport,
+      modelFieldHTML,
+      normalizeWorkspace,
+      normalizeRuntime,
+      projectExportFiles,
+      exportProject,
+      getState: () => state,
+      getUi: () => ui,
+    };`,
+    ctx,
+  );
+
+  return {
+    ...sandbox.__exports,
+    downloads,
+    toasts: () => byId.get('toastRoot').children.map(el => el.innerHTML.replace(/<[^>]*>/g, '')),
+  };
+}
+
+test('exportProject toast reports the exact number of exported slash commands (3 comandos)', () => {
+  const app = loadApp();
+  const project = app.getState().projects[0];
+  const cmdFiles = app.projectExportFiles(project).filter(f => f.name.startsWith('.claude/commands/'));
+  assert.equal(cmdFiles.length, 3);
+
+  app.exportProject(project.id);
+  assert.equal(app.downloads.length, 1);
+  const messages = app.toasts();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /\b3 comandos\b/);
+  assert.doesNotMatch(messages[0], /\b2 comandos\b/);
+});
+
+test('offline CLAUDE_MODELS fallback uses timeless aliases without hardcoded version pins', () => {
+  const app = loadApp();
+  const ids = app.CLAUDE_MODELS.flatMap(([, items]) => items.map(([id]) => id));
+  for (const alias of ['inherit', 'fable', 'opus', 'sonnet', 'haiku', 'best', 'opusplan', 'opus[1m]', 'sonnet[1m]']) {
+    assert.ok(ids.includes(alias), `fallback CLAUDE_MODELS should include alias "${alias}"`);
+  }
+  const pinned = ids.filter(id => id.startsWith('claude-'));
+  assert.equal(pinned.length, 0, `offline fallback should not hardcode pinned versions, found: ${pinned.join(', ')}`);
+});
+
+test('normalizeWorkspace and normalizeRuntime preserve fable and v5 model IDs verbatim', () => {
+  const app = loadApp();
+  const snap = JSON.parse(JSON.stringify(app.getState()));
+  snap.agents[0].model = 'fable';
+  snap.agents[1].model = 'claude-opus-5-5';
+  snap.agents[2].model = 'claude-fable-5-2';
+  snap.agents[3].model = 'claude-sonnet-5-5';
+  snap.agents[4].model = 'claude-haiku-5-5';
+  snap.settings.runtime.model = 'claude-fable-5-1';
+
+  const normalized = app.normalizeWorkspace(snap);
+  assert.equal(normalized.agents[0].model, 'fable');
+  assert.equal(normalized.agents[1].model, 'claude-opus-5-5');
+  assert.equal(normalized.agents[2].model, 'claude-fable-5-2');
+  assert.equal(normalized.agents[3].model, 'claude-sonnet-5-5');
+  assert.equal(normalized.agents[4].model, 'claude-haiku-5-5');
+  assert.equal(normalized.settings.runtime.model, 'claude-fable-5-1');
+});
+
+test('setClaudeModels updates model catalog, labels, hints, and effort support from live account models', () => {
+  const app = loadApp();
+  assert.equal(typeof app.setClaudeModels, 'function', 'setClaudeModels helper should exist');
+  assert.equal(typeof app.claudeModelGroups, 'function', 'claudeModelGroups helper should exist');
+
+  app.setClaudeModels([
+    { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: 'For complex work', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2', description: 'For your toughest challenges', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5', description: 'Fastest for quick answers', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'claude-haiku-4-5-20251001', resolvedModel: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5', description: 'Fastest for quick answers' },
+  ], { email: 'dev@example.com', subscriptionType: 'Claude Pro' });
+
+  const fable = app.modelInfo('fable');
+  assert.ok(fable, 'fable should be in live catalog');
+  assert.match(fable.label, /Fable 5\.2/i);
+  assert.equal(app.modelEffortSupport('haiku'), true, 'Haiku 5.5 from live account supports effort');
+  assert.equal(app.modelEffortSupport('claude-haiku-4-5-20251001'), false, 'Haiku 4.5 without supportsEffort does not support effort');
+
+  const html = app.modelFieldHTML({ model: 'fable' });
+  assert.match(html, /Fable 5\.2/);
+  assert.match(html, /claude-fable-5-2/);
+});

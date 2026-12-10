@@ -71,6 +71,9 @@ const MAX_BODY = 2 * 1024 * 1024;
 const runs = new Map();
 let maxConcurrent = 2;
 const versionCache = new Map();
+const MODELS_TTL_MS = 15 * 60 * 1000;
+const modelsCache = new Map();
+const modelsInflight = new Map();
 
 /* ---------- helpers ---------- */
 function json(res, status, body) {
@@ -195,6 +198,76 @@ function killTree(child) {
   if (!child || child.exitCode !== null || child.killed) return;
   if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
   else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } }
+}
+
+function claudeAuthFingerprint() {
+  const files = [path.join(HOME, '.claude.json'), path.join(HOME, '.claude', '.credentials.json'), path.join(HOME, '.claude', 'settings.json')];
+  const parts = files.map(f => {
+    try { const st = fs.statSync(f); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
+  });
+  for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) {
+    if (process.env[k]) parts.push(`${k}=${process.env[k].slice(-12)}`);
+  }
+  return parts.join('|');
+}
+
+/** Query Claude Code's `initialize` control handshake for the account's live models (no prompt, zero token cost). */
+async function claudeModels(bin, { refresh = false } = {}) {
+  const resolved = await resolveBin(bin);
+  if (!resolved) return { ok: false, models: [], account: null, cached: false, error: `Executável "${bin}" não encontrado no PATH.` };
+  const fp = claudeAuthFingerprint();
+  const cached = modelsCache.get(resolved);
+  if (!refresh && cached && cached.fp === fp && Date.now() - cached.at < MODELS_TTL_MS) {
+    return { ok: true, ...cached.data, cached: true, resolved };
+  }
+  const key = `${resolved}|${fp}`;
+  if (!refresh && modelsInflight.has(key)) return modelsInflight.get(key);
+
+  const probe = new Promise(resolve => {
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'user'];
+    const child = spawnBin(resolved, args, {
+      cwd: TMP_DIR, windowsHide: true, detached: !IS_WIN,
+      env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'squad-code-bridge' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let out = '', err = '', done = false;
+    const finish = res => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      killTree(child);
+      if (res.ok) modelsCache.set(resolved, { at: Date.now(), fp, data: { models: res.models, account: res.account } });
+      resolve(res);
+    };
+    const timer = setTimeout(() => finish({ ok: false, models: [], account: null, cached: false, resolved, error: 'Tempo limite ao consultar modelos do Claude Code.' }), 12000);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      out += chunk;
+      let nl;
+      while ((nl = out.indexOf('\n')) >= 0) {
+        const line = out.slice(0, nl).trim(); out = out.slice(nl + 1);
+        if (!line) continue;
+        let msg; try { msg = JSON.parse(line); } catch { continue; }
+        if (msg.type === 'control_response' && msg.response?.request_id === 'models') {
+          if (msg.response.subtype !== 'success') {
+            return finish({ ok: false, models: [], account: null, cached: false, resolved, error: msg.response.error || 'Falha ao consultar modelos.' });
+          }
+          const resp = msg.response.response || {};
+          const models = Array.isArray(resp.models) ? resp.models : [];
+          return finish({ ok: true, models, account: resp.account || null, cached: false, resolved });
+        }
+      }
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', d => { err = (err + d).slice(-1500); });
+    child.on('error', e => finish({ ok: false, models: [], account: null, cached: false, resolved, error: e.message }));
+    child.on('close', code => finish({ ok: false, models: [], account: null, cached: false, resolved, error: err.trim() || `claude saiu com código ${code}` }));
+    child.stdin.on('error', () => {});
+    child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } }) + '\n');
+  }).finally(() => { modelsInflight.delete(key); });
+
+  modelsInflight.set(key, probe);
+  return probe;
 }
 
 /* ---------- runs ---------- */
@@ -442,6 +515,7 @@ async function writeSettings(scope, cwd, project, text) {
   const tmp = `${file}.${process.pid}.tmp`;
   await fsp.writeFile(tmp, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
   await fsp.rename(tmp, file);
+  if (scope === 'user') modelsCache.clear();
   return { ok: true, scope, path: file, backup };
 }
 
@@ -494,6 +568,11 @@ async function handle(req, res) {
       const bin = url.searchParams.get('claudePath') || DEFAULT_BIN;
       const info = await claudeVersion(bin);
       return json(res, 200, { ok: true, bridge: 'squad-code', claudeVersion: info.version, claudePath: info.resolved, claudeError: info.error, defaultCwd: process.cwd(), projectsDir: longPath(PROJECTS_DIR), home: HOME, platform: process.platform, activeRuns: activeCount(), maxConcurrent, dbReady: !setupNeeded(), dbPath: store?.file || DB_FILE });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/claude/models') {
+      const bin = url.searchParams.get('claudePath') || DEFAULT_BIN;
+      const refresh = url.searchParams.get('refresh') === '1';
+      return json(res, 200, await claudeModels(bin, { refresh }));
     }
     // First start: the page creates the database with the workspace the person chose (from scratch, the example, a backup or the
     // browser's copy). Validated before anything is written; refused once a workspace exists.
@@ -628,7 +707,10 @@ server.listen(PORT, HOST, () => {
   if (store?.interrupted) console.log(`${store.interrupted} execução(ões) interrompida(s) na última sessão marcada(s) no histórico.`);
   if (process.env.SQUAD_PRINT_TOKEN) console.log(`TOKEN=${TOKEN}`);
   claudeVersion(DEFAULT_BIN).then(info => {
-    if (info.version) console.log(`Claude Code ${info.version} (${info.resolved})`);
+    if (info.version) {
+      console.log(`Claude Code ${info.version} (${info.resolved})`);
+      claudeModels(DEFAULT_BIN).catch(() => {});
+    }
     else console.warn(`Claude Code não encontrado (${DEFAULT_BIN}): ${info.error}\n  Instale o Claude Code, rode "claude" uma vez para fazer login e reinicie, ou aponte SQUAD_CLAUDE_BIN para o executável.\n  Sem ele o app abre, mas as execuções ficam só na simulação.`);
   }, () => {});
 });

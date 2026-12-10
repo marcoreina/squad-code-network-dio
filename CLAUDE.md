@@ -418,3 +418,6 @@ tone (`RUN_TONE`: breathing emissive, two rings, a light column `beamGeo`, anima
 `runLinks` (tone links in `buildArcs`), and each errand becomes a comet `gl.runBurst` (a `signalTex` clone with one head carried
 from sender to receiver, which pulses with `pulseAt({color})`) plus a temporary label in `ops.tags`; `placeCityTags` puts an
 `.ops-tag` (state chip) over each agent at work and toggles `.map-node.ops-on` (`--ops-tone`).
+
+## Shared work with other agents (Gemini)
+Before starting, read `docs/TASKS.md`: reserve the task (`doing`), work on a `claude/<id>` branch and mark `review` when done, following the protocol in that file.
