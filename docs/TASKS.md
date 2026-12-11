@@ -23,7 +23,7 @@ Status: `todo` · `doing` · `review` · `done` · `blocked`. Owner: `claude` | 
 | T2-2 | 2 | Windows `.cmd`: escape `%` in `cmdQuote`/`spawnBin` | server.js | todo | - | |
 | T2-3 | 2 | "Solicitar ajustes": ask for notes, keep context, resume from a step, `--resume` | src/app.js | todo | - | |
 | T2-4 | 2 | Repair `tests/ui_test.py`; remove `uploadAgentImage`, `#kanbanRoot` | tests/ui_test.py, src/app.js | todo | - | |
-| T3-1 | 3 | Modularize `app.js` with esbuild | src/**, scripts/* | todo | - | Conflicts with almost everything: do it alone, with the rest paused |
+| T3-1 | 3 | Modularize `app.js` with esbuild | src/**, scripts/* | doing | gemini | 2026-12-11 — Conflicts with almost everything: do it alone, with the rest paused |
 | T3-2 | 3 | i18n phase 1: `settings.lang`, `t()`, shell/city/app strings | src/** | todo | - | After T3-1 |
 | T3-3 | 3 | i18n phase 2: prompts, exports, bridge errors | src/app.js, server.js, tests | todo | - | After T3-2 |
 | T3-4 | 3 | i18n phase 3: catalogs + DB migration | src/*.js | todo | - | After T3-3 |
