@@ -33,3 +33,4 @@ Status: `todo` · `doing` · `review` · `done` · `blocked`. Owner: `claude` | 
 
 ## Notes
 - 2026-12-10: the working tree has uncommitted changes (server.js, src/app.js, tests) from an earlier session. Whoever takes T1/T2 should check `git diff` before redoing work.
+- 2026-12-11: write all repository content (code comments, docs, task board notes, commit messages, PR descriptions, and test names) in English only.
