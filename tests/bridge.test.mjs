@@ -519,3 +519,26 @@ test('chats are saved per kind, capped and swept when their feature is gone', as
   chats = pageTag(await page(), 'squad-memory').chats;
   assert.equal(chats.agent.a1, undefined);
 });
+
+test('claude models endpoint reads live account models, caches them, and refreshes on account change or ?refresh=1', async () => {
+  const first = await (await api('/api/claude/models')).json();
+  assert.equal(first.ok, true);
+  assert.ok(Array.isArray(first.models) && first.models.length >= 2);
+  assert.equal(first.models.some(m => m.value === 'fable' && m.displayName === 'Fable 5.2'), true);
+  assert.equal(first.account?.email, 'test@example.com');
+  assert.equal(first.cached, false);
+
+  // Subsequent call uses cache
+  const second = await (await api('/api/claude/models')).json();
+  assert.equal(second.cached, true);
+
+  // Changing ~/.claude/settings.json invalidates the cache automatically (account/provider change)
+  await api('/api/claude/settings?scope=user', { method: 'PUT', body: JSON.stringify({ text: '{"model":"fable"}' }) });
+  const afterSettings = await (await api('/api/claude/models')).json();
+  assert.equal(afterSettings.cached, false);
+
+  // Explicit refresh bypasses cache
+  const forced = await (await api('/api/claude/models?refresh=1')).json();
+  assert.equal(forced.cached, false);
+});
+

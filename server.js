@@ -71,6 +71,10 @@ const MAX_BODY = 2 * 1024 * 1024;
 const runs = new Map();
 let maxConcurrent = 2;
 const versionCache = new Map();
+const MODELS_TTL_MS = 15 * 60 * 1000;
+const MODELS_ERR_TTL_MS = 15 * 1000;
+const modelsCache = new Map();
+const modelsInflight = new Map();
 
 /* ---------- helpers ---------- */
 function json(res, status, body) {
@@ -195,6 +199,78 @@ function killTree(child) {
   if (!child || child.exitCode !== null || child.killed) return;
   if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
   else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } }
+}
+
+function claudeAuthFingerprint() {
+  const files = [path.join(HOME, '.claude.json'), path.join(HOME, '.claude', '.credentials.json'), path.join(HOME, '.claude', 'settings.json')];
+  const parts = files.map(f => {
+    try { const st = fs.statSync(f); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
+  });
+  for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) {
+    if (process.env[k]) parts.push(`${k}=${process.env[k].slice(-12)}`);
+  }
+  return parts.join('|');
+}
+
+/** Query Claude Code's `initialize` control handshake for the account's live models (on demand, no prompt, zero token cost). */
+async function claudeModels(bin, { refresh = false } = {}) {
+  const cleanBin = typeof bin === 'string' && bin.trim() && !/[\0\r\n]/.test(bin) ? bin.trim().slice(0, 400) : DEFAULT_BIN;
+  const resolved = await resolveBin(cleanBin);
+  if (!resolved) return { ok: false, models: [], account: null, cached: false, error: `Executável "${cleanBin}" não encontrado no PATH.` };
+  const fp = claudeAuthFingerprint();
+  const cached = modelsCache.get(resolved);
+  const ttl = cached?.data?.ok ? MODELS_TTL_MS : MODELS_ERR_TTL_MS;
+  if (!refresh && cached && cached.fp === fp && Date.now() - cached.at < ttl) {
+    return { ...cached.data, cached: true, resolved };
+  }
+  const key = `${resolved}|${fp}`;
+  if (modelsInflight.has(key)) return modelsInflight.get(key);
+
+  const probe = new Promise(resolve => {
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'user'];
+    const child = spawnBin(resolved, args, {
+      cwd: TMP_DIR, windowsHide: true, detached: !IS_WIN,
+      env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'squad-code-bridge' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let out = '', err = '', done = false;
+    const finish = res => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      killTree(child);
+      modelsCache.set(resolved, { at: Date.now(), fp, data: { ok: res.ok, models: res.models, account: res.account, ...(res.error ? { error: res.error } : {}) } });
+      resolve(res);
+    };
+    const timer = setTimeout(() => finish({ ok: false, models: [], account: null, cached: false, resolved, error: 'Tempo limite ao consultar modelos do Claude Code.' }), 12000);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      out += chunk;
+      let nl;
+      while ((nl = out.indexOf('\n')) >= 0) {
+        const line = out.slice(0, nl).trim(); out = out.slice(nl + 1);
+        if (!line) continue;
+        let msg; try { msg = JSON.parse(line); } catch { continue; }
+        if (msg.type === 'control_response' && msg.response?.request_id === 'models') {
+          if (msg.response.subtype !== 'success') {
+            return finish({ ok: false, models: [], account: null, cached: false, resolved, error: msg.response.error || 'Falha ao consultar modelos.' });
+          }
+          const resp = msg.response.response || {};
+          const models = Array.isArray(resp.models) ? resp.models : [];
+          return finish({ ok: true, models, account: resp.account || null, cached: false, resolved });
+        }
+      }
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', d => { err = (err + d).slice(-1500); });
+    child.on('error', e => finish({ ok: false, models: [], account: null, cached: false, resolved, error: e.message }));
+    child.on('close', code => finish({ ok: false, models: [], account: null, cached: false, resolved, error: err.trim() || `claude saiu com código ${code}` }));
+    child.stdin.on('error', () => {});
+    child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } }) + '\n');
+  }).finally(() => { modelsInflight.delete(key); });
+
+  modelsInflight.set(key, probe);
+  return probe;
 }
 
 /* ---------- runs ---------- */
@@ -442,6 +518,7 @@ async function writeSettings(scope, cwd, project, text) {
   const tmp = `${file}.${process.pid}.tmp`;
   await fsp.writeFile(tmp, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
   await fsp.rename(tmp, file);
+  if (scope === 'user') modelsCache.clear();
   return { ok: true, scope, path: file, backup };
 }
 
@@ -494,6 +571,12 @@ async function handle(req, res) {
       const bin = url.searchParams.get('claudePath') || DEFAULT_BIN;
       const info = await claudeVersion(bin);
       return json(res, 200, { ok: true, bridge: 'squad-code', claudeVersion: info.version, claudePath: info.resolved, claudeError: info.error, defaultCwd: process.cwd(), projectsDir: longPath(PROJECTS_DIR), home: HOME, platform: process.platform, activeRuns: activeCount(), maxConcurrent, dbReady: !setupNeeded(), dbPath: store?.file || DB_FILE });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/claude/models') {
+      const rawBin = url.searchParams.get('claudePath') || '';
+      if (rawBin && (/[\0\r\n]/.test(rawBin) || rawBin.length > 400)) return fail(res, 400, 'Caminho do executável inválido.');
+      const refresh = url.searchParams.get('refresh') === '1';
+      return json(res, 200, await claudeModels(rawBin || DEFAULT_BIN, { refresh }));
     }
     // First start: the page creates the database with the workspace the person chose (from scratch, the example, a backup or the
     // browser's copy). Validated before anything is written; refused once a workspace exists.
