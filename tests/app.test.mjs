@@ -169,6 +169,7 @@ function loadApp() {
       normalizeRuntime,
       projectExportFiles,
       exportProject,
+      approveFeature,
       getState: () => state,
       getUi: () => ui,
     };`,
@@ -247,4 +248,50 @@ test('setClaudeModels updates model catalog, labels, hints, and effort support f
   const html = app.modelFieldHTML({ model: 'fable' });
   assert.match(html, /Fable 5\.2/);
   assert.match(html, /claude-fable-5-2/);
+});
+
+test('approveFeature omits "demonstracao" and marks review log simulated:false for real deliverables', () => {
+  const app = loadApp();
+  const project = app.getState().projects[0];
+  const f = project.features[0];
+  f.status = 'review';
+  f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implementado.', simulated: false, error: false }];
+
+  app.approveFeature(f.id, true);
+  assert.equal(f.status, 'done');
+  const lastLog = project.logs.at(-1);
+  assert.equal(lastLog.type, 'review');
+  assert.equal(lastLog.simulated, false);
+  const msg = app.toasts().at(-1);
+  assert.equal(msg, 'Entrega aprovada. Dependências liberadas.');
+  assert.doesNotMatch(msg, /demonstracao/i);
+});
+
+test('approveFeature keeps demo toast and simulated:true log when outputs are only simulated or failed', () => {
+  const app = loadApp();
+  const project = app.getState().projects[0];
+  const f = project.features[0];
+  f.status = 'review';
+  f.outputs = [
+    { agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Demo', simulated: true, error: false },
+    { agentId: project.agentIds[0], at: new Date().toISOString(), text: '[FALHA]', simulated: false, error: true },
+  ];
+
+  app.approveFeature(f.id, true);
+  assert.equal(f.status, 'done');
+  assert.equal(project.logs.at(-1).simulated, true);
+  assert.equal(app.toasts().at(-1), 'Entrega aprovada na demonstracao. Dependências liberadas.');
+});
+
+test('approveFeature rework on real deliverable logs simulated:false', () => {
+  const app = loadApp();
+  const project = app.getState().projects[0];
+  const f = project.features[0];
+  f.status = 'review';
+  f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implementado.', simulated: false, error: false }];
+
+  app.approveFeature(f.id, false);
+  assert.equal(f.status, 'ready');
+  assert.equal(project.logs.at(-1).simulated, false);
+  assert.equal(app.toasts().at(-1), 'Feature devolvida para a fila de execução.');
 });

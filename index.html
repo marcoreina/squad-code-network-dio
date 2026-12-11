@@ -15111,15 +15111,17 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
   function approveFeature(featureId, approve) {
     const f = featureById(featureId);
     if (!f || f.status !== "review") return toast("Somente features em revisão podem ser aprovadas.", "error");
+    const real = (f.outputs || []).some((o) => o.simulated === false && !o.error);
     f.status = approve ? "done" : "ready";
     f.step = 0;
     f.currentAgentId = null;
     log(`${f.key}: ${approve ? "entrega aprovada pelo operador" : "ajustes solicitados pelo operador"}.`, "review");
+    if (real) project().logs.at(-1).simulated = false;
     refreshBlocked();
     save();
     closeModal();
     render();
-    toast(approve ? "Entrega aprovada na demonstracao. Dependências liberadas." : "Feature devolvida para a fila de execução.");
+    toast(approve ? real ? "Entrega aprovada. Dependências liberadas." : "Entrega aprovada na demonstracao. Dependências liberadas." : "Feature devolvida para a fila de execução.");
   }
   function openHandoffForm() {
     if (!guardMutation()) return;
@@ -18538,6 +18540,7 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     normalizeRuntime,
     projectExportFiles,
     exportProject,
+    approveFeature,
     setupOf,
     activeFeature,
     save,

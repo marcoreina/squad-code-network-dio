@@ -436,8 +436,12 @@ export function reviewHTML(f){
 }
 export function approveFeature(featureId,approve){
  const f=featureById(featureId);if(!f||f.status!=='review')return toast('Somente features em revisão podem ser aprovadas.','error');
+ const real=(f.outputs||[]).some(o=>o.simulated===false&&!o.error);
  f.status=approve?'done':'ready';f.step=0;f.currentAgentId=null;
- log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'}.`,'review');refreshBlocked();save();closeModal();render();toast(approve?'Entrega aprovada na demonstracao. Dependências liberadas.':'Feature devolvida para a fila de execução.');
+ log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'}.`,'review');
+ if(real)project().logs.at(-1).simulated=false;
+ refreshBlocked();save();closeModal();render();
+ toast(approve?(real?'Entrega aprovada. Dependências liberadas.':'Entrega aprovada na demonstracao. Dependências liberadas.'):'Feature devolvida para a fila de execução.');
 }
 /* Explicit handoffs keep the activity and the context together. */
 export function openHandoffForm(){
