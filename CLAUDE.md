@@ -11,35 +11,38 @@ Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (
 ## Commands
 
 ```sh
-npm install                 # better-sqlite3 (prebuilt binary; Node >= 22)
-npm run dev                 # build index.html from src/, start the bridge, rebuild on src/ changes, restart on server.js / db.js changes
+npm install                 # better-sqlite3 + esbuild (devDependency; Node >= 22)
+npm run dev                 # build index.html from src/ (esbuild), start the bridge, rebuild recursively on src/ changes, restart on server.js / db.js changes
+npm run build               # node scripts/build.mjs [--copy] — bundles src/app/main.js with esbuild and writes index.html
 npm start                   # node server.js → http://127.0.0.1:4317 (--port N or SQUAD_PORT; SQUAD_CLAUDE_BIN for another claude; SQUAD_PROJECTS_DIR for another projects root; SQUAD_DATA_DIR for another database folder)
-python build.py [--copy]    # full build: regenerates src/avatars.js (needs Pillow), writes index.html (--copy: also ../squad-code-network.html)
-npm test                    # bridge tests: node --test tests/bridge.test.mjs (uses tests/fake-claude.mjs, no API cost)
+python build.py [--copy]    # full build: regenerates src/avatars.js (needs Pillow), then runs node scripts/build.mjs
+npm test                    # unit + bridge tests: node --test tests/app.test.mjs tests/bridge.test.mjs (uses tests/fake-claude.mjs, no API cost)
+npm run test:unit           # fast unit tests against the esbuild app bundle (tests/app.test.mjs)
 node --test --test-name-pattern "<test name>" tests/bridge.test.mjs   # single bridge test
-node --check src/app.js     # quick syntax check after edits
 python tests/ui_test.py     # optional UI tests (needs Playwright + Chromium; CHROMIUM_EXECUTABLE, SQUAD_PREVIEW_DIR)
 node scripts/vendor-three.mjs [version]   # regenerate src/vendor/three.min.js (only classes in scripts/three-entry.js)
 ```
 
 `index.html` is a build artifact — never edit it; edit `src/` and rebuild. Opening `index.html` via
-`file://` runs in demo mode (deterministic local simulation, no bridge). `npm run dev` does not
-regenerate `src/avatars.js`; `python build.py` does (and the `../squad-code-network.html` copy only with `--copy`, so a
-clone never writes outside its folder).
+`file://` runs in demo mode (deterministic local simulation, no bridge). `npm run dev` / `npm run build`
+do not regenerate `src/avatars.js`; `python build.py` (or `npm run build:avatars`) does (and the
+`../squad-code-network.html` copy only with `--copy`, so a clone never writes outside its folder).
 
 ## Build model and its pitfalls
 
-`build.py` / `scripts/dev.mjs` inline `src/styles.css` into `src/shell.html` and concatenate, **in this
-order**, into one classic `<script>`: `portraits.js`, `avatars.js`, `conventions.js`,
-`souls.js`, `vendor/three.min.js`, `city.js`, `app.js`. Consequences:
-- Everything shares one global scope; `state`, `ui`, `MapNetwork`, `ICONS`, `ROLES`… are reachable
-  from the page (handy for headless-browser checks; `window.SquadCode.getSnapshot()` returns a clone of
-  the workspace).
-- `app.js` initializes state at load time (`seedWorkspace` / `normalizeWorkspace`), so any helper used
-  during initialization must be a **function declaration** (hoisted). A `const` arrow defined later in
-  the file throws a TDZ `ReferenceError` and the whole app fails to boot.
-- `src/app.js` is written in dense, minified-style long lines. Make edits by exact unique string
-  replacement and re-run `node --check`; do not reformat the file.
+`scripts/build.mjs` (used by `npm run build`, `scripts/dev.mjs`, and `build.py`) inlines `src/styles.css`
+into `src/shell.html`, bundles `src/app/main.js` into a classic IIFE via `esbuild`, and concatenates,
+**in this order**, into one `<script>` (escaping `</script` inside the bundle): `portraits.js`,
+`avatars.js`, `conventions.js`, `souls.js`, `vendor/three.min.js`, `city.js`, and the bundled `src/app/`.
+Consequences:
+- Application code lives in ES modules under `src/app/` (`dom.js`, `icons.js`, `catalog.js`, `grid.js`,
+  `models.js`, `state.js`, `conventions-ui.js`, `export.js`, `bridge.js`, `chat.js`, `runner.js`,
+  `squads.js`, `views.js`, `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via
+  setters exported from `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
+- `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
+  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `normalizeWorkspace`,
+  `setupOf`, `activeFeature`, `save`, `render`, plus `window.SquadCode.getSnapshot()`) for headless-browser
+  tests and page debugging.
 - Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png` into 320px JPEG data URLs in
   `src/avatars.js` (`avatar-<file-name>` keys merged into `PORTRAITS`). `src/portraits.js` holds the
   embedded role portraits. Template agents get their photo from `TEMPLATE_AVATARS` (codename → `PORTRAITS`

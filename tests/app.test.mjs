@@ -1,12 +1,14 @@
-// Unit tests for src/app.js (export toast & dynamic Claude model catalog).
+// Unit tests for src/app/ (bundled via scripts/build.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { bundleApp } from '../scripts/build.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const APP_BUNDLE = await bundleApp();
 
 function makeElement(tag = 'div', id = '') {
   const classes = new Set();
@@ -149,9 +151,10 @@ function loadApp() {
   sandbox.globalThis = sandbox;
 
   const ctx = vm.createContext(sandbox);
-  for (const rel of ['src/conventions.js', 'src/souls.js', 'src/app.js']) {
+  for (const rel of ['src/conventions.js', 'src/souls.js']) {
     vm.runInContext(readFileSync(path.join(ROOT, rel), 'utf8'), ctx, { filename: rel });
   }
+  vm.runInContext(APP_BUNDLE, ctx, { filename: 'src/app/main.js (bundled)' });
   vm.runInContext(
     `globalThis.__exports = {
       CLAUDE_MODELS,

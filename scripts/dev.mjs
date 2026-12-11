@@ -2,26 +2,13 @@
 // Dev runner: builds index.html, starts the bridge, rebuilds on src/ changes and restarts on server.js / db.js changes.
 //   npm run dev [-- --port 4317]
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, watch } from 'node:fs';
+import { watch } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { build, ROOT, SRC } from './build.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(ROOT, 'src');
 const serverArgs = process.argv.slice(2);
 const stamp = () => new Date().toLocaleTimeString('pt-BR');
 const say = msg => console.log(`\x1b[36m[dev ${stamp()}]\x1b[0m ${msg}`);
-
-/* Same output as build.py (index.html only), so Python is not needed during development. */
-function build() {
-  const read = file => readFileSync(path.join(SRC, file), 'utf8');
-  const scripts = ['portraits.js', 'avatars.js', 'conventions.js', 'souls.js', 'vendor/three.min.js', 'city.js', 'app.js'].map(read).join('\n');
-  const html = read('shell.html')
-    .replace('<!--STYLE-->', () => '<style>\n' + read('styles.css') + '\n</style>')
-    .replace('<!--SCRIPTS-->', () => '<script>\n' + scripts + '\n</script>');
-  writeFileSync(path.join(ROOT, 'index.html'), html, 'utf8');
-  say(`index.html gerado (${Math.round(Buffer.byteLength(html) / 1024)} KB)`);
-}
 
 let server = null, restarting = false;
 function start() {
@@ -38,14 +25,26 @@ function restart() {
 }
 
 const debounce = (fn, ms = 150) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
-const rebuild = debounce(() => {
-  try { build(); say('recarregue a página para ver as mudanças'); }
-  catch (err) { say(`falha no build: ${err.message}`); }
-});
+let building = false, again = false;
+async function runBuild(initial = false) {
+  if (building) { again = true; return; }
+  building = true;
+  try {
+    const { kb } = await build({ quiet: true });
+    say(`index.html gerado (${kb} KB)${initial ? '' : ' — recarregue a página para ver as mudanças'}`);
+  } catch (err) {
+    say(`falha no build${initial ? ' inicial' : ''}: ${err.message}`);
+    if (initial) process.exit(1);
+  } finally {
+    building = false;
+    if (again) { again = false; runBuild(false); }
+  }
+}
 
-try { build(); } catch (err) { say(`falha no build inicial: ${err.message}`); process.exit(1); }
+await runBuild(true);
 start();
-watch(SRC, (_event, file) => { if (file && /\.(js|css|html)$/.test(file)) rebuild(); });
+const rebuild = debounce(() => runBuild(false), 150);
+watch(SRC, { recursive: true }, (_event, file) => { if (file && /\.(js|mjs|css|html)$/.test(file)) rebuild(); });
 const restartSoon = debounce(restart, 200);
 for (const file of ['server.js', 'db.js']) watch(path.join(ROOT, file), restartSoon);
 say('observando src/, server.js e db.js. Ctrl+C para sair.');

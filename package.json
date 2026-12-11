@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node scripts/dev.mjs",
-    "build": "python build.py",
+    "build": "node scripts/build.mjs",
+    "build:avatars": "python scripts/build-avatars.py",
     "test": "node --test tests/app.test.mjs tests/bridge.test.mjs",
     "test:unit": "node --test tests/app.test.mjs"
   },
@@ -15,5 +16,8 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

@@ -1,8 +1,9 @@
 """Build the dependency-free, standalone SQUAD/CODE interface.
 
-    python build.py          writes index.html
+    python build.py          regenerates src/avatars.js (when Pillow is available) and writes index.html
     python build.py --copy   also writes ../squad-code-network.html (a copy next to the repo folder)
 """
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,19 +19,10 @@ def build(copy: bool = False) -> None:
         module.build_avatars()
     except ImportError:
         print('Pillow not installed: keeping the existing src/avatars.js')
-    css = (ROOT / 'src/styles.css').read_text(encoding='utf-8')
-    scripts = '\n'.join(
-        (ROOT / 'src' / filename).read_text(encoding='utf-8')
-        for filename in ['portraits.js', 'avatars.js', 'conventions.js', 'souls.js', 'vendor/three.min.js', 'city.js', 'app.js']
-    )
-    html = (ROOT / 'src/shell.html').read_text(encoding='utf-8')
-    html = html.replace('<!--STYLE-->', '<style>\n' + css + '\n</style>')
-    html = html.replace('<!--SCRIPTS-->', '<script>\n' + scripts + '\n</script>')
-    (ROOT / 'index.html').write_text(html, encoding='utf-8')
+    args = ['node', str(ROOT / 'scripts/build.mjs')]
     if copy:
-        (ROOT.parent / 'squad-code-network.html').write_text(html, encoding='utf-8')
-        print(f'Copied to {ROOT.parent / "squad-code-network.html"}')
-    print(f'Built {len(html.encode("utf-8")) // 1024} KB self-contained HTML')
+        args.append('--copy')
+    subprocess.run(args, cwd=ROOT, check=True)
 
 
 if __name__ == '__main__':
