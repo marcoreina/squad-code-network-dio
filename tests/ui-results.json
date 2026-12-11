@@ -1,7 +1,7 @@
 {
   "tests": [
     {
-      "name": "Boots with six agents and six sample features",
+      "name": "Boots with six agents, the approved setup and six sample features",
       "passed": true
     },
     {
@@ -17,6 +17,10 @@
       "passed": true
     },
     {
+      "name": "Agent Studio model selector includes timeless aliases",
+      "passed": true
+    },
+    {
       "name": "Agent edits persist across editor tabs",
       "passed": true
     },
@@ -25,7 +29,7 @@
       "passed": true
     },
     {
-      "name": "Uploaded avatar is validated, resized and stored",
+      "name": "Curated portrait selection is stored on agent",
       "passed": true
     },
     {
@@ -33,7 +37,23 @@
       "passed": true
     },
     {
+      "name": "Nova opera\u00e7\u00e3o refuses an empty name",
+      "passed": true
+    },
+    {
+      "name": "Nova opera\u00e7\u00e3o creates the project at once with name, squad, folder and one sprint",
+      "passed": true
+    },
+    {
+      "name": "Sprint 01 of a new operation starts with the project setup",
+      "passed": true
+    },
+    {
       "name": "Project creation captures briefing, commander, squad and features",
+      "passed": true
+    },
+    {
+      "name": "New features depend on the project setup",
       "passed": true
     },
     {
@@ -41,15 +61,11 @@
       "passed": true
     },
     {
-      "name": "Feature search filters the board",
+      "name": "Feature search filters the list",
       "passed": true
     },
     {
       "name": "Cyclic dependencies are rejected without changing data",
-      "passed": true
-    },
-    {
-      "name": "Commander reports missing specialists",
       "passed": true
     },
     {
@@ -117,11 +133,7 @@
       "passed": true
     },
     {
-      "name": "Shift-drag persists a custom agent position",
-      "passed": true
-    },
-    {
-      "name": "Point-cloud visualization can be enabled",
+      "name": "Shift-drag moves the agent to another hex",
       "passed": true
     },
     {
@@ -138,6 +150,22 @@
     },
     {
       "name": "Operation log is readable and filterable",
+      "passed": true
+    },
+    {
+      "name": "Squad Studio renders the command tree",
+      "passed": true
+    },
+    {
+      "name": "Project export toast reports 3 slash commands",
+      "passed": true
+    },
+    {
+      "name": "Live account models populate Agent Studio selector",
+      "passed": true
+    },
+    {
+      "name": "Haiku 5.5 with supportsEffort keeps effort pills enabled",
       "passed": true
     },
     {
@@ -177,11 +205,11 @@
       "passed": true
     },
     {
-      "name": "Mobile feature board is accessible and horizontally scrollable",
+      "name": "Mobile feature board is accessible",
       "passed": true
     }
   ],
-  "passed": 45,
+  "passed": 52,
   "failed": 0,
   "browser_errors": [],
   "limitations": [

@@ -22,8 +22,8 @@ Status: `todo` · `doing` · `review` · `done` · `blocked`. Owner: `claude` | 
 | T2-1 | 2 | `killTree`: `child.kill()` fallback on Windows, SIGTERM→SIGKILL on POSIX; cancel test without waiting 60s | server.js, tests/bridge.test.mjs | todo | - | Current killTree has no fallback/escalation (server.js:197) |
 | T2-2 | 2 | Windows `.cmd`: escape `%` in `cmdQuote`/`spawnBin` | server.js | todo | - | |
 | T2-3 | 2 | "Solicitar ajustes": ask for notes, keep context, resume from a step, `--resume` | src/app.js | todo | - | |
-| T2-4 | 2 | Repair `tests/ui_test.py`; remove `uploadAgentImage`, `#kanbanRoot` | tests/ui_test.py, src/app.js | todo | - | |
-| T3-1 | 3 | Modularize `app.js` with esbuild | src/**, scripts/* | review | gemini | branch `gemini/T3-1` — Split `src/app.js` into 14 ES modules under `src/app/`, added `scripts/build.mjs` (esbuild IIFE + `</script` escape), updated `scripts/dev.mjs`, `build.py`, `package.json`, `CLAUDE.md`, `tests/app.test.mjs`. Verified `npm run build` and `npm test` (26/26). NOT verified: `tests/ui_test.py` (Playwright/Chromium). |
+| T2-4 | 2 | Repair `tests/ui_test.py`; remove `uploadAgentImage`, `#kanbanRoot` | tests/ui_test.py | review | gemini | branch `gemini/T3-1` — Repaired selectors for current UI (`network` nav, curated portrait gallery, `.ops-doc`, `.fe-deps`, `room-approve`, `#opsFeatureList`, mobile `.node-bubble.edit`) + added Squad Studio, export toast, and live model tests (52/52 passed). |
+| T3-1 | 3 | Modularize `app.js` with esbuild | src/**, scripts/* | review | gemini | branch `gemini/T3-1` — Split `src/app.js` into 14 ES modules under `src/app/`, added `scripts/build.mjs` (esbuild IIFE + `</script` escape), updated `scripts/dev.mjs`, `build.py`, `package.json`, `CLAUDE.md`, `tests/app.test.mjs`. Verified `npm run build`, `npm test` (26/26), and `python tests/ui_test.py` (52/52). |
 | T3-2 | 3 | i18n phase 1: `settings.lang`, `t()`, shell/city/app strings | src/** | todo | - | After T3-1 |
 | T3-3 | 3 | i18n phase 2: prompts, exports, bridge errors | src/app.js, server.js, tests | todo | - | After T3-2 |
 | T3-4 | 3 | i18n phase 3: catalogs + DB migration | src/*.js | todo | - | After T3-3 |
