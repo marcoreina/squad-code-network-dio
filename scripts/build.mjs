@@ -25,6 +25,7 @@ export async function bundleApp() {
     entryPoints: [path.join(SRC, 'app', 'main.js')],
     bundle: true,
     format: 'iife',
+    banner: { js: "'use strict';" },
     target: 'es2020',
     write: false,
     charset: 'utf8',

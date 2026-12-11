@@ -22,7 +22,14 @@ def build(copy: bool = False) -> None:
     args = ['node', str(ROOT / 'scripts/build.mjs')]
     if copy:
         args.append('--copy')
-    subprocess.run(args, cwd=ROOT, check=True)
+    try:
+        subprocess.run(args, cwd=ROOT, check=True)
+    except FileNotFoundError:
+        print('Node.js not found on PATH. Install Node.js >= 22 and run "npm install" before building.', file=sys.stderr)
+        sys.exit(1)
+    except subprocess.CalledProcessError as exc:
+        print('Build failed. Ensure Node.js dependencies are installed ("npm install").', file=sys.stderr)
+        sys.exit(exc.returncode or 1)
 
 
 if __name__ == '__main__':

@@ -4,6 +4,7 @@ projects/
 
 # Saídas locais
 previews/
+tests/ui-results.json
 *.bak
 *.log
 

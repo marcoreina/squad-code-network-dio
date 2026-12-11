@@ -101,7 +101,8 @@ to a temp file passed as `--agents <file>`, and `forwardSubagents:true` adds `--
 `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so an `Agent` tool call runs in the foreground and its tool_result is the colleague's
 report (framed as "[Subagent hand-back] ... The report follows:" with indented lines; `subagentReport` unwraps it).
 
-**`src/app.js` (state, UI, orchestration).**
+**`src/app/*.js` (state, UI, orchestration).**
+- Module map: `dom.js` (DOM/format helpers), `icons.js` (SVG icons + look picker), `catalog.js` (roles, scopes, agent presets & migrations), `grid.js` (hex/desk layout), `models.js` (Claude model catalog & effort), `state.js` (workspace normalization, `diskSync`, `ui`, `save()`), `conventions-ui.js` (DIRETRIZES editor), `export.js` (Markdown/ZIP export), `bridge.js` (SSE/API bridge & console), `chat.js` (feature co-writing, Agent Teams & agent chat), `runner.js` (commander planning, demo/live execution, operation room), `squads.js` (Squad Studio), `views.js` (HUD, modals, Painel & Projetos pages), `main.js` (boot, delegated events, compatibility globals).
 - One persisted `state` object (localStorage key `squad-code.network.v2`, export/import as JSON). Served by the bridge, the database
   copy is the truth (`diskSync`): the boot block takes `#squad-disk` unless the browser copy has pending saves on that same rev
   (`STORE_DISK` = `{rev, pending}` per origin); both changed or a never-synced browser copy that differs: the newer `wsActivity` wins and
