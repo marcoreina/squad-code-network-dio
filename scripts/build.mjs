@@ -25,13 +25,12 @@ export async function bundleApp() {
     entryPoints: [path.join(SRC, 'app', 'main.js')],
     bundle: true,
     format: 'iife',
-    banner: { js: "'use strict';" },
     target: 'es2020',
     write: false,
     charset: 'utf8',
     logLevel: 'silent',
   });
-  return result.outputFiles[0].text;
+  return result.outputFiles[0].text.replace(/^\(\(\)\s*=>\s*\{/, "(() => {\n  'use strict';");
 }
 
 /** Builds index.html (and optionally ../squad-code-network.html). */
