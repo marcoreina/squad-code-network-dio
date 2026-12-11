@@ -295,3 +295,22 @@ test('approveFeature rework on real deliverable logs simulated:false', () => {
   assert.equal(project.logs.at(-1).simulated, false);
   assert.equal(app.toasts().at(-1), 'Feature devolvida para a fila de execução.');
 });
+
+test('approveFeature treats an earlier live run followed by a demo pass as simulated', () => {
+  const app = loadApp();
+  const project = app.getState().projects[0];
+  const f = project.features[0];
+  f.status = 'review';
+  f.route = [project.agentIds[0], project.agentIds[1]];
+  f.outputs = [
+    { agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Earlier live', simulated: false, error: false },
+    { agentId: project.agentIds[1], at: new Date().toISOString(), text: 'Earlier live 2', simulated: false, error: false },
+    { agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Later demo 1', simulated: true, error: false },
+    { agentId: project.agentIds[1], at: new Date().toISOString(), text: 'Later demo 2', simulated: true, error: false },
+  ];
+
+  app.approveFeature(f.id, true);
+  assert.equal(f.status, 'done');
+  assert.equal(project.logs.at(-1).simulated, true);
+  assert.equal(app.toasts().at(-1), 'Entrega aprovada na demonstracao. Dependências liberadas.');
+});

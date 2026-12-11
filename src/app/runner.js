@@ -428,18 +428,25 @@ export function openSpawn(agentId){
 }
 export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast('Feature ou agente indisponível.','error');f.route=[a.id];f.briefs=[];f.status='ready';setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(`Spawn individual de ${a.name} solicitado para ${f.key}.`,'agent',a.id);roomPush({kind:'system',text:`Spawn individual de ${a.name} para ${f.key}. Sem comandante: a sessão é só dele.`});openOpsChat();launchNext(f.id);}
 export function openReview(featureId){if(featureById(featureId))openOpsFeature(featureId);}
+// Check the latest route pass so an earlier live run followed by a demo rework does not count as real.
+export function hasRealDeliverable(f){
+ const outputs=f?.outputs||[];
+ if(!outputs.length)return false;
+ const pass=outputs.slice(-Math.max(1,(f.route||[]).length));
+ return pass.some(o=>o.simulated===false&&!o.error);
+}
 export function reviewHTML(f){
+ const real=hasRealDeliverable(f);
  const outputs=f.outputs.map(o=>`<article class="review-output"><h3>${E(agentById(o.agentId)?.name||'AGENTE REMOVIDO')} / ${o.simulated?'REGISTRO SIMULADO':o.error?'FALHA NA EXECUÇÃO':'CLAUDE CODE'}</h3><time>${clock(o.at)}${o.costUsd!=null?` / US$ ${Number(o.costUsd).toFixed(4)}`:''}${o.durationMs?` / ${Math.round(o.durationMs/1000)}s`:''}${o.sessionId?` / sessão ${E(o.sessionId.slice(0,8))}`:''}</time><p>${E(o.text)}</p></article>`).join('');
- const body=`<div class="between" style="margin-bottom:20px"><span class="tag">${E(f.key)} / ${E(SCOPES[f.scope])}</span><span class="status-label ${f.status}">${E(STATUS[f.status].toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3><div class="eyebrow" style="margin-bottom:8px">CRITÉRIOS DE ACEITAÇÃO</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">ENTREGAS DOS ESPECIALISTAS</div>${outputs||'<p class="prose">Nenhum registro de entrega disponível ainda.</p>'}<div class="notice warning">${icon('info')}${f.outputs.some(o=>!o.simulated)?'Registros do Claude Code: revise os arquivos alterados no repositório antes de aprovar. Aprovar libera as features dependentes.':'Estes registros sao simulados. Aprovar altera apenas o estado demonstrativo da feature; não valida código real.'}</div>`;
- const footer=f.status==='review'?`<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon('edit')}Solicitar ajustes</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon('check')}${f.outputs.some(o=>!o.simulated)?'Aprovar entrega':'Aprovar entrega / demo'}</button>`:'';
+ const body=`<div class="between" style="margin-bottom:20px"><span class="tag">${E(f.key)} / ${E(SCOPES[f.scope])}</span><span class="status-label ${f.status}">${E(STATUS[f.status].toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3><div class="eyebrow" style="margin-bottom:8px">CRITÉRIOS DE ACEITAÇÃO</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">ENTREGAS DOS ESPECIALISTAS</div>${outputs||'<p class="prose">Nenhum registro de entrega disponível ainda.</p>'}<div class="notice warning">${icon('info')}${real?'Registros do Claude Code: revise os arquivos alterados no repositório antes de aprovar. Aprovar libera as features dependentes.':'Estes registros sao simulados. Aprovar altera apenas o estado demonstrativo da feature; não valida código real.'}</div>`;
+ const footer=f.status==='review'?`<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon('edit')}Solicitar ajustes</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon('check')}${real?'Aprovar entrega':'Aprovar entrega / demo'}</button>`:'';
  return body+(footer?`<div class="ops-detail-actions">${footer}</div>`:'');
 }
 export function approveFeature(featureId,approve){
  const f=featureById(featureId);if(!f||f.status!=='review')return toast('Somente features em revisão podem ser aprovadas.','error');
- const real=(f.outputs||[]).some(o=>o.simulated===false&&!o.error);
+ const real=hasRealDeliverable(f);
  f.status=approve?'done':'ready';f.step=0;f.currentAgentId=null;
- log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'}.`,'review');
- if(real)project().logs.at(-1).simulated=false;
+ log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'}.`,'review',null,project(),!real);
  refreshBlocked();save();closeModal();render();
  toast(approve?(real?'Entrega aprovada. Dependências liberadas.':'Entrega aprovada na demonstracao. Dependências liberadas.'):'Feature devolvida para a fila de execução.');
 }

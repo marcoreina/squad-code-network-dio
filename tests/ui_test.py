@@ -192,6 +192,7 @@ with sync_playwright() as pw:
         page.locator(f'.ops-feature [data-action="feature-open"][data-id="{f1}"]').first.click()
         click(page, 'feature-approve', '#opsFeatureDetail')
         test('Human approval marks only reviewed feature complete', next(f for f in snap(page)['projects'] if p['id'] == pid for f in f['features'] if f['id'] == f1)['status'] == 'done')
+        test('Demo approval toast includes demonstracao wording', 'Entrega aprovada na demonstracao.' in page.locator('#toastRoot .toast').last.inner_text())
 
         click(page, 'distribute', '#projectsView')
         click(page, 'plan-apply', '#opsPlan')
@@ -228,6 +229,19 @@ with sync_playwright() as pw:
             page.locator(f'.ops-feature [data-action="feature-open"][data-id="{fid}"]').first.click()
             click(page, 'feature-approve', '#opsFeatureDetail')
         test('Progress reaches 100 percent only after human approval', page.locator('#operationProgress .progress-caption strong').inner_text() == '100%')
+
+        # Verify real-deliverable approval via UI button and toast
+        page.evaluate(f"""(() => {{
+            const p = state.projects.find(x => x.id === {json.dumps(pid)});
+            const f = p.features.find(x => x.id === {json.dumps(f1)});
+            f.status = 'review';
+            f.outputs.push({{ agentId: p.agentIds[0], at: new Date().toISOString(), text: 'Real output', simulated: false, error: false }});
+            render();
+        }})()""")
+        page.locator(f'.ops-feature [data-action="feature-open"][data-id="{f1}"]').first.click()
+        test('Real deliverable review button omits demo label', page.locator('#opsFeatureDetail [data-action=feature-approve]').inner_text().strip() == 'Aprovar entrega')
+        click(page, 'feature-approve', '#opsFeatureDetail')
+        test('Real deliverable approval toast omits demonstracao', page.locator('#toastRoot .toast').last.inner_text().strip() == 'Entrega aprovada. Dependências liberadas.')
 
         # Zoom, pan, repositioning and visualization controls (in city view).
         click(page, 'ops-open-squad', '#projectsView')

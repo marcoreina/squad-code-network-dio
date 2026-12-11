@@ -15102,21 +15102,27 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
   function openReview(featureId) {
     if (featureById(featureId)) openOpsFeature(featureId);
   }
+  function hasRealDeliverable(f) {
+    const outputs = f?.outputs || [];
+    if (!outputs.length) return false;
+    const pass = outputs.slice(-Math.max(1, (f.route || []).length));
+    return pass.some((o) => o.simulated === false && !o.error);
+  }
   function reviewHTML(f) {
+    const real = hasRealDeliverable(f);
     const outputs = f.outputs.map((o) => `<article class="review-output"><h3>${E(agentById(o.agentId)?.name || "AGENTE REMOVIDO")} / ${o.simulated ? "REGISTRO SIMULADO" : o.error ? "FALHA NA EXECUÇÃO" : "CLAUDE CODE"}</h3><time>${clock(o.at)}${o.costUsd != null ? ` / US$ ${Number(o.costUsd).toFixed(4)}` : ""}${o.durationMs ? ` / ${Math.round(o.durationMs / 1e3)}s` : ""}${o.sessionId ? ` / sessão ${E(o.sessionId.slice(0, 8))}` : ""}</time><p>${E(o.text)}</p></article>`).join("");
-    const body = `<div class="between" style="margin-bottom:20px"><span class="tag">${E(f.key)} / ${E(SCOPES[f.scope])}</span><span class="status-label ${f.status}">${E(STATUS[f.status].toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3><div class="eyebrow" style="margin-bottom:8px">CRITÉRIOS DE ACEITAÇÃO</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">ENTREGAS DOS ESPECIALISTAS</div>${outputs || '<p class="prose">Nenhum registro de entrega disponível ainda.</p>'}<div class="notice warning">${icon("info")}${f.outputs.some((o) => !o.simulated) ? "Registros do Claude Code: revise os arquivos alterados no repositório antes de aprovar. Aprovar libera as features dependentes." : "Estes registros sao simulados. Aprovar altera apenas o estado demonstrativo da feature; não valida código real."}</div>`;
-    const footer = f.status === "review" ? `<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon("edit")}Solicitar ajustes</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon("check")}${f.outputs.some((o) => !o.simulated) ? "Aprovar entrega" : "Aprovar entrega / demo"}</button>` : "";
+    const body = `<div class="between" style="margin-bottom:20px"><span class="tag">${E(f.key)} / ${E(SCOPES[f.scope])}</span><span class="status-label ${f.status}">${E(STATUS[f.status].toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3><div class="eyebrow" style="margin-bottom:8px">CRITÉRIOS DE ACEITAÇÃO</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">ENTREGAS DOS ESPECIALISTAS</div>${outputs || '<p class="prose">Nenhum registro de entrega disponível ainda.</p>'}<div class="notice warning">${icon("info")}${real ? "Registros do Claude Code: revise os arquivos alterados no repositório antes de aprovar. Aprovar libera as features dependentes." : "Estes registros sao simulados. Aprovar altera apenas o estado demonstrativo da feature; não valida código real."}</div>`;
+    const footer = f.status === "review" ? `<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon("edit")}Solicitar ajustes</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon("check")}${real ? "Aprovar entrega" : "Aprovar entrega / demo"}</button>` : "";
     return body + (footer ? `<div class="ops-detail-actions">${footer}</div>` : "");
   }
   function approveFeature(featureId, approve) {
     const f = featureById(featureId);
     if (!f || f.status !== "review") return toast("Somente features em revisão podem ser aprovadas.", "error");
-    const real = (f.outputs || []).some((o) => o.simulated === false && !o.error);
+    const real = hasRealDeliverable(f);
     f.status = approve ? "done" : "ready";
     f.step = 0;
     f.currentAgentId = null;
-    log(`${f.key}: ${approve ? "entrega aprovada pelo operador" : "ajustes solicitados pelo operador"}.`, "review");
-    if (real) project().logs.at(-1).simulated = false;
+    log(`${f.key}: ${approve ? "entrega aprovada pelo operador" : "ajustes solicitados pelo operador"}.`, "review", null, project(), !real);
     refreshBlocked();
     save();
     closeModal();
@@ -15645,9 +15651,11 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     } catch {
     }
   }
-  function log(message, type = "system", agentId = null, p = project()) {
-    p.logs.push({ id: id("event"), at: nowISO(), agentId, type, message, simulated: true });
+  function log(message, type = "system", agentId = null, p = project(), simulated = true) {
+    const entry = { id: id("event"), at: nowISO(), agentId, type, message, simulated };
+    p.logs.push(entry);
     if (p.logs.length > 500) p.logs.splice(0, p.logs.length - 500);
+    return entry;
   }
   function recordHandoff(from, to, feature, context, manual = false) {
     project().handoffs.push({ id: id("handoff"), at: nowISO(), from, to, featureId: feature.id, context, manual, simulated: true });

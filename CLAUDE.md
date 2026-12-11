@@ -40,7 +40,9 @@ Consequences:
   `squads.js`, `views.js`, `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via
   setters exported from `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
-  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `normalizeWorkspace`,
+  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `claudeModelGroups`,
+  `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`, `modelFieldHTML`,
+  `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`,
   `setupOf`, `activeFeature`, `save`, `render`, plus `window.SquadCode.getSnapshot()`) for headless-browser
   tests and page debugging.
 - Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png` into 320px JPEG data URLs in
