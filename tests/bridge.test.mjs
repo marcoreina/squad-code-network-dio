@@ -260,6 +260,16 @@ test('settings.json read/write with backup (user and project scope)', async () =
   assert.equal(res.status, 400);
   res = await api('/api/claude/settings?scope=user', { method: 'PUT', body: JSON.stringify({ text: '{bad' }) });
   assert.equal(res.status, 400);
+
+  // project/local scopes must require an explicit project or cwd (never fall back to process.cwd()).
+  for (const scope of ['project', 'local']) {
+    const getMissing = await api(`/api/claude/settings?scope=${scope}`);
+    assert.equal(getMissing.status, 400);
+    assert.match((await getMissing.json()).error, /project ou cwd/i);
+    assert.equal((await api(`/api/claude/settings?scope=${scope}&cwd=%20%20`)).status, 400);
+    const putMissing = await api(`/api/claude/settings?scope=${scope}`, { method: 'PUT', body: JSON.stringify({ text: '{"model":"sonnet"}' }) });
+    assert.equal(putMissing.status, 400);
+  }
 });
 
 test('workspace is saved in SQLite, injected into the page and guarded against stale writes', async () => {

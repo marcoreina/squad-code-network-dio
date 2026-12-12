@@ -492,9 +492,11 @@ function settingsPath(scope, cwd, project) {
   if (scope === 'project' || scope === 'local') {
     let base;
     if (project && project.trim()) base = projectDir(project);
-    else {
-      base = cwd && cwd.trim() ? path.resolve(cwd.trim()) : process.cwd();
+    else if (cwd && cwd.trim()) {
+      base = path.resolve(cwd.trim());
       if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) throw new Error(`Diretório do projeto inexistente: ${base}`);
+    } else {
+      throw new Error('Escopos project e local exigem project ou cwd.');
     }
     return path.join(base, '.claude', scope === 'local' ? 'settings.local.json' : 'settings.json');
   }
