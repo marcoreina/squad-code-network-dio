@@ -70,7 +70,7 @@ Windows) and the agents' git commands never reach the enclosing repository (this
 `permissions.blockReadsOutsideWorkingDirectories`, so the file tools refuse reads outside the folder (and `--add-dir`). An explicit `cwd` stays as a fallback
 (tests, direct API use); a run with neither `project` nor `cwd` is refused (never `process.cwd()`, the app folder). The step prompt
 (`buildStepPrompt`) and `CALLED_AGENT_SYSTEM` tell agents to keep every file inside the folder. The settings.json project/local scopes
-take `project=` as well.
+require either `project=` or an absolute `cwd=` (never `process.cwd()`).
 Data: `db.js` (`openStore(DATA_DIR)`, `SQUAD_DATA_DIR`, default `./data`, git-ignored) opens `squad.db` (WAL, foreign keys, migrations
 by `user_version`); without better-sqlite3 the bridge exits at start telling to run `npm install` (`driverError`). **The database is
 created only by the person:** at start (inside the `listen` callback, so a second bridge on a busy port exits with a clear message

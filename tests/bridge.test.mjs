@@ -260,6 +260,22 @@ test('settings.json read/write with backup (user and project scope)', async () =
   assert.equal(res.status, 400);
   res = await api('/api/claude/settings?scope=user', { method: 'PUT', body: JSON.stringify({ text: '{bad' }) });
   assert.equal(res.status, 400);
+
+  // project/local scopes must require an explicit project or absolute cwd (never fall back to process.cwd()).
+  for (const scope of ['project', 'local']) {
+    const getMissing = await api(`/api/claude/settings?scope=${scope}`);
+    assert.equal(getMissing.status, 400);
+    assert.match((await getMissing.json()).error, /project ou cwd/i);
+    assert.equal((await api(`/api/claude/settings?scope=${scope}&cwd=%20%20`)).status, 400);
+    assert.equal((await api(`/api/claude/settings?scope=${scope}&cwd=.`)).status, 400);
+    assert.equal((await api(`/api/claude/settings?scope=${scope}&cwd=..`)).status, 400);
+    const putRelative = await api(`/api/claude/settings?scope=${scope}&cwd=.`, { method: 'PUT', body: JSON.stringify({ text: '{"model":"sonnet"}' }) });
+    assert.equal(putRelative.status, 400);
+    const putMissing = await api(`/api/claude/settings?scope=${scope}`, { method: 'PUT', body: JSON.stringify({ text: '{"model":"sonnet"}' }) });
+    assert.equal(putMissing.status, 400);
+    const blankProjectValidCwd = await api(`/api/claude/settings?scope=${scope}&project=%20%20&cwd=${encodeURIComponent(workdir)}`);
+    assert.equal(blankProjectValidCwd.status, 200);
+  }
 });
 
 test('workspace is saved in SQLite, injected into the page and guarded against stale writes', async () => {
