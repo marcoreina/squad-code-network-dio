@@ -178,6 +178,6 @@ Object.defineProperties(globalThis, {
 Object.assign(globalThis, {
   ui, ICONS, ROLES, CLAUDE_MODELS,
   claudeModelGroups, setClaudeModels, modelInfo, modelLabel, modelHint, modelEffortSupport, modelFieldHTML,
-  normalizeWorkspace, normalizeRuntime, projectExportFiles, exportProject,
+  normalizeWorkspace, normalizeRuntime, projectExportFiles, exportProject, approveFeature,
   setupOf, activeFeature, save, render,
 });

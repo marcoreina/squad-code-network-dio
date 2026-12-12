@@ -15,7 +15,7 @@ Status: `todo` · `doing` · `review` · `done` · `blocked`. Owner: `claude` | 
 | ID | Tier | Task | Files | Status | Owner | Notes |
 |----|------|------|-------|--------|-------|-------|
 | T1-1 | 1 | Export toast (3 commands) and `CLAUDE_MODELS` without nonexistent IDs | src/app/*.js | review? | - | Working tree no longer has "2 comandos"; `fable` still in models — verify |
-| T1-2 | 1 | `approveFeature`: no "demonstracao"/`simulated:true` for real deliverables | src/app/*.js | todo | - | |
+| T1-2 | 1 | `approveFeature`: no "demonstracao"/`simulated:true` for real deliverables | src/app/*.js | review | gemini | branch `gemini/T1-2` — Added shared `hasRealDeliverable(f)` helper (checks latest route pass) used by `reviewHTML` and `approveFeature`, added optional `simulated` parameter to `log()`, updated `CLAUDE.md` globals list, and added unit (`tests/app.test.mjs`) and UI (`tests/ui_test.py`) assertions. Verified `npm run build`, `npm test` (30/30), and `python tests/ui_test.py` (55/55). |
 | T1-3 | 1 | `/api/claude/settings`: require `project`/`cwd` for project/local scopes | server.js | todo | - | |
 | T1-4 | 1 | `applyDocWrite`: check `docOwner(f,c)===chatFamily(meta.agent)` | src/app/*.js | todo | - | `docOwner` exists (`src/app/chat.js`); the check on write is missing |
 | T1-5 | 1 | `APP_MEMORY_EXCLUDES` near the drive root; `</script>` in the bundle; `*.jpg` in avatars; line endings | server.js, build.py, scripts/dev.mjs, scripts/build-avatars.py | todo | - | |
@@ -33,3 +33,4 @@ Status: `todo` · `doing` · `review` · `done` · `blocked`. Owner: `claude` | 
 
 ## Notes
 - 2026-12-10: the working tree has uncommitted changes (server.js, src/app.js, tests) from an earlier session. Whoever takes T1/T2 should check `git diff` before redoing work.
+- 2026-12-11: write all repository content (code comments, docs, task board notes, commit messages, PR descriptions, and test names) in English only.
