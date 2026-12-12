@@ -493,7 +493,9 @@ function settingsPath(scope, cwd, project) {
     let base;
     if (project && project.trim()) base = projectDir(project);
     else if (cwd && cwd.trim()) {
-      base = path.resolve(cwd.trim());
+      const rawCwd = cwd.trim();
+      if (!path.isAbsolute(rawCwd)) throw new Error('cwd deve ser um caminho absoluto.');
+      base = path.resolve(rawCwd);
       if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) throw new Error(`Diretório do projeto inexistente: ${base}`);
     } else {
       throw new Error('Escopos project e local exigem project ou cwd.');
