@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 
@@ -556,5 +557,22 @@ test('claude models endpoint reads live account models, caches them, and refresh
   // Explicit refresh bypasses cache
   const forced = await (await api('/api/claude/models?refresh=1')).json();
   assert.equal(forced.cached, false);
+});
+
+test('memoryExcludesFor omits broad tail globs near drive root and includes them for deep paths', () => {
+  const { memoryExcludesFor } = createRequire(import.meta.url)('../server.js');
+  for (const shallow of ['C:/', 'C:/app', '/', '/app']) {
+    const out = memoryExcludesFor(shallow);
+    assert.equal(out.some(p => p.startsWith('**/')), false, `shallow root "${shallow}" must not emit **/ tail globs`);
+  }
+  assert.ok(memoryExcludesFor('C:/').includes('C:/CLAUDE.md'));
+  if (process.platform !== 'win32') assert.ok(memoryExcludesFor('/').includes('/CLAUDE.md'));
+
+  const winDeep = memoryExcludesFor('C:/Users/marco/app');
+  assert.ok(winDeep.includes('C:/Users/marco/app/CLAUDE.md'));
+  assert.ok(winDeep.includes('**/marco/app/CLAUDE.md'));
+
+  const posixDeep = memoryExcludesFor('/home/u/app');
+  assert.ok(posixDeep.includes('**/u/app/CLAUDE.md'));
 });
 

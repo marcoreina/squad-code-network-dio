@@ -9,6 +9,7 @@ import base64
 import io
 import json
 import re
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 AVATAR_SIZE = 320
@@ -30,18 +31,23 @@ def build_avatars() -> int:
     from PIL import Image
 
     entries = []
+    seen_keys = set()
     files = sorted(
         (p for p in (ROOT / 'assets').iterdir() if p.is_file() and p.suffix.lower() in AVATAR_EXTS),
         key=lambda p: p.stem.lower(),
     )
     for index, path in enumerate(files, 1):
+        key = 'avatar-' + re.sub(r'[^a-z0-9]+', '-', path.stem.lower()).strip('-')
+        if key in seen_keys:
+            print(f'Skipping duplicate avatar key {key} ({path.name})', file=sys.stderr)
+            continue
+        seen_keys.add(key)
         image = Image.open(path).convert('RGB')
         side = min(image.size)
         left, top = (image.width - side) // 2, (image.height - side) // 2
         image = image.crop((left, top, left + side, top + side)).resize((AVATAR_SIZE, AVATAR_SIZE), Image.LANCZOS)
         buffer = io.BytesIO()
         image.save(buffer, 'JPEG', quality=QUALITY, optimize=True, progressive=True)
-        key = 'avatar-' + re.sub(r'[^a-z0-9]+', '-', path.stem.lower()).strip('-')
         entries.append({'key': key, 'label': label_of(path.stem, index),
                         'src': 'data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode()})
 

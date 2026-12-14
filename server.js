@@ -695,34 +695,36 @@ function shutdown() {
   // Runs still open are marked interrupted at the next start.
   setTimeout(() => { try { store?.close(); } catch {} process.exit(0); }, 300).unref();
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+if (require.main === module) {
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 
-// A port in use (usually another SQUAD/CODE already open) ends here, before the database is touched.
-server.on('error', err => {
-  if (err.code === 'EADDRINUSE') console.error(`SQUAD/CODE: a porta ${PORT} já está em uso (outro SQUAD/CODE aberto?). Feche-o ou use outra porta: npm start -- --port ${PORT + 1}`);
-  else console.error(`SQUAD/CODE: não foi possível abrir o servidor em ${HOST}:${PORT}. ${err.message}`);
-  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
-  process.exit(1);
-});
+  // A port in use (usually another SQUAD/CODE already open) ends here, before the database is touched.
+  server.on('error', err => {
+    if (err.code === 'EADDRINUSE') console.error(`SQUAD/CODE: a porta ${PORT} já está em uso (outro SQUAD/CODE aberto?). Feche-o ou use outra porta: npm start -- --port ${PORT + 1}`);
+    else console.error(`SQUAD/CODE: não foi possível abrir o servidor em ${HOST}:${PORT}. ${err.message}`);
+    try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
+    process.exit(1);
+  });
 
-server.listen(PORT, HOST, () => {
-  // The database opens only once the port is ours: a second instance never marks the first one's live runs as interrupted.
-  if (fs.existsSync(DB_FILE) || fs.existsSync(LEGACY_FILE)) {
-    try { openDb(); }
-    catch (e) { console.error(`SQUAD/CODE: não foi possível abrir o banco em ${DATA_DIR}.\n${e.message}`); try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {} process.exit(1); }
-  }
-  const url = `http://${HOST}:${PORT}`;
-  console.log(`SQUAD/CODE bridge ativo em ${url}`);
-  console.log(`Pasta dos projetos: ${PROJECTS_DIR}`);
-  if (store) console.log(`Banco de dados: ${store.file}`);
-  else console.log(`Banco de dados: nenhum em ${DATA_DIR}. Abra ${url} para criar um.`);
-  if (store?.interrupted) console.log(`${store.interrupted} execução(ões) interrompida(s) na última sessão marcada(s) no histórico.`);
-  if (process.env.SQUAD_PRINT_TOKEN) console.log(`TOKEN=${TOKEN}`);
-  claudeVersion(DEFAULT_BIN).then(info => {
-    if (info.version) console.log(`Claude Code ${info.version} (${info.resolved})`);
-    else console.warn(`Claude Code não encontrado (${DEFAULT_BIN}): ${info.error}\n  Instale o Claude Code, rode "claude" uma vez para fazer login e reinicie, ou aponte SQUAD_CLAUDE_BIN para o executável.\n  Sem ele o app abre, mas as execuções ficam só na simulação.`);
-  }, () => {});
-});
+  server.listen(PORT, HOST, () => {
+    // The database opens only once the port is ours: a second instance never marks the first one's live runs as interrupted.
+    if (fs.existsSync(DB_FILE) || fs.existsSync(LEGACY_FILE)) {
+      try { openDb(); }
+      catch (e) { console.error(`SQUAD/CODE: não foi possível abrir o banco em ${DATA_DIR}.\n${e.message}`); try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {} process.exit(1); }
+    }
+    const url = `http://${HOST}:${PORT}`;
+    console.log(`SQUAD/CODE bridge ativo em ${url}`);
+    console.log(`Pasta dos projetos: ${PROJECTS_DIR}`);
+    if (store) console.log(`Banco de dados: ${store.file}`);
+    else console.log(`Banco de dados: nenhum em ${DATA_DIR}. Abra ${url} para criar um.`);
+    if (store?.interrupted) console.log(`${store.interrupted} execução(ões) interrompida(s) na última sessão marcada(s) no histórico.`);
+    if (process.env.SQUAD_PRINT_TOKEN) console.log(`TOKEN=${TOKEN}`);
+    claudeVersion(DEFAULT_BIN).then(info => {
+      if (info.version) console.log(`Claude Code ${info.version} (${info.resolved})`);
+      else console.warn(`Claude Code não encontrado (${DEFAULT_BIN}): ${info.error}\n  Instale o Claude Code, rode "claude" uma vez para fazer login e reinicie, ou aponte SQUAD_CLAUDE_BIN para o executável.\n  Sem ele o app abre, mas as execuções ficam só na simulação.`);
+    }, () => {});
+  });
+}
 
-module.exports = { server };
+module.exports = { server, memoryExcludesFor };
