@@ -43,7 +43,8 @@ export async function build({ copy = false, quiet = false } = {}) {
   const css = read('styles.css');
   const html = read('shell.html')
     .replace('<!--STYLE-->', () => '<style>\n' + css + '\n</style>')
-    .replace('<!--SCRIPTS-->', () => '<script>\n' + scripts + '\n</script>');
+    .replace('<!--SCRIPTS-->', () => '<script>\n' + scripts + '\n</script>')
+    .replace(/\r\n/g, '\n');
 
   const outFile = path.join(ROOT, 'index.html');
   writeFileSync(outFile, html, 'utf8');

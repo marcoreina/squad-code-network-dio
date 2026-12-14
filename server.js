@@ -132,12 +132,17 @@ function resolveBin(bin) {
 const longPath = p => { try { return fs.realpathSync.native(p); } catch { return p; } };
 
 /* Claude Code loads CLAUDE.md from every folder above the cwd: project runs skip this app's own instructions.
- * Absolute patterns plus a `**`-anchored variant (last two segments of ROOT), in case the drive letter does not match. */
-const APP_MEMORY_EXCLUDES = (() => {
-  const root = longPath(ROOT).replace(/\\/g, '/'), tail = root.split('/').filter(Boolean).slice(-2).join('/');
+ * Absolute patterns plus a `**`-anchored variant (last two non-drive segments of ROOT) when deep enough. */
+function memoryExcludesFor(rootDir) {
+  const root = longPath(rootDir).replace(/\\/g, '/').replace(/\/+$/, '');
+  const parts = root.split('/').filter(Boolean);
+  const withoutDrive = /^[A-Za-z]:$/.test(parts[0] || '') ? parts.slice(1) : parts;
+  const tail = withoutDrive.length >= 2 ? withoutDrive.slice(-2).join('/') : '';
   const files = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', '.claude/CLAUDE.md', '.claude/rules/**'];
-  return [...files.map(f => `${root}/${f}`), ...files.map(f => `**/${tail}/${f}`)];
-})();
+  const absPrefix = root ? `${root}/` : '/';
+  return [...files.map(f => `${absPrefix}${f}`), ...(tail ? files.map(f => `**/${tail}/${f}`) : [])];
+}
+const APP_MEMORY_EXCLUDES = memoryExcludesFor(ROOT);
 
 /* Each project folder is its own git repository (git init before its first run, when git is installed). Otherwise Claude Code, which
  * takes the enclosing repository as the project (git status, .claude/settings.json outside Windows), and the agents' git commands
