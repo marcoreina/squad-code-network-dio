@@ -209,10 +209,24 @@ async function claudeVersion(bin) {
   return info;
 }
 
-function killTree(child) {
+function killTree(child, { win = IS_WIN, execFileFn = execFile, killGroup = process.kill, graceMs = 2000 } = {}) {
   if (!child || child.exitCode !== null || child.killed) return;
-  if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
-  else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } }
+  if (win) {
+    execFileFn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, err => {
+      if (err && child.exitCode === null && !child.killed) {
+        try { child.kill(); } catch {}
+      }
+    });
+    return;
+  }
+  const pid = child.pid;
+  const send = sig => {
+    try { killGroup(-pid, sig); }
+    catch { if (child.exitCode === null) { try { child.kill(sig); } catch {} } }
+  };
+  send('SIGTERM');
+  const escalate = setTimeout(() => send('SIGKILL'), graceMs);
+  escalate.unref?.();
 }
 
 function claudeAuthFingerprint() {
@@ -697,12 +711,34 @@ async function handle(req, res) {
 
 const server = http.createServer((req, res) => { handle(req, res).catch(err => { try { fail(res, 500, err.message); } catch {} }); });
 
+let shuttingDown = false;
 function shutdown() {
-  for (const run of runs.values()) { if (run.child) { run.cancelled = true; killTree(run.child); } flushRun(run); }
+  if (shuttingDown) { try { store?.close(); } catch {} process.exit(1); }
+  shuttingDown = true;
+  const pending = [];
+  for (const run of runs.values()) {
+    if (run.child) {
+      run.cancelled = true;
+      const child = run.child, pid = child.pid;
+      if (child.exitCode === null) {
+        pending.push(new Promise(r => child.once('exit', () => {
+          // Ensure POSIX process-group descendants that trapped SIGTERM do not outlive the leader.
+          if (!IS_WIN) { try { process.kill(-pid, 'SIGKILL'); } catch {} }
+          r();
+        })));
+      }
+      killTree(child);
+    }
+    flushRun(run);
+  }
   cleanTmpDir();
   server.close();
-  // Runs still open are marked interrupted at the next start.
-  setTimeout(() => { try { store?.close(); } catch {} process.exit(0); }, 300).unref();
+  // Wait past the 2000ms POSIX SIGKILL escalation before exiting; runs still open are marked interrupted at the next start.
+  const finish = () => { try { store?.close(); } catch {} process.exit(0); };
+  if (!pending.length) { setTimeout(finish, 100).unref(); return; }
+  const deadline = setTimeout(finish, 2500);
+  deadline.unref();
+  Promise.all(pending).then(() => { clearTimeout(deadline); setTimeout(finish, 50).unref(); });
 }
 if (require.main === module) {
   process.on('SIGINT', shutdown);
@@ -736,4 +772,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, memoryExcludesFor };
+module.exports = { server, memoryExcludesFor, killTree };
