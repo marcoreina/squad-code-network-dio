@@ -211,8 +211,24 @@ async function claudeVersion(bin) {
 
 function killTree(child) {
   if (!child || child.exitCode !== null || child.killed) return;
-  if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
-  else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } }
+  if (IS_WIN) {
+    execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, err => {
+      if (err && child.exitCode === null && !child.killed) {
+        try { child.kill(); } catch {}
+      }
+    });
+    return;
+  }
+  const send = sig => {
+    try { process.kill(-child.pid, sig); }
+    catch { try { child.kill(sig); } catch {} }
+  };
+  send('SIGTERM');
+  const escalate = setTimeout(() => {
+    if (child.exitCode === null) send('SIGKILL');
+  }, 2000);
+  escalate.unref?.();
+  child.once?.('exit', () => clearTimeout(escalate));
 }
 
 function claudeAuthFingerprint() {
@@ -736,4 +752,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, memoryExcludesFor };
+module.exports = { server, memoryExcludesFor, killTree };

@@ -215,13 +215,15 @@ test('failed run reports error', async () => {
   assert.equal(exit.isError, true);
 });
 
-test('cancel kills a running process', async () => {
+test('cancel kills a running process without waiting 60s', async () => {
   const { runId } = await (await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'SLEEP', options: { cwd: workdir } }) })).json();
   const pending = collect(runId);
   await new Promise(r => setTimeout(r, 400));
+  const t0 = Date.now();
   await api(`/api/runs/${runId}/cancel`, { method: 'POST' });
   const exit = (await pending).at(-1);
   assert.equal(exit.status, 'cancelled');
+  assert.ok(Date.now() - t0 < 10000, `cancel took too long: ${Date.now() - t0}ms`);
 });
 
 test('rejects invalid options', async () => {
@@ -577,5 +579,23 @@ test('memoryExcludesFor omits broad tail globs near drive root and includes them
 
   const posixDeep = memoryExcludesFor('/home/u/app');
   assert.ok(posixDeep.includes('**/u/app/CLAUDE.md'));
+});
+
+test('killTree terminates a sleeping child process promptly', async () => {
+  const { killTree } = createRequire(import.meta.url)('../server.js');
+  // No-op on null or already-exited child.
+  killTree(null);
+  killTree({ exitCode: 0, killed: false, kill() { throw new Error('should not be called'); } });
+
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
+    windowsHide: true,
+    detached: process.platform !== 'win32',
+    stdio: 'ignore',
+  });
+  const exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
+  const t0 = Date.now();
+  killTree(child);
+  await exited;
+  assert.ok(Date.now() - t0 < 10000, `killTree took too long: ${Date.now() - t0}ms`);
 });
 
