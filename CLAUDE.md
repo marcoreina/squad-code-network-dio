@@ -45,7 +45,7 @@ Consequences:
   `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`,
   `docOwner`, `chatFamily`, `docWriteChanges`, `applyDocWrite`, `setupOf`, `activeFeature`, `save`, `render`, plus
   `window.SquadCode.getSnapshot()`) for headless-browser tests and page debugging.
-- Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png` into 320px JPEG data URLs in
+- Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png`, `assets/*.jpg`, and `assets/*.jpeg` into 320px JPEG data URLs in
   `src/avatars.js` (`avatar-<file-name>` keys merged into `PORTRAITS`). `src/portraits.js` holds the
   embedded role portraits. Template agents get their photo from `TEMPLATE_AVATARS` (codename → `PORTRAITS`
   key), not from a stored copy: `image` stays `''` ("Automático") and `portrait(a)` resolves it, falling back

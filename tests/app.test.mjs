@@ -428,3 +428,11 @@ test('applyDocWrite drops non-owner writes, notifies chat, and blocks meetup gue
   assert.equal(docVision.value, 'Visão validada');
   assert.equal(c.messages.slice(msgCountBeforeGuest).some(m => m.role === 'system'), false);
 });
+
+test('built index.html uses LF line endings and escapes </script inside inline script', () => {
+  const html = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.equal(html.includes('\r\n'), false, 'index.html should use LF line endings');
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
+  assert.equal(scriptMatches.length, 1, 'built index.html should contain one inline <script> block');
+  assert.equal(/<\/script/i.test(scriptMatches[0][1]), false, 'inline script body must not contain raw </script');
+});

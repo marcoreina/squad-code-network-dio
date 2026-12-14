@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def build(copy: bool = False) -> None:
-    # Re-embed the avatar gallery from assets/*.png when Pillow is available; otherwise keep src/avatars.js.
+    # Re-embed the avatar gallery from assets/*.png and assets/*.jpg when Pillow is available; otherwise keep src/avatars.js.
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location('build_avatars', ROOT / 'scripts/build-avatars.py')

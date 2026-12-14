@@ -29,7 +29,16 @@ const TOKEN = crypto.randomBytes(24).toString('hex');
 const HOME = process.env.SQUAD_HOME || os.homedir();
 const DEFAULT_BIN = process.env.SQUAD_CLAUDE_BIN || 'claude';
 const IS_WIN = process.platform === 'win32';
-const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'squad-code-'));
+let TMP_DIR = '';
+function getTmpDir() {
+  if (!TMP_DIR) TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'squad-code-'));
+  else fs.mkdirSync(TMP_DIR, { recursive: true });
+  return TMP_DIR;
+}
+function cleanTmpDir() {
+  if (!TMP_DIR) return;
+  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
+}
 // Every project runs in its own folder under PROJECTS_DIR (created on the first run).
 const PROJECTS_DIR = path.resolve(process.env.SQUAD_PROJECTS_DIR || path.join(ROOT, 'projects'));
 const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -132,12 +141,17 @@ function resolveBin(bin) {
 const longPath = p => { try { return fs.realpathSync.native(p); } catch { return p; } };
 
 /* Claude Code loads CLAUDE.md from every folder above the cwd: project runs skip this app's own instructions.
- * Absolute patterns plus a `**`-anchored variant (last two segments of ROOT), in case the drive letter does not match. */
-const APP_MEMORY_EXCLUDES = (() => {
-  const root = longPath(ROOT).replace(/\\/g, '/'), tail = root.split('/').filter(Boolean).slice(-2).join('/');
+ * Absolute patterns plus a `**`-anchored variant (last two non-drive segments of ROOT) when deep enough. */
+function memoryExcludesFor(rootDir) {
+  const root = longPath(rootDir).replace(/\\/g, '/').replace(/\/+$/, '');
+  const parts = root.split('/').filter(Boolean);
+  const withoutDrive = /^[A-Za-z]:$/.test(parts[0] || '') ? parts.slice(1) : parts;
+  const tail = withoutDrive.length >= 2 ? withoutDrive.slice(-2).join('/') : '';
   const files = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', '.claude/CLAUDE.md', '.claude/rules/**'];
-  return [...files.map(f => `${root}/${f}`), ...files.map(f => `**/${tail}/${f}`)];
-})();
+  const absPrefix = root ? `${root}/` : '/';
+  return [...files.map(f => `${absPrefix}${f}`), ...(tail ? files.map(f => `**/${tail}/${f}`) : [])];
+}
+const APP_MEMORY_EXCLUDES = memoryExcludesFor(ROOT);
 
 /* Each project folder is its own git repository (git init before its first run, when git is installed). Otherwise Claude Code, which
  * takes the enclosing repository as the project (git status, .claude/settings.json outside Windows), and the agents' git commands
@@ -229,7 +243,7 @@ async function claudeModels(bin, { refresh = false } = {}) {
   const probe = new Promise(resolve => {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'user'];
     const child = spawnBin(resolved, args, {
-      cwd: TMP_DIR, windowsHide: true, detached: !IS_WIN,
+      cwd: getTmpDir(), windowsHide: true, detached: !IS_WIN,
       env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'squad-code-bridge' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -385,21 +399,21 @@ async function startRun(body) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none'];
   let sysFile = null, settingsFile = null, agentsFile = null;
   // OS temp cleanup can remove the (usually empty) folder while the bridge keeps running.
-  if (systemPrompt.trim() || opts.projectRun || opts.agents) await fsp.mkdir(TMP_DIR, { recursive: true });
+  const tmpDir = (systemPrompt.trim() || opts.projectRun || opts.agents) ? getTmpDir() : '';
   if (systemPrompt.trim()) {
-    sysFile = path.join(TMP_DIR, `${id}.system.md`);
+    sysFile = path.join(tmpDir, `${id}.system.md`);
     await fsp.writeFile(sysFile, systemPrompt, 'utf8');
     args.push('--append-system-prompt-file', sysFile);
   }
   if (opts.projectRun) {
-    settingsFile = path.join(TMP_DIR, `${id}.settings.json`);
+    settingsFile = path.join(tmpDir, `${id}.settings.json`);
     // The file tools also refuse reads outside the project folder (and --add-dir), so agents never take this app or the
     // person's other folders for the project.
     await fsp.writeFile(settingsFile, JSON.stringify({ claudeMdExcludes: APP_MEMORY_EXCLUDES, permissions: { blockReadsOutsideWorkingDirectories: true } }), 'utf8');
     args.push('--settings', settingsFile);
   }
   if (opts.agents) {
-    agentsFile = path.join(TMP_DIR, `${id}.agents.json`);
+    agentsFile = path.join(tmpDir, `${id}.agents.json`);
     await fsp.writeFile(agentsFile, JSON.stringify(opts.agents), 'utf8');
     args.push('--agents', agentsFile);
   }
@@ -685,39 +699,41 @@ const server = http.createServer((req, res) => { handle(req, res).catch(err => {
 
 function shutdown() {
   for (const run of runs.values()) { if (run.child) { run.cancelled = true; killTree(run.child); } flushRun(run); }
-  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
+  cleanTmpDir();
   server.close();
   // Runs still open are marked interrupted at the next start.
   setTimeout(() => { try { store?.close(); } catch {} process.exit(0); }, 300).unref();
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+if (require.main === module) {
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 
-// A port in use (usually another SQUAD/CODE already open) ends here, before the database is touched.
-server.on('error', err => {
-  if (err.code === 'EADDRINUSE') console.error(`SQUAD/CODE: a porta ${PORT} já está em uso (outro SQUAD/CODE aberto?). Feche-o ou use outra porta: npm start -- --port ${PORT + 1}`);
-  else console.error(`SQUAD/CODE: não foi possível abrir o servidor em ${HOST}:${PORT}. ${err.message}`);
-  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
-  process.exit(1);
-});
+  // A port in use (usually another SQUAD/CODE already open) ends here, before the database is touched.
+  server.on('error', err => {
+    if (err.code === 'EADDRINUSE') console.error(`SQUAD/CODE: a porta ${PORT} já está em uso (outro SQUAD/CODE aberto?). Feche-o ou use outra porta: npm start -- --port ${PORT + 1}`);
+    else console.error(`SQUAD/CODE: não foi possível abrir o servidor em ${HOST}:${PORT}. ${err.message}`);
+    cleanTmpDir();
+    process.exit(1);
+  });
 
-server.listen(PORT, HOST, () => {
-  // The database opens only once the port is ours: a second instance never marks the first one's live runs as interrupted.
-  if (fs.existsSync(DB_FILE) || fs.existsSync(LEGACY_FILE)) {
-    try { openDb(); }
-    catch (e) { console.error(`SQUAD/CODE: não foi possível abrir o banco em ${DATA_DIR}.\n${e.message}`); try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {} process.exit(1); }
-  }
-  const url = `http://${HOST}:${PORT}`;
-  console.log(`SQUAD/CODE bridge ativo em ${url}`);
-  console.log(`Pasta dos projetos: ${PROJECTS_DIR}`);
-  if (store) console.log(`Banco de dados: ${store.file}`);
-  else console.log(`Banco de dados: nenhum em ${DATA_DIR}. Abra ${url} para criar um.`);
-  if (store?.interrupted) console.log(`${store.interrupted} execução(ões) interrompida(s) na última sessão marcada(s) no histórico.`);
-  if (process.env.SQUAD_PRINT_TOKEN) console.log(`TOKEN=${TOKEN}`);
-  claudeVersion(DEFAULT_BIN).then(info => {
-    if (info.version) console.log(`Claude Code ${info.version} (${info.resolved})`);
-    else console.warn(`Claude Code não encontrado (${DEFAULT_BIN}): ${info.error}\n  Instale o Claude Code, rode "claude" uma vez para fazer login e reinicie, ou aponte SQUAD_CLAUDE_BIN para o executável.\n  Sem ele o app abre, mas as execuções ficam só na simulação.`);
-  }, () => {});
-});
+  server.listen(PORT, HOST, () => {
+    // The database opens only once the port is ours: a second instance never marks the first one's live runs as interrupted.
+    if (fs.existsSync(DB_FILE) || fs.existsSync(LEGACY_FILE)) {
+      try { openDb(); }
+      catch (e) { console.error(`SQUAD/CODE: não foi possível abrir o banco em ${DATA_DIR}.\n${e.message}`); cleanTmpDir(); process.exit(1); }
+    }
+    const url = `http://${HOST}:${PORT}`;
+    console.log(`SQUAD/CODE bridge ativo em ${url}`);
+    console.log(`Pasta dos projetos: ${PROJECTS_DIR}`);
+    if (store) console.log(`Banco de dados: ${store.file}`);
+    else console.log(`Banco de dados: nenhum em ${DATA_DIR}. Abra ${url} para criar um.`);
+    if (store?.interrupted) console.log(`${store.interrupted} execução(ões) interrompida(s) na última sessão marcada(s) no histórico.`);
+    if (process.env.SQUAD_PRINT_TOKEN) console.log(`TOKEN=${TOKEN}`);
+    claudeVersion(DEFAULT_BIN).then(info => {
+      if (info.version) console.log(`Claude Code ${info.version} (${info.resolved})`);
+      else console.warn(`Claude Code não encontrado (${DEFAULT_BIN}): ${info.error}\n  Instale o Claude Code, rode "claude" uma vez para fazer login e reinicie, ou aponte SQUAD_CLAUDE_BIN para o executável.\n  Sem ele o app abre, mas as execuções ficam só na simulação.`);
+    }, () => {});
+  });
+}
 
-module.exports = { server };
+module.exports = { server, memoryExcludesFor };
