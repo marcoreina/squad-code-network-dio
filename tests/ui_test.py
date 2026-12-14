@@ -296,6 +296,23 @@ with sync_playwright() as pw:
         click(page, 'project-export', '#projectsView')
         test('Project export toast reports 3 slash commands', page.locator('#toastRoot .toast').last.inner_text().find('3 comandos') >= 0)
 
+        # Agent Teams kickoff: non-owner field writes are rejected with chat feedback.
+        page.evaluate("ui.bridge.online = true; state.settings.runtime.mode = 'claude'; render();")
+        click(page, 'agent-teams', '#projectsView')
+        page.wait_for_selector('#atRoot', timeout=5000)
+        briefing_before = page.locator('#docBriefing').input_value()
+        page.evaluate("""(() => {
+            const po = state.agents.find(a => a.role === 'po');
+            return applyDocWrite('Tentei atualizar.\\n```json\\n{"briefing":"Briefing indevido","vision":"Visão via PO"}\\n```', 0.01, { agent: po });
+        })()""")
+        page.wait_for_function("document.querySelector('#docVision')?.value === 'Visão via PO'", timeout=5000)
+        test('Agent Teams rejects non-owner briefing write and applies owned vision field', page.locator('#docBriefing').input_value() == briefing_before and page.locator('#docVision').input_value() == 'Visão via PO')
+        test('Agent Teams posts system feedback for rejected non-owner write', 'Briefing (Comandante)' in page.locator('#feMsgs .fe-row.system').last.inner_text())
+        click(page, 'teams-leave', '#atRoot')
+        if page.locator('[data-action="teams-leave-now"]').is_visible():
+            page.locator('[data-action="teams-leave-now"]').click()
+        page.evaluate("ui.bridge.online = false; state.settings.runtime.mode = 'demo'; render();")
+
         page.evaluate("""setClaudeModels([
             { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: 'Complex work', supportsEffort: true },
             { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2', description: 'Toughest challenges', supportsEffort: true },

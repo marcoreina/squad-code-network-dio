@@ -13452,25 +13452,37 @@ Agora é a sua vez, ${a.name}.` : ""
     event.preventDefault();
     teamsSideSet(px, true);
   }
+  function docWriteChanges(c, def, data, meta = {}) {
+    const changes = [];
+    if (!c || !def || !data || typeof data !== "object") return changes;
+    const owns = (f) => !c.group?.length || !meta.agent || docOwner(f, c) === chatFamily(meta.agent);
+    const item = (x) => x && typeof x === "object" ? [x.term ?? x.termo ?? x.title ?? x.name, x.definition ?? x.definicao ?? x.description].filter(Boolean).join(": ") : String(x ?? "");
+    const lines = (v) => (Array.isArray(v) ? v.map(item) : String(v ?? "").split("\n")).map((x) => x.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "")).filter(Boolean).join("\n");
+    for (const f of def.fields) {
+      if (!(f.field in data)) continue;
+      if (!owns(f)) {
+        if (Array.isArray(meta.rejected)) meta.rejected.push({ field: f.field, owner: docOwner(f, c) });
+        continue;
+      }
+      const raw = data[f.field], v = f.list ? lines(raw) : typeof raw === "string" ? raw.trim() : null, el = document.getElementById(f.id);
+      if (v === null || !el || el.value.trim() === v) continue;
+      changes.push({ field: f.field, value: v.slice(0, f.max || 8e3) });
+    }
+    if (def.adrs && Array.isArray(data.adrs)) {
+      const v = data.adrs.filter((x) => x && typeof x === "object" && String(x.title || x.ref || "").trim()).slice(0, 50).map((x) => ({ ref: String(x.ref || "").trim(), title: String(x.title || "").trim().slice(0, 120), status: ADR_STATUS.includes(x.status) ? x.status : "", content: String(x.content || "").trim().slice(0, 12e3) }));
+      if (v.length) {
+        if (owns({ owner: "adr" })) changes.push({ field: "adrs", value: v });
+        else if (Array.isArray(meta.rejected)) meta.rejected.push({ field: "adrs", owner: docOwner({ owner: "adr" }, c) });
+      }
+    }
+    return changes;
+  }
   async function applyDocWrite(result, cost, meta = {}) {
     const c = ui.docChat, def = PROJECT_DOCS[c?.doc];
     if (!c || !def) return null;
-    const { reply, data } = parseCoWrite(result), changes = [];
-    const item = (x) => x && typeof x === "object" ? [x.term ?? x.termo ?? x.title ?? x.name, x.definition ?? x.definicao ?? x.description].filter(Boolean).join(": ") : String(x ?? "");
-    const lines = (v) => (Array.isArray(v) ? v.map(item) : String(v ?? "").split("\n")).map((x) => x.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "")).filter(Boolean).join("\n");
+    const { reply, data } = parseCoWrite(result), rejected = [];
     const guest = !!(meta.agent && c.guests?.has(meta.agent.id));
-    if (data && typeof data === "object" && !guest) {
-      for (const f of def.fields) {
-        if (!(f.field in data)) continue;
-        const raw = data[f.field], v = f.list ? lines(raw) : typeof raw === "string" ? raw.trim() : null, el = document.getElementById(f.id);
-        if (v === null || !el || el.value.trim() === v) continue;
-        changes.push({ field: f.field, value: v.slice(0, f.max || 8e3) });
-      }
-      if (def.adrs && Array.isArray(data.adrs)) {
-        const v = data.adrs.filter((x) => x && typeof x === "object" && String(x.title || x.ref || "").trim()).slice(0, 50).map((x) => ({ ref: String(x.ref || "").trim(), title: String(x.title || "").trim().slice(0, 120), status: ADR_STATUS.includes(x.status) ? x.status : "", content: String(x.content || "").trim().slice(0, 12e3) }));
-        if (v.length) changes.push({ field: "adrs", value: v });
-      }
-    }
+    const changes = guest ? [] : docWriteChanges(c, def, data, { ...meta, rejected });
     if (meta.out && c.group && !guest && data && typeof data === "object" && data.next) {
       const n = String(Array.isArray(data.next) ? data.next[0] : data.next).trim().replace(/^@/, "").toUpperCase(), x = c.group.map(agentById).find((g) => g && g.name.toUpperCase() === n && g.id !== meta.agent?.id);
       if (x) meta.out.next = x;
@@ -13484,7 +13496,12 @@ Agora é a sua vez, ${a.name}.` : ""
         return { agent: a, reason: String(obj ? x.reason ?? x.motivo ?? x.task ?? "" : "").trim().slice(0, 200) };
       }).filter(Boolean).slice(0, 2);
     }
-    return chatApply(c, reply, data, changes, cost, meta);
+    const m = await chatApply(c, reply, data, changes, cost, meta);
+    if (rejected.length && chatNow() === c) {
+      const famLabel = { commander: "Comandante", prd: "PRD", adr: "ADR" }, who = meta.agent?.name || "Agente";
+      chatPush({ role: "system", text: `${who} tentou alterar ${rejected.map((r) => `${FE_FIELD_LABEL[r.field] || r.field} (${famLabel[r.owner] || r.owner})`).join(", ")}, mas esses campos pertencem a outro papel na reunião.` });
+    }
+    return m;
   }
   function applyDocAdrs(items) {
     const list = $("#docAdrList");
@@ -18549,6 +18566,10 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     projectExportFiles,
     exportProject,
     approveFeature,
+    docOwner,
+    chatFamily,
+    docWriteChanges,
+    applyDocWrite,
     setupOf,
     activeFeature,
     save,
