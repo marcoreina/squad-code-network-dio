@@ -621,9 +621,14 @@ test('killTree terminates a sleeping child process promptly', async () => {
   assert.ok(Date.now() - t0 < 10000, `killTree took too long: ${Date.now() - t0}ms`);
 
   if (process.platform !== 'win32') {
-    const stubborn = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => {}, 60000)'], {
-      detached: true,
-      stdio: 'ignore',
+    const stubborn = spawn(
+      process.execPath,
+      ['-e', 'process.on("SIGTERM", () => {}); process.stdout.write("READY\\n"); setTimeout(() => {}, 60000)'],
+      { detached: true, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    await new Promise(resolve => {
+      let out = '';
+      stubborn.stdout.on('data', chunk => { out += chunk; if (out.includes('READY')) resolve(); });
     });
     const stubbornExited = new Promise(resolve => stubborn.once('exit', (_c, sig) => resolve(sig)));
     killTree(stubborn, { graceMs: 100 });

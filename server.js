@@ -713,14 +713,21 @@ const server = http.createServer((req, res) => { handle(req, res).catch(err => {
 
 let shuttingDown = false;
 function shutdown() {
-  if (shuttingDown) return;
+  if (shuttingDown) { try { store?.close(); } catch {} process.exit(1); }
   shuttingDown = true;
   const pending = [];
   for (const run of runs.values()) {
     if (run.child) {
       run.cancelled = true;
-      if (run.child.exitCode === null) pending.push(new Promise(r => run.child.once('exit', r)));
-      killTree(run.child);
+      const child = run.child, pid = child.pid;
+      if (child.exitCode === null) {
+        pending.push(new Promise(r => child.once('exit', () => {
+          // Ensure POSIX process-group descendants that trapped SIGTERM do not outlive the leader.
+          if (!IS_WIN) { try { process.kill(-pid, 'SIGKILL'); } catch {} }
+          r();
+        })));
+      }
+      killTree(child);
     }
     flushRun(run);
   }
