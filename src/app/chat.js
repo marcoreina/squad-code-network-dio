@@ -490,20 +490,29 @@ export function teamsSplitKey(event){const [lo,hi]=teamsSideLimits(),cur=$('#atS
 // Collect only fields whose docOwner matches the replying agent's chatFamily during a group meetup.
 export function docWriteChanges(c,def,data,meta={}){
  const changes=[];if(!c||!def||!data||typeof data!=='object')return changes;
- const guest=!!(meta.agent&&c.guests?.has(meta.agent.id));
- if(guest)return changes;
  const owns=f=>!c.group?.length||!meta.agent||docOwner(f,c)===chatFamily(meta.agent);
  const item=x=>x&&typeof x==='object'?[x.term??x.termo??x.title??x.name,x.definition??x.definicao??x.description].filter(Boolean).join(': '):String(x??'');
  const lines=v=>(Array.isArray(v)?v.map(item):String(v??'').split('\n')).map(x=>x.trim().replace(/^(?:[-*•]|\d+[.)])\s+/,'')).filter(Boolean).join('\n');
- for(const f of def.fields){if(!(f.field in data)||!owns(f))continue;const raw=data[f.field],v=f.list?lines(raw):typeof raw==='string'?raw.trim():null,el=document.getElementById(f.id);if(v===null||!el||el.value.trim()===v)continue;changes.push({field:f.field,value:v.slice(0,f.max||8000)});}
- if(def.adrs&&owns({owner:'adr'})&&Array.isArray(data.adrs)){const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:ADR_STATUS.includes(x.status)?x.status:'',content:String(x.content||'').trim().slice(0,12000)}));if(v.length)changes.push({field:'adrs',value:v});}
+ for(const f of def.fields){
+  if(!(f.field in data))continue;
+  if(!owns(f)){if(Array.isArray(meta.rejected))meta.rejected.push({field:f.field,owner:docOwner(f,c)});continue;}
+  const raw=data[f.field],v=f.list?lines(raw):typeof raw==='string'?raw.trim():null,el=document.getElementById(f.id);if(v===null||!el||el.value.trim()===v)continue;changes.push({field:f.field,value:v.slice(0,f.max||8000)});
+ }
+ if(def.adrs&&Array.isArray(data.adrs)){
+  const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:ADR_STATUS.includes(x.status)?x.status:'',content:String(x.content||'').trim().slice(0,12000)}));
+  if(v.length){
+   if(owns({owner:'adr'}))changes.push({field:'adrs',value:v});
+   else if(Array.isArray(meta.rejected))meta.rejected.push({field:'adrs',owner:docOwner({owner:'adr'},c)});
+  }
+ }
  return changes;
 }
 // Agent reply: list fields become one item per line; ADRs with "ref" revise that block, the others are appended.
 export async function applyDocWrite(result,cost,meta={}){
- const c=ui.docChat,def=PROJECT_DOCS[c?.doc];if(!c||!def)return null;const {reply,data}=parseCoWrite(result),changes=docWriteChanges(c,def,data,meta);
+ const c=ui.docChat,def=PROJECT_DOCS[c?.doc];if(!c||!def)return null;const {reply,data}=parseCoWrite(result),rejected=[];
  // A meetup guest only talks (and may ask): the documents keep their owners, and it neither passes the word nor calls others.
  const guest=!!(meta.agent&&c.guests?.has(meta.agent.id));
+ const changes=guest?[]:docWriteChanges(c,def,data,{...meta,rejected});
  // Meetup: "next" passes the word to a colleague of the meeting, who speaks right after in this round (runCoWrite).
  if(meta.out&&c.group&&!guest&&data&&typeof data==='object'&&data.next){const n=String(Array.isArray(data.next)?data.next[0]:data.next).trim().replace(/^@/,'').toUpperCase(),x=c.group.map(agentById).find(g=>g&&g.name.toUpperCase()===n&&g.id!==meta.agent?.id);if(x)meta.out.next=x;}
  // "invite" calls squad members outside the meeting (at most 2 per reply), each with what it has to solve.
@@ -511,7 +520,12 @@ export async function applyDocWrite(result,cost,meta={}){
   const pool=teamsPool(c),seen=new Set();
   meta.out.invite=(Array.isArray(data.invite)?data.invite:[data.invite]).map(x=>{const obj=x&&typeof x==='object',name=String(obj?x.agent??x.name??x.codename??'':x).trim().replace(/^@/,'').toUpperCase(),a=pool.find(p=>p.name.toUpperCase()===name);if(!a||seen.has(a.id))return null;seen.add(a.id);return{agent:a,reason:String(obj?x.reason??x.motivo??x.task??'':'').trim().slice(0,200)};}).filter(Boolean).slice(0,2);
  }
- return chatApply(c,reply,data,changes,cost,meta);
+ const m=await chatApply(c,reply,data,changes,cost,meta);
+ if(rejected.length&&chatNow()===c){
+  const famLabel={commander:'Comandante',prd:'PRD',adr:'ADR'},who=meta.agent?.name||'Agente';
+  chatPush({role:'system',text:`${who} tentou alterar ${rejected.map(r=>`${FE_FIELD_LABEL[r.field]||r.field} (${famLabel[r.owner]||r.owner})`).join(', ')}, mas esses campos pertencem a outro papel na reunião.`});
+ }
+ return m;
 }
 export function applyDocAdrs(items){
  const list=$('#docAdrList');if(!list)return;const hit=[];

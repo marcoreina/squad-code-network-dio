@@ -61,7 +61,7 @@ function makeElement(tag = 'div', id = '') {
   };
 }
 
-function loadApp() {
+function loadApp({ immediateTimers = false } = {}) {
   const byId = new Map();
   for (const id of [
     'workspace', 'mapViewport', 'cityCanvas', 'mapNodes', 'homeView', 'projectsView', 'squadsView',
@@ -136,7 +136,7 @@ function loadApp() {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: () => 1,
     cancelAnimationFrame() {},
-    setTimeout: () => 1,
+    setTimeout: immediateTimers ? fn => { fn(); return 1; } : () => 1,
     clearTimeout() {},
     addEventListener() {},
     innerWidth: 1600,
@@ -173,6 +173,7 @@ function loadApp() {
       docOwner,
       chatFamily,
       docWriteChanges,
+      applyDocWrite,
       getState: () => state,
       getUi: () => ui,
     };`,
@@ -376,4 +377,54 @@ test('docWriteChanges enforces docOwner(f, c) === chatFamily(meta.agent) in grou
   const singleChat = { group: null, agentId: po.id, guests: new Set() };
   const singleChanges = [...app.docWriteChanges(singleChat, def, payload, { agent: po }).map(x => x.field)];
   assert.deepEqual(singleChanges, ['briefing', 'vision', 'scopeIn', 'architecture', 'adrs']);
+});
+
+test('applyDocWrite drops non-owner writes, notifies chat, and blocks meetup guests', async () => {
+  const app = loadApp({ immediateTimers: true });
+  const state = app.getState();
+  const ui = app.getUi();
+  const cmd = state.agents.find(a => a.role === 'commander');
+  const po = state.agents.find(a => a.role === 'po');
+  const arch = state.agents.find(a => a.role === 'architect');
+  const dev = state.agents.find(a => a.role === 'backend');
+  assert.ok(cmd && po && arch && dev);
+
+  const docBriefing = app.registerElement('docBriefing');
+  const docVision = app.registerElement('docVision');
+  docBriefing.value = 'Original briefing';
+  docVision.value = '';
+
+  const c = {
+    kind: 'doc',
+    doc: 'kickoff',
+    group: [cmd.id, po.id, arch.id],
+    agentId: cmd.id,
+    guests: new Set([dev.id]),
+    seq: 0,
+    messages: [],
+  };
+  ui.modal = 'teams';
+  ui.docChat = c;
+
+  // PO attempts to overwrite commander's briefing alongside PO's own vision field.
+  await app.applyDocWrite(
+    'Atualizei.\n```json\n{"briefing":"Hijacked briefing","vision":"Visão validada"}\n```',
+    0.01,
+    { agent: po },
+  );
+  assert.equal(docBriefing.value, 'Original briefing');
+  assert.equal(docVision.value, 'Visão validada');
+  const notice = c.messages.find(m => m.role === 'system');
+  assert.ok(notice, 'should post system feedback for rejected non-owner write');
+  assert.match(notice.text, /Briefing \(Comandante\)/);
+
+  // Guest in the same meetup cannot write any field.
+  const msgCountBeforeGuest = c.messages.length;
+  await app.applyDocWrite(
+    'Opinião.\n```json\n{"vision":"Guest overwrite"}\n```',
+    0,
+    { agent: dev },
+  );
+  assert.equal(docVision.value, 'Visão validada');
+  assert.equal(c.messages.slice(msgCountBeforeGuest).some(m => m.role === 'system'), false);
 });

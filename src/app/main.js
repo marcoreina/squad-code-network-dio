@@ -1,6 +1,6 @@
 import { checkBridge, liveMode, openConsole, openConsoleHistory, refreshCommandPreview, refreshConsole, replayRun, runtime } from './bridge.js';
 import { CLAUDE_MODELS, ROLES, codenameTaken, migrateCatalogAgents, restoreAgentDefaults } from './catalog.js';
-import { FE_FIELD_ID, agentChatChoose, agentChatStop, autoGrow, chatFamily, chatFlush, chatNow, deleteFeature, docChatStop, docOwner, docWriteChanges, feCount, feMdMode, feMdTool, feNearBottom, feScroll, feSendState, featureChatStop, openAgentChat, openAgentTeams, openFeatureEditor, refreshDocAgents, retryCoWrite, saveFeature, saveProjectDoc, sendAgentChat, sendFeatureChat, teamsAgendaOpen, teamsLeave, teamsMentionClose, teamsMentionInsert, teamsMentionMenu, teamsMentionPick, teamsSideSet, teamsSplitDrag, teamsSplitKey, teamsSync, teamsTab, undoCoWrite } from './chat.js';
+import { FE_FIELD_ID, agentChatChoose, agentChatStop, applyDocWrite, autoGrow, chatFamily, chatFlush, chatNow, deleteFeature, docChatStop, docOwner, docWriteChanges, feCount, feMdMode, feMdTool, feNearBottom, feScroll, feSendState, featureChatStop, openAgentChat, openAgentTeams, openFeatureEditor, refreshDocAgents, retryCoWrite, saveFeature, saveProjectDoc, sendAgentChat, sendFeatureChat, teamsAgendaOpen, teamsLeave, teamsMentionClose, teamsMentionInsert, teamsMentionMenu, teamsMentionPick, teamsSideSet, teamsSplitDrag, teamsSplitKey, teamsSync, teamsTab, undoCoWrite } from './chat.js';
 import { convAddSubset, convApplyValue, convCursor, convDeleteLibrary, convFlat, convSaveSubset, convSaveTemplate, convTheme, convUndo, markConvCursor, refreshConvPicker, refreshConvTemplates, renderConvResults, setConvCursor, setConvTheme, syncConvFamily, toggleConvPicker, updateConvPreview } from './conventions-ui.js';
 import { $, $$, clone, download, id, toast } from './dom.js';
 import { exportAgent, exportProject, projectExportFiles } from './export.js';
@@ -179,6 +179,6 @@ Object.assign(globalThis, {
   ui, ICONS, ROLES, CLAUDE_MODELS,
   claudeModelGroups, setClaudeModels, modelInfo, modelLabel, modelHint, modelEffortSupport, modelFieldHTML,
   normalizeWorkspace, normalizeRuntime, projectExportFiles, exportProject, approveFeature,
-  docOwner, chatFamily, docWriteChanges,
+  docOwner, chatFamily, docWriteChanges, applyDocWrite,
   setupOf, activeFeature, save, render,
 });
