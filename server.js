@@ -29,7 +29,16 @@ const TOKEN = crypto.randomBytes(24).toString('hex');
 const HOME = process.env.SQUAD_HOME || os.homedir();
 const DEFAULT_BIN = process.env.SQUAD_CLAUDE_BIN || 'claude';
 const IS_WIN = process.platform === 'win32';
-const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'squad-code-'));
+let TMP_DIR = '';
+function getTmpDir() {
+  if (!TMP_DIR) TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'squad-code-'));
+  else fs.mkdirSync(TMP_DIR, { recursive: true });
+  return TMP_DIR;
+}
+function cleanTmpDir() {
+  if (!TMP_DIR) return;
+  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
+}
 // Every project runs in its own folder under PROJECTS_DIR (created on the first run).
 const PROJECTS_DIR = path.resolve(process.env.SQUAD_PROJECTS_DIR || path.join(ROOT, 'projects'));
 const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -234,7 +243,7 @@ async function claudeModels(bin, { refresh = false } = {}) {
   const probe = new Promise(resolve => {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'user'];
     const child = spawnBin(resolved, args, {
-      cwd: TMP_DIR, windowsHide: true, detached: !IS_WIN,
+      cwd: getTmpDir(), windowsHide: true, detached: !IS_WIN,
       env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'squad-code-bridge' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -390,21 +399,21 @@ async function startRun(body) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none'];
   let sysFile = null, settingsFile = null, agentsFile = null;
   // OS temp cleanup can remove the (usually empty) folder while the bridge keeps running.
-  if (systemPrompt.trim() || opts.projectRun || opts.agents) await fsp.mkdir(TMP_DIR, { recursive: true });
+  const tmpDir = (systemPrompt.trim() || opts.projectRun || opts.agents) ? getTmpDir() : '';
   if (systemPrompt.trim()) {
-    sysFile = path.join(TMP_DIR, `${id}.system.md`);
+    sysFile = path.join(tmpDir, `${id}.system.md`);
     await fsp.writeFile(sysFile, systemPrompt, 'utf8');
     args.push('--append-system-prompt-file', sysFile);
   }
   if (opts.projectRun) {
-    settingsFile = path.join(TMP_DIR, `${id}.settings.json`);
+    settingsFile = path.join(tmpDir, `${id}.settings.json`);
     // The file tools also refuse reads outside the project folder (and --add-dir), so agents never take this app or the
     // person's other folders for the project.
     await fsp.writeFile(settingsFile, JSON.stringify({ claudeMdExcludes: APP_MEMORY_EXCLUDES, permissions: { blockReadsOutsideWorkingDirectories: true } }), 'utf8');
     args.push('--settings', settingsFile);
   }
   if (opts.agents) {
-    agentsFile = path.join(TMP_DIR, `${id}.agents.json`);
+    agentsFile = path.join(tmpDir, `${id}.agents.json`);
     await fsp.writeFile(agentsFile, JSON.stringify(opts.agents), 'utf8');
     args.push('--agents', agentsFile);
   }
@@ -690,7 +699,7 @@ const server = http.createServer((req, res) => { handle(req, res).catch(err => {
 
 function shutdown() {
   for (const run of runs.values()) { if (run.child) { run.cancelled = true; killTree(run.child); } flushRun(run); }
-  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
+  cleanTmpDir();
   server.close();
   // Runs still open are marked interrupted at the next start.
   setTimeout(() => { try { store?.close(); } catch {} process.exit(0); }, 300).unref();
@@ -703,7 +712,7 @@ if (require.main === module) {
   server.on('error', err => {
     if (err.code === 'EADDRINUSE') console.error(`SQUAD/CODE: a porta ${PORT} já está em uso (outro SQUAD/CODE aberto?). Feche-o ou use outra porta: npm start -- --port ${PORT + 1}`);
     else console.error(`SQUAD/CODE: não foi possível abrir o servidor em ${HOST}:${PORT}. ${err.message}`);
-    try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
+    cleanTmpDir();
     process.exit(1);
   });
 
@@ -711,7 +720,7 @@ if (require.main === module) {
     // The database opens only once the port is ours: a second instance never marks the first one's live runs as interrupted.
     if (fs.existsSync(DB_FILE) || fs.existsSync(LEGACY_FILE)) {
       try { openDb(); }
-      catch (e) { console.error(`SQUAD/CODE: não foi possível abrir o banco em ${DATA_DIR}.\n${e.message}`); try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {} process.exit(1); }
+      catch (e) { console.error(`SQUAD/CODE: não foi possível abrir o banco em ${DATA_DIR}.\n${e.message}`); cleanTmpDir(); process.exit(1); }
     }
     const url = `http://${HOST}:${PORT}`;
     console.log(`SQUAD/CODE bridge ativo em ${url}`);

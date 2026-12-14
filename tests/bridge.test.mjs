@@ -560,7 +560,10 @@ test('claude models endpoint reads live account models, caches them, and refresh
 });
 
 test('memoryExcludesFor omits broad tail globs near drive root and includes them for deep paths', () => {
+  const before = readdirSync(tmpdir()).filter(n => n.startsWith('squad-code-')).length;
   const { memoryExcludesFor } = createRequire(import.meta.url)('../server.js');
+  const after = readdirSync(tmpdir()).filter(n => n.startsWith('squad-code-')).length;
+  assert.equal(after, before, 'importing server.js must not create a temp folder');
   for (const shallow of ['C:/', 'C:/app', '/', '/app']) {
     const out = memoryExcludesFor(shallow);
     assert.equal(out.some(p => p.startsWith('**/')), false, `shallow root "${shallow}" must not emit **/ tail globs`);
