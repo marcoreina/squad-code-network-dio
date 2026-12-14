@@ -587,6 +587,28 @@ test('killTree terminates a sleeping child process promptly', async () => {
   killTree(null);
   killTree({ exitCode: 0, killed: false, kill() { throw new Error('should not be called'); } });
 
+  // Windows taskkill failure falls back to child.kill().
+  let fallbackKilled = false;
+  killTree(
+    { pid: 99999, exitCode: null, killed: false, kill() { fallbackKilled = true; } },
+    { win: true, execFileFn: (_cmd, _args, _opts, cb) => cb(new Error('taskkill failed')) },
+  );
+  assert.equal(fallbackKilled, true, 'Windows taskkill error should trigger child.kill() fallback');
+
+  // POSIX path sends SIGTERM then escalates SIGKILL to the process group even if leader exits.
+  const signals = [];
+  const fakePosixChild = { pid: 4242, exitCode: null, killed: false, kill() {} };
+  killTree(fakePosixChild, {
+    win: false,
+    graceMs: 30,
+    killGroup: (pgid, sig) => {
+      signals.push([pgid, sig]);
+      if (sig === 'SIGTERM') fakePosixChild.exitCode = 0; // simulate leader exiting while group may remain
+    },
+  });
+  await new Promise(r => setTimeout(r, 80));
+  assert.deepEqual(signals, [[-4242, 'SIGTERM'], [-4242, 'SIGKILL']]);
+
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
     windowsHide: true,
     detached: process.platform !== 'win32',
@@ -597,5 +619,15 @@ test('killTree terminates a sleeping child process promptly', async () => {
   killTree(child);
   await exited;
   assert.ok(Date.now() - t0 < 10000, `killTree took too long: ${Date.now() - t0}ms`);
+
+  if (process.platform !== 'win32') {
+    const stubborn = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => {}, 60000)'], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    const stubbornExited = new Promise(resolve => stubborn.once('exit', (_c, sig) => resolve(sig)));
+    killTree(stubborn, { graceMs: 100 });
+    assert.equal(await stubbornExited, 'SIGKILL');
+  }
 });
 
