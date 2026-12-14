@@ -487,17 +487,23 @@ export function teamsSplitDrag(event){
  split.addEventListener('pointermove',move);split.addEventListener('pointerup',up);split.addEventListener('pointercancel',up);
 }
 export function teamsSplitKey(event){const [lo,hi]=teamsSideLimits(),cur=$('#atSide')?.getBoundingClientRect().width||384,px={ArrowLeft:cur+24,ArrowRight:cur-24,Home:lo,End:hi}[event.key];if(px==null)return;event.preventDefault();teamsSideSet(px,true);}
-// Agent reply: list fields become one item per line; ADRs with "ref" revise that block, the others are appended.
-export async function applyDocWrite(result,cost,meta={}){
- const c=ui.docChat,def=PROJECT_DOCS[c?.doc];if(!c||!def)return null;const {reply,data}=parseCoWrite(result),changes=[];
+// Collect only fields whose docOwner matches the replying agent's chatFamily during a group meetup.
+export function docWriteChanges(c,def,data,meta={}){
+ const changes=[];if(!c||!def||!data||typeof data!=='object')return changes;
+ const guest=!!(meta.agent&&c.guests?.has(meta.agent.id));
+ if(guest)return changes;
+ const owns=f=>!c.group?.length||!meta.agent||docOwner(f,c)===chatFamily(meta.agent);
  const item=x=>x&&typeof x==='object'?[x.term??x.termo??x.title??x.name,x.definition??x.definicao??x.description].filter(Boolean).join(': '):String(x??'');
  const lines=v=>(Array.isArray(v)?v.map(item):String(v??'').split('\n')).map(x=>x.trim().replace(/^(?:[-*•]|\d+[.)])\s+/,'')).filter(Boolean).join('\n');
+ for(const f of def.fields){if(!(f.field in data)||!owns(f))continue;const raw=data[f.field],v=f.list?lines(raw):typeof raw==='string'?raw.trim():null,el=document.getElementById(f.id);if(v===null||!el||el.value.trim()===v)continue;changes.push({field:f.field,value:v.slice(0,f.max||8000)});}
+ if(def.adrs&&owns({owner:'adr'})&&Array.isArray(data.adrs)){const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:ADR_STATUS.includes(x.status)?x.status:'',content:String(x.content||'').trim().slice(0,12000)}));if(v.length)changes.push({field:'adrs',value:v});}
+ return changes;
+}
+// Agent reply: list fields become one item per line; ADRs with "ref" revise that block, the others are appended.
+export async function applyDocWrite(result,cost,meta={}){
+ const c=ui.docChat,def=PROJECT_DOCS[c?.doc];if(!c||!def)return null;const {reply,data}=parseCoWrite(result),changes=docWriteChanges(c,def,data,meta);
  // A meetup guest only talks (and may ask): the documents keep their owners, and it neither passes the word nor calls others.
  const guest=!!(meta.agent&&c.guests?.has(meta.agent.id));
- if(data&&typeof data==='object'&&!guest){
-  for(const f of def.fields){if(!(f.field in data))continue;const raw=data[f.field],v=f.list?lines(raw):typeof raw==='string'?raw.trim():null,el=document.getElementById(f.id);if(v===null||!el||el.value.trim()===v)continue;changes.push({field:f.field,value:v.slice(0,f.max||8000)});}
-  if(def.adrs&&Array.isArray(data.adrs)){const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:ADR_STATUS.includes(x.status)?x.status:'',content:String(x.content||'').trim().slice(0,12000)}));if(v.length)changes.push({field:'adrs',value:v});}
- }
  // Meetup: "next" passes the word to a colleague of the meeting, who speaks right after in this round (runCoWrite).
  if(meta.out&&c.group&&!guest&&data&&typeof data==='object'&&data.next){const n=String(Array.isArray(data.next)?data.next[0]:data.next).trim().replace(/^@/,'').toUpperCase(),x=c.group.map(agentById).find(g=>g&&g.name.toUpperCase()===n&&g.id!==meta.agent?.id);if(x)meta.out.next=x;}
  // "invite" calls squad members outside the meeting (at most 2 per reply), each with what it has to solve.

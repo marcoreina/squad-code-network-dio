@@ -170,6 +170,9 @@ function loadApp() {
       projectExportFiles,
       exportProject,
       approveFeature,
+      docOwner,
+      chatFamily,
+      docWriteChanges,
       getState: () => state,
       getUi: () => ui,
     };`,
@@ -179,6 +182,10 @@ function loadApp() {
   return {
     ...sandbox.__exports,
     downloads,
+    registerElement: id => {
+      if (!byId.has(id)) byId.set(id, makeElement('textarea', id));
+      return byId.get(id);
+    },
     toasts: () => byId.get('toastRoot').children.map(el => el.innerHTML.replace(/<[^>]*>/g, '')),
   };
 }
@@ -313,4 +320,60 @@ test('approveFeature treats an earlier live run followed by a demo pass as simul
   assert.equal(f.status, 'done');
   assert.equal(project.logs.at(-1).simulated, true);
   assert.equal(app.toasts().at(-1), 'Entrega aprovada na demonstracao. Dependências liberadas.');
+});
+
+test('docWriteChanges enforces docOwner(f, c) === chatFamily(meta.agent) in group meetups', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const cmd = state.agents.find(a => a.role === 'commander');
+  const po = state.agents.find(a => a.role === 'po');
+  const arch = state.agents.find(a => a.role === 'architect');
+  assert.ok(cmd && po && arch);
+
+  // Register the doc field DOM inputs expected by docWriteChanges.
+  const fieldIds = {
+    briefing: 'docBriefing',
+    vision: 'docVision',
+    scopeIn: 'docScopeIn',
+    scopeOut: 'docScopeOut',
+    glossary: 'docGlossary',
+    architecture: 'docArchitecture',
+  };
+  for (const id of Object.values(fieldIds)) app.registerElement(id);
+
+  const def = {
+    adrs: true,
+    fields: [
+      { field: 'briefing', id: fieldIds.briefing, owner: 'commander' },
+      { field: 'vision', id: fieldIds.vision, owner: 'prd' },
+      { field: 'scopeIn', id: fieldIds.scopeIn, owner: 'prd', list: true },
+      { field: 'architecture', id: fieldIds.architecture, owner: 'adr' },
+    ],
+  };
+  const payload = {
+    briefing: 'Updated briefing',
+    vision: 'Updated vision',
+    scopeIn: ['Item A'],
+    architecture: 'Updated arch',
+    adrs: [{ title: 'ADR-1', content: 'Context' }],
+  };
+
+  // Full meetup: PO can write only prd fields (vision, scopeIn), not commander or adr fields/ADRs.
+  const fullGroup = { group: [cmd.id, po.id, arch.id], agentId: cmd.id, guests: new Set() };
+  const poChanges = [...app.docWriteChanges(fullGroup, def, payload, { agent: po }).map(x => x.field)];
+  assert.deepEqual(poChanges, ['vision', 'scopeIn']);
+
+  // Architect can write only adr fields and ADRs.
+  const archChanges = [...app.docWriteChanges(fullGroup, def, payload, { agent: arch }).map(x => x.field)];
+  assert.deepEqual(archChanges, ['architecture', 'adrs']);
+
+  // Meetup without architect: commander inherits adr ownership in addition to briefing.
+  const noArchGroup = { group: [cmd.id, po.id], agentId: cmd.id, guests: new Set() };
+  const cmdChanges = [...app.docWriteChanges(noArchGroup, def, payload, { agent: cmd }).map(x => x.field)];
+  assert.deepEqual(cmdChanges, ['briefing', 'architecture', 'adrs']);
+
+  // Single-agent co-writing (no group): agent can write any field in the doc.
+  const singleChat = { group: null, agentId: po.id, guests: new Set() };
+  const singleChanges = [...app.docWriteChanges(singleChat, def, payload, { agent: po }).map(x => x.field)];
+  assert.deepEqual(singleChanges, ['briefing', 'vision', 'scopeIn', 'architecture', 'adrs']);
 });
