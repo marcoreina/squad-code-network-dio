@@ -298,10 +298,10 @@ test('approveFeature rework on real deliverable logs simulated:false', () => {
   f.status = 'review';
   f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implementado.', simulated: false, error: false }];
 
-  app.approveFeature(f.id, false);
+  app.approveFeature(f.id, false, { notes: 'Fix error handling', step: 1, useResume: true });
   assert.equal(f.status, 'ready');
   assert.equal(project.logs.at(-1).simulated, false);
-  assert.equal(app.toasts().at(-1), 'Feature devolvida para a fila de execução.');
+  assert.equal(app.toasts().at(-1), 'Feature devolvida para ajustes.');
 });
 
 test('approveFeature treats an earlier live run followed by a demo pass as simulated', () => {
@@ -435,4 +435,31 @@ test('built index.html uses LF line endings and escapes </script inside inline s
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
   assert.equal(scriptMatches.length, 1, 'built index.html should contain one inline <script> block');
   assert.equal(/<\/script/i.test(scriptMatches[0][1]), false, 'inline script body must not contain raw </script');
+});
+
+test('approveFeature rework preserves context, stores notes/step/--resume session, and survives normalization', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const project = state.projects[0];
+  const f = project.features[0];
+  f.route = [project.agentIds[0], project.agentIds[1]];
+  f.context = 'Initial handoff context';
+  f.status = 'review';
+  f.outputs = [
+    { agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Step 1', simulated: false, error: false, sessionId: 'sess-step-1' },
+    { agentId: project.agentIds[1], at: new Date().toISOString(), text: 'Step 2', simulated: false, error: false, sessionId: 'sess-step-2' },
+  ];
+
+  app.approveFeature(f.id, false, { notes: 'Adjust validation', step: 1, keepContext: true, useResume: true });
+  assert.equal(f.status, 'ready');
+  assert.equal(f.context, 'Initial handoff context');
+  assert.equal(f.reworkNotes, 'Adjust validation');
+  assert.equal(f.resumeStep, 1);
+  assert.equal(f.resumeSessionId, 'sess-step-2');
+
+  const normalized = app.normalizeWorkspace(JSON.parse(JSON.stringify(state)));
+  const nf = normalized.projects[0].features[0];
+  assert.equal(nf.reworkNotes, 'Adjust validation');
+  assert.equal(nf.resumeStep, 1);
+  assert.equal(nf.resumeSessionId, 'sess-step-2');
 });

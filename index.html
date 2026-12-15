@@ -14928,14 +14928,16 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
       render();
       return toast("A rota contem um agente indisponível. Redistribua a feature.", "error");
     }
+    const startStep = Number.isInteger(f.resumeStep) && f.resumeStep >= 0 && f.resumeStep < f.route.length ? f.resumeStep : 0;
     f.status = "running";
-    f.step = 0;
-    f.currentAgentId = f.route[0];
-    f.runStart = f.outputs.length;
+    f.step = startStep;
+    f.currentAgentId = f.route[startStep];
+    if (!f.reworkNotes && startStep === 0) f.runStart = f.outputs.length;
+    f.resumeStep = 0;
     runner.featureId = f.id;
     log(`${agentById(cmdId)?.name || "COMANDANTE"} atribuiu ${f.key} a ${agentById(f.currentAgentId).name}.`, "plan", cmdId);
-    log(`${f.key}: briefing e contexto recebidos. Etapa 1/${f.route.length}.`, "agent", f.currentAgentId);
-    if (runner.kind !== "spawn") roomPush({ kind: "say", agentId: cmdId, featureKey: f.key, ops: "brief", to: f.route[0], text: `${agentById(f.route[0]).name}, a ${f.key} (${f.title}) começa com você. Rota: ${f.route.map((id2) => agentById(id2)?.name).join(" > ")}.` });
+    log(`${f.key}: briefing e contexto recebidos. Etapa ${startStep + 1}/${f.route.length}.`, "agent", f.currentAgentId);
+    if (runner.kind !== "spawn") roomPush({ kind: "say", agentId: cmdId, featureKey: f.key, ops: "brief", to: f.currentAgentId, text: `${agentById(f.currentAgentId).name}, a ${f.key} (${f.title}) ${startStep ? "retoma com você na etapa " + (startStep + 1) : "começa com você"}. Rota: ${f.route.map((id2) => agentById(id2)?.name).join(" > ")}.` });
     roomStepStart(f, null);
     save();
     render();
@@ -15132,19 +15134,66 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     const footer = f.status === "review" ? `<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon("edit")}Solicitar ajustes</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon("check")}${real ? "Aprovar entrega" : "Aprovar entrega / demo"}</button>` : "";
     return body + (footer ? `<div class="ops-detail-actions">${footer}</div>` : "");
   }
-  function approveFeature(featureId, approve) {
+  function latestSessionFor(f, agentId) {
+    return [...f?.outputs || []].reverse().find((o) => o.agentId === agentId && !o.simulated && !o.error && o.sessionId)?.sessionId || null;
+  }
+  function openReworkModal(featureId) {
+    const f = featureById(featureId);
+    if (!f || f.status !== "review") return toast("Somente features em revisão podem receber ajustes.", "error");
+    const route = f.route || [], defStep = Math.max(0, route.length - 1);
+    const stepsHTML = route.length ? route.map((id2, i) => {
+      const a = agentById(id2), sid = latestSessionFor(f, id2);
+      return `<option value="${i}" ${i === defStep ? "selected" : ""}>Etapa ${i + 1}: ${E(a?.name || "Agente")} (${E(a ? roleLabel(a) : "especialista")})${sid ? ` · sessão ${E(sid.slice(0, 8))}` : ""}</option>`;
+    }).join("") : '<option value="0">Etapa 1 (redistribuir rota)</option>';
+    const hasSession = route.some((id2) => !!latestSessionFor(f, id2));
+    showModal(
+      'SOLICITAR <span class="word-tag">AJUSTES</span>',
+      `${E(f.key)} / ${E(f.title)}`,
+      `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">NOTAS / O QUE AJUSTAR</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="Descreva os ajustes esperados nesta entrega..." autofocus>${E(f.reworkNotes || "")}</textarea></div><div class="field full"><label for="reworkStep">RETOMAR A PARTIR DA ETAPA</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> Manter contexto e entregas anteriores da rota</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession ? "checked" : "disabled"}> Retomar sessão do Claude Code (--resume) quando disponível na etapa</label></div></div></form>`,
+      cancelButton + '<button class="btn primary" type="submit" form="reworkForm">' + icon("edit") + "Devolver para ajustes</button>",
+      "narrow",
+      "rework"
+    );
+  }
+  function submitRework(form) {
+    const d = new FormData(form), step = Number(d.get("step") || 0);
+    approveFeature(d.get("featureId"), false, { notes: d.get("notes"), step: Number.isInteger(step) ? step : 0, keepContext: d.has("keepContext"), useResume: d.has("useResume") });
+  }
+  function approveFeature(featureId, approve, opts = {}) {
     const f = featureById(featureId);
     if (!f || f.status !== "review") return toast("Somente features em revisão podem ser aprovadas.", "error");
     const real = hasRealDeliverable(f);
-    f.status = approve ? "done" : "ready";
-    f.step = 0;
-    f.currentAgentId = null;
-    log(`${f.key}: ${approve ? "entrega aprovada pelo operador" : "ajustes solicitados pelo operador"}.`, "review", null, project(), !real);
+    if (approve) {
+      f.status = "done";
+      f.step = 0;
+      f.currentAgentId = null;
+      f.reworkNotes = "";
+      f.resumeStep = 0;
+      f.resumeSessionId = null;
+    } else {
+      const maxStep = Math.max(0, (f.route || []).length - 1);
+      const step = Number.isInteger(opts.step) && opts.step >= 0 && opts.step <= maxStep ? opts.step : 0;
+      const notes = String(opts.notes || "").trim().slice(0, 4e3);
+      const keepContext = opts.keepContext !== false;
+      f.status = "ready";
+      f.step = step;
+      f.resumeStep = step;
+      f.currentAgentId = null;
+      f.reworkNotes = notes;
+      if (!keepContext) {
+        f.context = "";
+        f.runStart = f.outputs.length;
+      }
+      const stepAgentId = f.route?.[step];
+      f.resumeSessionId = opts.useResume && stepAgentId ? latestSessionFor(f, stepAgentId) : null;
+    }
+    const noteSuffix = !approve && f.reworkNotes ? ` — ${f.reworkNotes.slice(0, 140)}` : "";
+    log(`${f.key}: ${approve ? "entrega aprovada pelo operador" : "ajustes solicitados pelo operador" + noteSuffix}.`, "review", null, project(), !real);
     refreshBlocked();
     save();
     closeModal();
     render();
-    toast(approve ? real ? "Entrega aprovada. Dependências liberadas." : "Entrega aprovada na demonstracao. Dependências liberadas." : "Feature devolvida para a fila de execução.");
+    toast(approve ? real ? "Entrega aprovada. Dependências liberadas." : "Entrega aprovada na demonstracao. Dependências liberadas." : "Feature devolvida para ajustes.");
   }
   function openHandoffForm() {
     if (!guardMutation()) return;
@@ -15360,12 +15409,13 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
       const sprintIds = new Set(sprints.map((s) => s.id));
       const features = p.features.map((f) => {
         if (!f) throw Error("Feature inválida.");
-        return { id: validId(f.id), key: str(f.key, 15), title: str(f.title, 120) || "Sem título", description: str(f.description, 8e3), criteria: str(f.criteria, 8e3), scope: Object.hasOwn(SCOPES, f.scope) ? f.scope : LEGACY_SCOPES[f.scope] || "fullstack", priority: ["P0", "P1", "P2"].includes(f.priority) ? f.priority : "P1", status: Object.hasOwn(STATUS, f.status) ? f.status === "running" ? "ready" : f.status : "backlog", dependencies: arr(f.dependencies, 150).map(ref), route: arr(f.route, 80).filter((a) => ids.includes(a)), currentAgentId: null, step: 0, outputs: arr(f.outputs, 300).filter((o) => o && typeof o === "object").map((o) => ({ agentId: ref(o.agentId), at: date(o.at), text: str(o.text, 4e4), simulated: o.simulated !== false, error: o.error === true, costUsd: Number.isFinite(o.costUsd) ? o.costUsd : null, durationMs: Number.isFinite(o.durationMs) ? o.durationMs : null, sessionId: ref(o.sessionId) || null })), context: str(f.context, 1e4), tasks: str(f.tasks, 8e3), sprintId: sprintIds.has(f.sprintId) ? f.sprintId : sprints[0].id, briefs: arr(f.briefs, 80).map((b) => str(b, 2e3)), setup: f.setup === true };
+        return { id: validId(f.id), key: str(f.key, 15), title: str(f.title, 120) || "Sem título", description: str(f.description, 8e3), criteria: str(f.criteria, 8e3), scope: Object.hasOwn(SCOPES, f.scope) ? f.scope : LEGACY_SCOPES[f.scope] || "fullstack", priority: ["P0", "P1", "P2"].includes(f.priority) ? f.priority : "P1", status: Object.hasOwn(STATUS, f.status) ? f.status === "running" ? "ready" : f.status : "backlog", dependencies: arr(f.dependencies, 150).map(ref), route: arr(f.route, 80).filter((a) => ids.includes(a)), currentAgentId: null, step: 0, resumeStep: Number.isInteger(f.resumeStep) && f.resumeStep >= 0 ? f.resumeStep : 0, resumeSessionId: ref(f.resumeSessionId) || null, runStart: Number.isInteger(f.runStart) && f.runStart >= 0 ? f.runStart : null, reworkNotes: str(f.reworkNotes, 4e3), outputs: arr(f.outputs, 300).filter((o) => o && typeof o === "object").map((o) => ({ agentId: ref(o.agentId), at: date(o.at), text: str(o.text, 4e4), simulated: o.simulated !== false, error: o.error === true, costUsd: Number.isFinite(o.costUsd) ? o.costUsd : null, durationMs: Number.isFinite(o.durationMs) ? o.durationMs : null, sessionId: ref(o.sessionId) || null })), context: str(f.context, 1e4), tasks: str(f.tasks, 8e3), sprintId: sprintIds.has(f.sprintId) ? f.sprintId : sprints[0].id, briefs: arr(f.briefs, 80).map((b) => str(b, 2e3)), setup: f.setup === true };
       });
       const featureIds = new Set(features.map((f) => f.id));
       features.forEach((f) => {
         f.dependencies = [...new Set(f.dependencies.filter((d) => featureIds.has(d) && d !== f.id))];
         if (f.briefs.length !== f.route.length) f.briefs = [];
+        if (f.resumeStep >= f.route.length) f.resumeStep = 0;
         if (!f.route.length && ["ready", "blocked"].includes(f.status)) f.status = "backlog";
       });
       if (hasCycle(features)) throw Error("As dependências do backup formam um ciclo.");
@@ -16908,6 +16958,8 @@ ${f.criteria}`,
 ${deps}` : "",
       f.context ? `## Contexto de handoff registrado
 ${clip(f.context, 6e3)}` : "",
+      f.reworkNotes ? `## Ajustes solicitados pelo operador
+${clip(f.reworkNotes, 4e3)}` : "",
       previous ? `## Entregas anteriores nesta rota
 ${previous}` : "",
       brief ? `## Instrução do comandante para você
@@ -17037,6 +17089,10 @@ Responda em português do Brasil.`
   async function executeLiveStep(f, a, p, owner) {
     f.runStart ?? (f.runStart = f.outputs.length);
     const prompt = buildStepPrompt(f, a, p), { options, keys } = stepRunOptions(a, p), ctx = roomCtx(a, f, keys);
+    if (f.resumeSessionId) {
+      options.resume = f.resumeSessionId;
+      f.resumeSessionId = null;
+    }
     let started;
     try {
       started = await bridgeFetch("/api/runs", { method: "POST", body: JSON.stringify({ prompt, systemPrompt: agentSystemPrompt(a), label: `${a.name} / ${f.key}`, meta: runMeta(p, a, f, owner?.kind === "spawn" ? "spawn" : "step"), options }) });
@@ -17933,7 +17989,7 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
         approveFeature(agentId, true);
         break;
       case "feature-rework":
-        approveFeature(agentId, false);
+        openReworkModal(agentId);
         break;
       case "distribute":
         openDistribution();
@@ -18297,10 +18353,10 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     }
   }, true);
   document.addEventListener("submit", (event) => {
-    if (!event.target.matches("#agentForm,#projectForm,#featureForm,#docForm,#sprintForm,#spawnForm,#handoffForm,#runtimeForm,#squadForm,#opNewForm,#opNewSquadForm,#dbSetupForm")) return;
+    if (!event.target.matches("#agentForm,#projectForm,#featureForm,#docForm,#sprintForm,#spawnForm,#reworkForm,#handoffForm,#runtimeForm,#squadForm,#opNewForm,#opNewSquadForm,#dbSetupForm")) return;
     event.preventDefault();
     const form = event.target;
-    ({ dbSetupForm: dbSetupFresh, agentForm: saveAgent, projectForm: saveProject, featureForm: saveFeature, docForm: saveProjectDoc, sprintForm: saveSprint, spawnForm: spawnAgent, handoffForm: saveHandoff, runtimeForm: saveRuntime, squadForm: () => saveSquad(), opNewForm: opNewNext, opNewSquadForm: opNewCreate })[form.id](form);
+    ({ dbSetupForm: dbSetupFresh, agentForm: saveAgent, projectForm: saveProject, featureForm: saveFeature, docForm: saveProjectDoc, sprintForm: saveSprint, spawnForm: spawnAgent, reworkForm: submitRework, handoffForm: saveHandoff, runtimeForm: saveRuntime, squadForm: () => saveSquad(), opNewForm: opNewNext, opNewSquadForm: opNewCreate })[form.id](form);
   });
   var dragFeatureId = null;
   function dragEnd() {
@@ -18566,6 +18622,8 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     projectExportFiles,
     exportProject,
     approveFeature,
+    openReworkModal,
+    latestSessionFor,
     docOwner,
     chatFamily,
     docWriteChanges,

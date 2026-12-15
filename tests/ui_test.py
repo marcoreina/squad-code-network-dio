@@ -211,7 +211,12 @@ with sync_playwright() as pw:
         page.keyboard.press('f')
         page.locator(f'.ops-feature [data-action="feature-open"][data-id="{f2}"]').first.click()
         click(page, 'feature-rework', '#opsFeatureDetail')
-        test('Review can request another iteration', next(f for f in snap(page)['projects'] if p['id'] == pid for f in f['features'] if f['id'] == f2)['status'] == 'ready')
+        page.wait_for_selector('#reworkForm', timeout=5000)
+        page.locator('#reworkNotes').fill('Ajustar validacao de entrada')
+        page.locator('#reworkStep').select_option('0')
+        page.locator('button[form=reworkForm]').click()
+        f2_after = next(f for f in snap(page)['projects'] if p['id'] == pid for f in f['features'] if f['id'] == f2)
+        test('Review can request another iteration with notes and step selection', f2_after['status'] == 'ready' and f2_after['reworkNotes'] == 'Ajustar validacao de entrada')
 
         click(page, 'ops-open-squad', '#projectsView')
         if page.locator('#opsChatClose').is_visible():
