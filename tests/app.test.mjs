@@ -170,12 +170,17 @@ function loadApp({ immediateTimers = false } = {}) {
       projectExportFiles,
       exportProject,
       approveFeature,
+      launchNext,
+      advanceRoute,
+      applyPlan,
+      buildStepPrompt,
       docOwner,
       chatFamily,
       docWriteChanges,
       applyDocWrite,
       getState: () => state,
       getUi: () => ui,
+      setRunnerState: r => { runner = r; },
     };`,
     ctx,
   );
@@ -298,10 +303,10 @@ test('approveFeature rework on real deliverable logs simulated:false', () => {
   f.status = 'review';
   f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implementado.', simulated: false, error: false }];
 
-  app.approveFeature(f.id, false);
+  app.approveFeature(f.id, false, { notes: 'Fix error handling', step: 1, useResume: true });
   assert.equal(f.status, 'ready');
   assert.equal(project.logs.at(-1).simulated, false);
-  assert.equal(app.toasts().at(-1), 'Feature devolvida para a fila de execução.');
+  assert.equal(app.toasts().at(-1), 'Feature devolvida para ajustes.');
 });
 
 test('approveFeature treats an earlier live run followed by a demo pass as simulated', () => {
@@ -435,4 +440,84 @@ test('built index.html uses LF line endings and escapes </script inside inline s
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
   assert.equal(scriptMatches.length, 1, 'built index.html should contain one inline <script> block');
   assert.equal(/<\/script/i.test(scriptMatches[0][1]), false, 'inline script body must not contain raw </script');
+});
+
+test('approveFeature rework preserves context, stores notes/step/--resume session, and survives normalization', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const project = state.projects[0];
+  const f = project.features[0];
+  f.route = [project.agentIds[0], project.agentIds[1]];
+  f.context = 'Initial handoff context';
+  f.status = 'review';
+  f.outputs = [
+    { agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Step 1', simulated: false, error: false, sessionId: 'sess-step-1' },
+    { agentId: project.agentIds[1], at: new Date().toISOString(), text: 'Step 2', simulated: false, error: false, sessionId: 'sess-step-2' },
+  ];
+
+  app.approveFeature(f.id, false, { notes: 'Adjust validation', step: 1, keepContext: true, useResume: true });
+  assert.equal(f.status, 'ready');
+  assert.equal(f.context, 'Initial handoff context');
+  assert.equal(f.reworkNotes, 'Adjust validation');
+  assert.equal(f.resumeStep, 1);
+  assert.equal(f.resumeSessionId, 'sess-step-2');
+
+  const normalized = app.normalizeWorkspace(JSON.parse(JSON.stringify(state)));
+  const nf = normalized.projects[0].features[0];
+  assert.equal(nf.reworkNotes, 'Adjust validation');
+  assert.equal(nf.resumeStep, 1);
+  assert.equal(nf.resumeSessionId, 'sess-step-2');
+});
+
+test('rework launches from resumeStep with prompt context, clears notes on review, and resets stale resume on replan', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const ui = app.getUi();
+  const project = state.projects[0];
+  const f = project.features[0];
+  const a0 = state.agents.find(a => a.id === project.agentIds[0]);
+  const a1 = state.agents.find(a => a.id === project.agentIds[1]);
+  const a2 = state.agents.find(a => a.id === project.agentIds[2]);
+  f.route = [a0.id, a1.id];
+  f.context = 'Initial handoff context';
+  f.runStart = 0;
+  f.status = 'review';
+  f.outputs = [
+    { agentId: a0.id, at: new Date().toISOString(), text: 'Step 1 output', simulated: false, error: false, sessionId: 'sess-1' },
+    { agentId: a1.id, at: new Date().toISOString(), text: 'Step 2 output', simulated: false, error: false, sessionId: 'sess-2' },
+  ];
+
+  // Replan with the exact same route preserves resumeStep and resumeSessionId; a changed route clears them.
+  app.approveFeature(f.id, false, { notes: 'Fix edge case', step: 1, keepContext: true, useResume: true });
+  ui.opsPlan = { plan: [{ featureId: f.id, route: [a0.id, a1.id], missing: [] }], scope: null };
+  app.applyPlan(false);
+  assert.equal(f.resumeStep, 1);
+  assert.equal(f.resumeSessionId, 'sess-2');
+
+  ui.opsPlan = { plan: [{ featureId: f.id, route: [a0.id, a2.id], missing: [] }], scope: null };
+  app.applyPlan(false);
+  assert.equal(f.resumeStep, 0);
+  assert.equal(f.resumeSessionId, null);
+
+  // Rework again at step 1 and launchNext: resumes at step 1 with context, previous outputs, and notes.
+  f.route = [a0.id, a1.id];
+  f.status = 'review';
+  app.approveFeature(f.id, false, { notes: 'Fix edge case', step: 1, keepContext: true, useResume: true });
+  app.setRunnerState({ featureId: null, paused: false, single: true, phase: 'running', kind: 'feature', label: f.key, sprintId: '', roomSeq: 0 });
+  app.launchNext(f.id);
+  assert.equal(f.status, 'running');
+  assert.equal(f.step, 1);
+  assert.equal(f.currentAgentId, a1.id);
+  assert.equal(f.runStart, 0);
+
+  const prompt = app.buildStepPrompt(f, a1, project);
+  assert.match(prompt, /Ajustes solicitados pelo operador[\s\S]*Fix edge case/);
+  assert.match(prompt, /Initial handoff context/);
+  assert.match(prompt, /Step 1 output/);
+
+  // Completing the route clears reworkNotes and resumeSessionId when returning to review.
+  app.advanceRoute(f, a1, 'Final reworked delivery', true);
+  assert.equal(f.status, 'review');
+  assert.equal(f.reworkNotes, '');
+  assert.equal(f.resumeSessionId, null);
 });

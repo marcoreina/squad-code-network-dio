@@ -351,6 +351,11 @@ function validateRunOptions(o = {}) {
     out.cwd = longPath(cwd);
   } else throw new Error('Execução sem pasta de projeto: informe a pasta da operação (opção "project", em projects/).');
   if (o.model) { if (!MODEL_RE.test(o.model)) throw new Error('Modelo inválido.'); out.model = o.model; }
+  if (o.resume !== undefined && o.resume !== null && o.resume !== '') {
+    const r = String(o.resume).trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(r)) throw new Error('ID de sessão inválido para --resume.');
+    out.resume = r;
+  }
   if (o.permissionMode) { if (!PERMISSION_MODES.includes(o.permissionMode)) throw new Error('Modo de permissão inválido.'); out.permissionMode = o.permissionMode; }
   if (o.effort) { if (!EFFORTS.includes(o.effort)) throw new Error('Nível de esforço inválido.'); out.effort = o.effort; }
   if (o.maxBudgetUsd !== undefined && o.maxBudgetUsd !== '' && o.maxBudgetUsd !== null) {
@@ -433,6 +438,7 @@ async function startRun(body) {
     args.push('--agents', agentsFile);
   }
   if (opts.forwardSubagents) args.push('--forward-subagent-text');
+  if (opts.resume) args.push('--resume', opts.resume);
   if (opts.model) args.push('--model', opts.model);
   if (opts.permissionMode) args.push('--permission-mode', opts.permissionMode);
   if (opts.effort) args.push('--effort', opts.effort);

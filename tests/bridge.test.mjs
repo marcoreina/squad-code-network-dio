@@ -233,6 +233,17 @@ test('rejects invalid options', async () => {
   const res2 = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'x', options: { cwd: workdir, allowedTools: ['Bash; rm -rf /'] } }) });
   assert.equal(res2.status, 400);
   assert.match((await res2.json()).error, /Ferramenta/);
+
+  const resBadResume = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'x', options: { cwd: workdir, resume: 'bad;session' } }) });
+  assert.equal(resBadResume.status, 400);
+  assert.match((await resBadResume.json()).error, /--resume/);
+
+  const resResume = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'continue', options: { cwd: workdir, resume: 'fake-session-123' } }) });
+  assert.equal(resResume.status, 201);
+  const events = await collect((await resResume.json()).runId);
+  const init = events.find(e => e.type === 'system' && e.subtype === 'init');
+  const idx = init.args.indexOf('--resume');
+  assert.ok(idx > -1 && init.args[idx + 1] === 'fake-session-123');
 });
 
 test('settings.json read/write with backup (user and project scope)', async () => {

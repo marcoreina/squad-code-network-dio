@@ -42,8 +42,9 @@ Consequences:
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
   `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `claudeModelGroups`,
   `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`, `modelFieldHTML`,
-  `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`,
-  `docOwner`, `chatFamily`, `docWriteChanges`, `applyDocWrite`, `setupOf`, `activeFeature`, `save`, `render`, plus
+  `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
+  `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `docOwner`, `chatFamily`,
+  `docWriteChanges`, `applyDocWrite`, `setupOf`, `activeFeature`, `save`, `render`, plus
   `window.SquadCode.getSnapshot()`) for headless-browser tests and page debugging.
 - Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png`, `assets/*.jpg`, and `assets/*.jpeg` into 320px JPEG data URLs in
   `src/avatars.js` (`avatar-<file-name>` keys merged into `PORTRAITS`). `src/portraits.js` holds the

@@ -30,9 +30,15 @@ export function openDistribution(scope=null){
  const body=`<div class="state-bar">${icon('crown')}<strong>${E(commander.name)}</strong><span>BRIEFING RECEBIDO / ${scopeLabel?E(scopeLabel.toUpperCase())+' / ':''}${pending.length} FEATURE${pending.length>1?'S':''} ANALISADA${pending.length>1?'S':''}</span></div><p class="prose" style="margin-bottom:18px;font-size:12px">O comandante propõe esta sequência de especialistas a partir do escopo. A distribuição abaixo e determinística: nenhum modelo de IA foi consultado.</p><div style="overflow:auto"><table class="plan-table"><thead><tr><th>FEATURE</th><th>PRIORIDADE</th><th>ROTA DE EXECUÇÃO / HANDOFF</th></tr></thead><tbody>${plan.map(item=>{const f=featureById(item.featureId);return`<tr><td><span class="plan-key">${E(f.key)}</span>${E(f.title)}<small class="plan-sprint">${E(sprintCode(sprintOf(f,p),p))} / ${E(sprintOf(f,p)?.name||'')}</small></td><td><span class="priority ${f.priority.toLowerCase()}">${f.priority}</span></td><td><div class="route-pills">${item.route.map(id=>`<span class="tag">${E(agentById(id)?.name)}</span>`).join(icon('arrow'))}</div>${item.missing.length?`<div class="plan-error">Falta no squad: ${E(item.missing.join(', '))}</div>`:!depsReady(f)?`<div class="plan-error">${icon('lock')} Aguarda ${f.dependencies.filter(id=>featureById(id)?.status!=='done').map(id=>E(featureById(id)?.key)).join(', ')}</div>`:'<div class="hint" style="margin-top:6px">Pronta para iniciar.</div>'}</td></tr>`;}).join('')}</tbody></table></div><div class="notice">${icon('info')}Aplicar o plano não inicia a simulação. Features com dependências aguardam aprovação das anteriores. Features sem especialistas suficientes permanecem em A fazer.</div>`;
  ui.opsPlan={plan,html:body,valid:valid.length,total:plan.length,commander:commander.name,scope,scopeLabel};openOpsSection('opsPlan');
 }
+function assignPlannedRoute(f,route,briefs=[]){
+ const sameRoute=route.length===(f.route||[]).length&&route.every((id,i)=>id===f.route[i]);
+ f.route=[...route];f.briefs=[...briefs];f.step=0;f.currentAgentId=null;
+ if(!sameRoute){f.resumeStep=0;f.resumeSessionId=null;}
+ f.status=depsReady(f)?'ready':'blocked';
+}
 export function applyPlan(run=false){
  const plan=ui.opsPlan?.plan,scope=ui.opsPlan?.scope;if(!guardMutation()||!plan)return;let count=0;
- for(const item of plan){const f=featureById(item.featureId);if(!f||item.missing.length)continue;f.route=item.route;f.briefs=[];f.step=0;f.currentAgentId=null;f.status=depsReady(f)?'ready':'blocked';count++;}
+ for(const item of plan){const f=featureById(item.featureId);if(!f||item.missing.length)continue;assignPlannedRoute(f,item.route);count++;}
  log(`Plano aplicado: ${count} features distribuídas entre os especialistas.`,'plan',project().commanderId);ui.opsPlan=null;save();render();if(run&&scope)return startRun(scope);toast(scope?'Plano aplicado. Execute a sprint ou a feature para iniciar os handoffs.':'Plano aplicado. Execute uma sprint ou uma feature para iniciar os handoffs.');
 }
 
@@ -326,7 +332,7 @@ export function beginPlan(r,what,pending){
 export function roomApprove(){
  const r=runner;if(!r||r.phase!=='awaiting'||!r.plan)return;const p=project();
  roomPush({kind:'say',human:true,text:'Aprovado. Podem executar.'});
- let count=0;for(const it of r.plan){const f=featureById(it.featureId);if(!f||!it.route.length||['done','review','running'].includes(f.status))continue;f.route=[...it.route];f.briefs=[...it.briefs];f.step=0;f.currentAgentId=null;f.status=depsReady(f)?'ready':'blocked';count++;}
+ let count=0;for(const it of r.plan){const f=featureById(it.featureId);if(!f||!it.route.length||['done','review','running'].includes(f.status))continue;assignPlannedRoute(f,it.route,it.briefs);count++;}
  const card=roomOf(p).messages.find(m=>m.id===r.planMsgId);if(card){card.status='approved';roomUpdate(card);}
  log(`Plano aprovado pelo operador: ${count} feature${count===1?'':'s'} com rota.`,'plan',p.commanderId);
  r.phase='running';save();render();launchNext(r.single?r.onlyId:null);
@@ -366,9 +372,10 @@ export function launchNext(preferredId=null){
   log(s?tag+(review?'execução aguardando revisão humana.':'nenhuma feature pronta para executar.'):review?'Execução simulada aguardando revisão humana.':'Nenhuma feature pronta para simular.','system');save();render();refreshFeatureModal();toast(s?tag+(review?'entregas aguardam sua revisão.':'fila da sprint encerrada.'):review?'Entregas aguardam sua revisão na tela de Features.':'Fila da simulação encerrada.');return;
  }
  if(!f.route.every(id=>p.agentIds.includes(id)&&agentById(id))){f.route=[];f.briefs=[];f.status='backlog';setRunner(null);roomTyping(null);roomPush({kind:'system',text:`A rota da ${f.key} tem um agente que saiu da squad. Redistribua a feature.`,tone:'error'});save();render();return toast('A rota contem um agente indisponível. Redistribua a feature.','error');}
- f.status='running';f.step=0;f.currentAgentId=f.route[0];f.runStart=f.outputs.length;runner.featureId=f.id;
- log(`${agentById(cmdId)?.name||'COMANDANTE'} atribuiu ${f.key} a ${agentById(f.currentAgentId).name}.`,'plan',cmdId);log(`${f.key}: briefing e contexto recebidos. Etapa 1/${f.route.length}.`,'agent',f.currentAgentId);
- if(runner.kind!=='spawn')roomPush({kind:'say',agentId:cmdId,featureKey:f.key,ops:'brief',to:f.route[0],text:`${agentById(f.route[0]).name}, a ${f.key} (${f.title}) começa com você. Rota: ${f.route.map(id=>agentById(id)?.name).join(' > ')}.`});
+ const startStep=Number.isInteger(f.resumeStep)&&f.resumeStep>=0&&f.resumeStep<f.route.length?f.resumeStep:0;
+ f.status='running';f.step=startStep;f.currentAgentId=f.route[startStep];if(!f.reworkNotes&&startStep===0)f.runStart=f.outputs.length;f.resumeStep=0;runner.featureId=f.id;
+ log(`${agentById(cmdId)?.name||'COMANDANTE'} atribuiu ${f.key} a ${agentById(f.currentAgentId).name}.`,'plan',cmdId);log(`${f.key}: briefing e contexto recebidos. Etapa ${startStep+1}/${f.route.length}.`,'agent',f.currentAgentId);
+ if(runner.kind!=='spawn')roomPush({kind:'say',agentId:cmdId,featureKey:f.key,ops:'brief',to:f.currentAgentId,text:`${agentById(f.currentAgentId).name}, a ${f.key} (${f.title}) ${startStep?'retoma com você na etapa '+(startStep+1):'começa com você'}. Rota: ${f.route.map(id=>agentById(id)?.name).join(' > ')}.`});
  roomStepStart(f,null);save();render();refreshFeatureModal();scheduleStep(simulationStep);
 }
 export function simulationStep(){
@@ -387,7 +394,7 @@ export function advanceRoute(f,a,text,real){
  const p=project(),mark=()=>{if(real)p.logs.at(-1).simulated=false;};
  if(f.step+1<f.route.length){const next=f.route[f.step+1];recordHandoff(a.id,next,f,real?text:`${text}\n\nContexto anterior: ${f.context.slice(0,1000)}`);if(real)p.handoffs.at(-1).simulated=false;mark();f.step++;f.currentAgentId=next;log(`${f.key}: etapa ${f.step+1}/${f.route.length} iniciada${real?'':' na demonstracao'}.`,'agent',next);mark();
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:next,featureKey:f.key,text,simulated:!real});roomStepStart(f,a.id);save();render();refreshFeatureModal();scheduleStep(simulationStep);}
- else{f.status='review';f.currentAgentId=null;runner.featureId=null;log(`${f.key} enviada para revisão humana. Nenhuma entrega foi aprovada automaticamente.`,'review',a.id);mark();const single=runner.single,kind=runner.kind;
+ else{f.status='review';f.currentAgentId=null;f.reworkNotes='';f.resumeSessionId=null;runner.featureId=null;log(`${f.key} enviada para revisão humana. Nenhuma entrega foi aprovada automaticamente.`,'review',a.id);mark();const single=runner.single,kind=runner.kind;
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:null,featureKey:f.key,text,simulated:!real,spawn:kind==='spawn'});if(kind!=='spawn')roomPush({kind:'say',agentId:p.commanderId,featureKey:f.key,text:`${f.key} fechou a rota. A entrega está com você para revisão; aprovar libera quem depende dela.`});roomPush({kind:'review',featureId:f.id,featureKey:f.key});
   save();render();refreshFeatureModal();if(single){setRunner(null);save();render();toast(kind==='feature'?`${f.key} ${real?'concluída':'concluída na simulação'}. Revise a entrega.`:real?'Spawn concluído. Revise a entrega na tela de Features.':'Spawn simulado concluído. Revise a entrega na tela de Features.');}else scheduleStep(launchNext);}
 }
@@ -426,7 +433,7 @@ export function openSpawn(agentId){
  const live=liveMode();
  showModal('SPAWN <span class="word-tag">INDIVIDUAL</span>',(live?'CLAUDE CODE / claude -p / ':'SESSÃO SIMULADA / ')+a.name,`<form id="spawnForm"><div class="field"><label for="spawnFeature">FEATURE PARA ${E(a.name)}</label><select id="spawnFeature" name="featureId">${candidates.map(f=>`<option value="${E(f.id)}">${E(f.key)} / ${E(f.title)}</option>`).join('')}</select></div><div class="notice warning">${icon('info')}A rota desta feature será substituida por uma sessão individual de ${E(a.name)}. Depois, a entrega vai para revisão humana. ${live?`O Claude Code roda na pasta da operação, ${E(projectDirLabel())}, com permissão ${E(runtime().permissionMode)} e modelo ${E(runOptionsFor(a).model||'padrão')}.`:'Não há execução real de IA.'}</div><input type="hidden" name="agentId" value="${E(a.id)}"></form>`,cancelButton+'<button class="btn primary" type="submit" form="spawnForm">'+icon('play')+(live?'Spawn / claude -p':'Iniciar spawn / demo')+'</button>','narrow','spawn');
 }
-export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast('Feature ou agente indisponível.','error');f.route=[a.id];f.briefs=[];f.status='ready';setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(`Spawn individual de ${a.name} solicitado para ${f.key}.`,'agent',a.id);roomPush({kind:'system',text:`Spawn individual de ${a.name} para ${f.key}. Sem comandante: a sessão é só dele.`});openOpsChat();launchNext(f.id);}
+export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast('Feature ou agente indisponível.','error');f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(`Spawn individual de ${a.name} solicitado para ${f.key}.`,'agent',a.id);roomPush({kind:'system',text:`Spawn individual de ${a.name} para ${f.key}. Sem comandante: a sessão é só dele.`});openOpsChat();launchNext(f.id);}
 export function openReview(featureId){if(featureById(featureId))openOpsFeature(featureId);}
 // Check the latest route pass so an earlier live run followed by a demo rework does not count as real.
 export function hasRealDeliverable(f){
@@ -442,13 +449,41 @@ export function reviewHTML(f){
  const footer=f.status==='review'?`<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon('edit')}Solicitar ajustes</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon('check')}${real?'Aprovar entrega':'Aprovar entrega / demo'}</button>`:'';
  return body+(footer?`<div class="ops-detail-actions">${footer}</div>`:'');
 }
-export function approveFeature(featureId,approve){
+export function latestSessionFor(f,agentId){
+ return[...(f?.outputs||[])].reverse().find(o=>o.agentId===agentId&&!o.simulated&&!o.error&&o.sessionId)?.sessionId||null;
+}
+export function openReworkModal(featureId){
+ const f=featureById(featureId);if(!f||f.status!=='review')return toast('Somente features em revisão podem receber ajustes.','error');
+ const route=f.route||[],defStep=Math.max(0,route.length-1);
+ const stepsHTML=route.length?route.map((id,i)=>{const a=agentById(id),sid=latestSessionFor(f,id);return`<option value="${i}" ${i===defStep?'selected':''}>Etapa ${i+1}: ${E(a?.name||'Agente')} (${E(a?roleLabel(a):'especialista')})${sid?` · sessão ${E(sid.slice(0,8))}`:''}</option>`;}).join(''):'<option value="0">Etapa 1 (redistribuir rota)</option>';
+ const hasSession=route.some(id=>!!latestSessionFor(f,id));
+ showModal('SOLICITAR <span class="word-tag">AJUSTES</span>',`${E(f.key)} / ${E(f.title)}`,
+  `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">NOTAS / O QUE AJUSTAR</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="Descreva os ajustes esperados nesta entrega..." autofocus>${E(f.reworkNotes||'')}</textarea></div><div class="field full"><label for="reworkStep">RETOMAR A PARTIR DA ETAPA</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> Manter contexto e entregas anteriores da rota</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession?'checked':'disabled'}> Retomar sessão do Claude Code (--resume) quando disponível na etapa</label></div></div></form>`,
+  cancelButton+'<button class="btn primary" type="submit" form="reworkForm">'+icon('edit')+'Devolver para ajustes</button>','narrow','rework');
+}
+export function submitRework(form){
+ const d=new FormData(form),step=Number(d.get('step')||0);
+ approveFeature(d.get('featureId'),false,{notes:d.get('notes'),step:Number.isInteger(step)?step:0,keepContext:d.has('keepContext'),useResume:d.has('useResume')});
+}
+export function approveFeature(featureId,approve,opts={}){
  const f=featureById(featureId);if(!f||f.status!=='review')return toast('Somente features em revisão podem ser aprovadas.','error');
  const real=hasRealDeliverable(f);
- f.status=approve?'done':'ready';f.step=0;f.currentAgentId=null;
- log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'}.`,'review',null,project(),!real);
+ if(approve){
+  f.status='done';f.step=0;f.currentAgentId=null;f.reworkNotes='';f.resumeStep=0;f.resumeSessionId=null;
+ }else{
+  const maxStep=Math.max(0,(f.route||[]).length-1);
+  const step=Number.isInteger(opts.step)&&opts.step>=0&&opts.step<=maxStep?opts.step:0;
+  const notes=String(opts.notes||'').trim().slice(0,4000);
+  const keepContext=opts.keepContext!==false;
+  f.status='ready';f.step=step;f.resumeStep=step;f.currentAgentId=null;f.reworkNotes=notes;
+  if(!keepContext){f.context='';f.runStart=f.outputs.length;}
+  const stepAgentId=f.route?.[step];
+  f.resumeSessionId=opts.useResume&&stepAgentId?latestSessionFor(f,stepAgentId):null;
+ }
+ const noteSuffix=!approve&&f.reworkNotes?` — ${f.reworkNotes.slice(0,140)}`:'';
+ log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'+noteSuffix}.`,'review',null,project(),!real);
  refreshBlocked();save();closeModal();render();
- toast(approve?(real?'Entrega aprovada. Dependências liberadas.':'Entrega aprovada na demonstracao. Dependências liberadas.'):'Feature devolvida para a fila de execução.');
+ toast(approve?(real?'Entrega aprovada. Dependências liberadas.':'Entrega aprovada na demonstracao. Dependências liberadas.'):'Feature devolvida para ajustes.');
 }
 /* Explicit handoffs keep the activity and the context together. */
 export function openHandoffForm(){
@@ -461,7 +496,7 @@ export function saveHandoff(form){
  if(!guardMutation())return;const d=new FormData(form),from=d.get('from'),to=d.get('to'),f=featureById(d.get('featureId')),context=String(d.get('context')||'').trim();
  if(from===to)return toast('Origem e destino precisam ser diferentes.','error');if(!context){$('#handoffContext').focus();return toast('Descreva o contexto da transferência.','error');}
  if(!f||!project().agentIds.includes(from)||!project().agentIds.includes(to)||['done','review','running'].includes(f.status))return toast('Feature ou agente indisponível.','error');
- f.route=[from,to];f.briefs=[];f.context=context;f.step=0;f.currentAgentId=null;f.status=depsReady(f)?'ready':'blocked';recordHandoff(from,to,f,context,true);ui.view='handoffs';ui.selectedId=to;save();closeModal();render();toast('Handoff registrado. A rota e o contexto foram atualizados.');
+ f.route=[from,to];f.briefs=[];f.context=context;f.step=0;f.resumeStep=0;f.resumeSessionId=null;f.currentAgentId=null;f.status=depsReady(f)?'ready':'blocked';recordHandoff(from,to,f,context,true);ui.view='handoffs';ui.selectedId=to;save();closeModal();render();toast('Handoff registrado. A rota e o contexto foram atualizados.');
 }
 export function openHandoffHistory(){
  const handoffs=[...project().handoffs].reverse();
