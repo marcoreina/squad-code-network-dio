@@ -1,7 +1,7 @@
-// Internationalization (phase 1): pt-BR (default) and en dictionaries, t(), and shell hydration.
-export const SUPPORTED_LANGS = ['pt-BR', 'en'];
+// Internationalization (phase 1): en (default) and pt-BR dictionaries, t(), and shell hydration.
+export const SUPPORTED_LANGS = ['en', 'pt-BR'];
 
-let currentLang = 'pt-BR';
+let currentLang = 'en';
 
 export const STRINGS = {
   'pt-BR': {
@@ -249,7 +249,7 @@ export const STRINGS = {
 };
 
 export function normalizeLang(v) {
-  return v === 'en' ? 'en' : 'pt-BR';
+  return v === 'pt-BR' ? 'pt-BR' : 'en';
 }
 
 export function lang() {
@@ -265,8 +265,8 @@ export function setLang(next) {
 }
 
 export function t(key, vars = null) {
-  const dict = STRINGS[currentLang] || STRINGS['pt-BR'];
-  let out = dict[key] ?? STRINGS['pt-BR'][key] ?? key;
+  const dict = STRINGS[currentLang] || STRINGS.en;
+  let out = dict[key] ?? STRINGS.en[key] ?? STRINGS['pt-BR'][key] ?? key;
   if (vars && typeof vars === 'object') {
     out = out.replace(/\{([A-Za-z0-9_]+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`));
   }

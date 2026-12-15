@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -27,27 +27,27 @@
   <section id="squadsView" class="home-view squads-view" aria-label="Squad Studio" hidden></section>
 
   <header class="topbar">
-    <button class="brand" data-action="home" aria-label="Voltar ao mapa do squad" data-i18n-aria="brand.homeAria">
+    <button class="brand" data-action="home" aria-label="Back to squad map" data-i18n-aria="brand.homeAria">
       <svg viewBox="0 0 34 40" aria-hidden="true"><path d="M17 2 32 11v18l-15 9L2 29V11Z"/><path d="m9 15 8-5 8 5v5l-8-5-8 5v5l8 5 8-5M17 30v-8"/></svg>
-      <span>SQUAD<span class="brand-slash">/</span>CODE<small data-i18n="brand.subtitle">REDE DE DESENVOLVIMENTO</small></span>
+      <span>SQUAD<span class="brand-slash">/</span>CODE<small data-i18n="brand.subtitle">DEVELOPMENT NETWORK</small></span>
     </button>
-    <nav class="mode-nav" aria-label="Modos do workspace" data-i18n-aria="nav.aria">
-      <button class="nav-key" data-action="nav-prev" aria-label="Aba anterior (Q)" data-i18n-aria="nav.prevAria">Q</button>
-      <button data-action="view" data-view="home" data-i18n="nav.home">PAINEL</button>
-      <button data-action="view" data-view="projects" data-i18n="nav.projects">PROJETOS</button>
+    <nav class="mode-nav" aria-label="Workspace views" data-i18n-aria="nav.aria">
+      <button class="nav-key" data-action="nav-prev" aria-label="Previous tab (Q)" data-i18n-aria="nav.prevAria">Q</button>
+      <button data-action="view" data-view="home" data-i18n="nav.home">DASHBOARD</button>
+      <button data-action="view" data-view="projects" data-i18n="nav.projects">PROJECTS</button>
       <button data-action="view" data-view="network" data-i18n="nav.network">SQUAD</button>
       <button data-action="view" data-view="handoffs" data-i18n="nav.handoffs">HANDOFFS</button>
-      <button class="nav-key" data-action="nav-next" aria-label="Proxima aba (E)" data-i18n-aria="nav.nextAria">E</button>
+      <button class="nav-key" data-action="nav-next" aria-label="Next tab (E)" data-i18n-aria="nav.nextAria">E</button>
     </nav>
     <div class="system-meta">
-      <button class="mode-indicator" id="modeIndicator" data-action="settings-claude" aria-label="Status do Claude Code" data-i18n-aria="topbar.modeAria"><i></i><span data-i18n="topbar.modeInit">CLAUDE CODE / VERIFICANDO</span></button>
-      <button class="icon-button" data-action="settings" aria-label="Configuracoes" title="Configurações" data-i18n-aria="topbar.settings" data-i18n-title="topbar.settings"><span data-icon="settings"></span></button>
+      <button class="mode-indicator" id="modeIndicator" data-action="settings-claude" aria-label="Claude Code status" data-i18n-aria="topbar.modeAria"><i></i><span data-i18n="topbar.modeInit">CLAUDE CODE / CHECKING</span></button>
+      <button class="icon-button" data-action="settings" aria-label="Settings" title="Settings" data-i18n-aria="topbar.settings" data-i18n-title="topbar.settings"><span data-icon="settings"></span></button>
     </div>
   </header>
   <div class="demo-banner" id="demoBanner" role="status" hidden>
     <span class="demo-banner-pill" data-i18n="demo.pill">DEMO</span>
-    <span class="demo-banner-text" data-i18n="demo.offline">MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)</span>
-    <button type="button" class="link-button demo-banner-cta" data-action="settings-claude" data-i18n="demo.cta">Conectar Claude Code</button>
+    <span class="demo-banner-text" data-i18n="demo.offline">DEMO MODE — SIMULATED DATA (NO ACTIVE BRIDGE)</span>
+    <button type="button" class="link-button demo-banner-cta" data-action="settings-claude" data-i18n="demo.cta">Connect Claude Code</button>
   </div>
 
   <aside class="left-hud hud" id="leftHud" aria-label="Projeto e squad"></aside>
