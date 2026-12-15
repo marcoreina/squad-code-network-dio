@@ -636,3 +636,31 @@ test('killTree terminates a sleeping child process promptly', async () => {
   }
 });
 
+test('cmdQuote escapes % for Windows .cmd/.bat without expanding environment variables', async () => {
+  const { cmdQuote, spawnBin } = createRequire(import.meta.url)('../server.js');
+  assert.equal(cmdQuote('--verbose'), '--verbose');
+  assert.equal(cmdQuote('%OS%'), '""^%"OS"^%""');
+  assert.equal(cmdQuote('a "b" %OS%'), '"a ""b"" "^%"OS"^%""');
+
+  if (process.platform === 'win32') {
+    const cmdDir = tmp('squad-cmd-');
+    const bat = path.join(cmdDir, 'echoargs.cmd');
+    writeFileSync(bat, '@echo off\r\nnode -e "console.log(JSON.stringify(process.argv.slice(1)))" %*\r\n', 'utf8');
+    const expected = ['%OS%', '100% ok', 'a %OS% & %PATH%', 'say "hi" %OS%'];
+    try {
+      const child = spawnBin(bat, expected, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '', err = '';
+      child.stdout.on('data', d => { out += d; });
+      child.stderr.on('data', d => { err += d; });
+      const code = await new Promise((resolve, reject) => {
+        child.on('error', reject);
+        child.on('close', resolve);
+      });
+      assert.equal(code, 0, err);
+      assert.deepEqual(JSON.parse(out.trim()), expected);
+    } finally {
+      rmSync(cmdDir, { recursive: true, force: true });
+    }
+  }
+});
+

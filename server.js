@@ -176,7 +176,8 @@ function projectDir(name) {
   return path.join(longPath(PROJECTS_DIR), folder);
 }
 
-const cmdQuote = s => /^[A-Za-z0-9_\-.:\\/=@,+]+$/.test(s) ? s : `"${String(s).replace(/"/g, '""')}"`;
+// Escape " as "" and % as "^%" (closing quotes around ^% so cmd.exe /c does not expand %VAR% while keeping metacharacters quoted).
+const cmdQuote = s => /^[A-Za-z0-9_\-.:\\/=@,+]+$/.test(s) ? s : `"${String(s).replace(/"/g, '""').replace(/%/g, '"^%"')}"`;
 
 /** Spawn an executable; .cmd/.bat on Windows must go through cmd.exe. Args are simple tokens only. */
 function spawnBin(resolved, args, opts) {
@@ -772,4 +773,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, memoryExcludesFor, killTree };
+module.exports = { server, memoryExcludesFor, killTree, cmdQuote, spawnBin };
