@@ -65,11 +65,13 @@ function loadApp({ immediateTimers = false } = {}) {
   const byId = new Map();
   for (const id of [
     'workspace', 'mapViewport', 'cityCanvas', 'mapNodes', 'homeView', 'projectsView', 'squadsView',
-    'modeIndicator', 'leftHud', 'opsChat', 'rightHud', 'zoomValue', 'storageState',
+    'modeIndicator', 'demoBanner', 'leftHud', 'opsChat', 'rightHud', 'zoomValue', 'storageState',
     'transmissionStrip', 'operationProgress', 'restoreHud', 'sqPopRoot', 'modalRoot', 'toastRoot', 'importInput',
   ]) {
     byId.set(id, makeElement('div', id));
   }
+  const demoBannerText = makeElement('span');
+  byId.get('demoBanner').querySelector = sel => (sel === '.demo-banner-text' ? demoBannerText : null);
 
   const downloads = [];
   const storage = new Map();
@@ -174,6 +176,7 @@ function loadApp({ immediateTimers = false } = {}) {
       advanceRoute,
       applyPlan,
       buildStepPrompt,
+      renderIndicator,
       docOwner,
       chatFamily,
       docWriteChanges,
@@ -188,6 +191,7 @@ function loadApp({ immediateTimers = false } = {}) {
   return {
     ...sandbox.__exports,
     downloads,
+    getElement: id => byId.get(id) || null,
     registerElement: id => {
       if (!byId.has(id)) byId.set(id, makeElement('textarea', id));
       return byId.get(id);
@@ -520,4 +524,30 @@ test('rework launches from resumeStep with prompt context, clears notes on revie
   assert.equal(f.status, 'review');
   assert.equal(f.reworkNotes, '');
   assert.equal(f.resumeSessionId, null);
+});
+
+test('renderIndicator shows explicit demo banner offline or in simulation and hides it in live mode', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const ui = app.getUi();
+  const banner = app.getElement('demoBanner');
+  const ws = app.getElement('workspace');
+
+  // Booted offline (no BRIDGE_TOKEN): banner and demo-mode class are active.
+  assert.equal(banner.hidden, false);
+  assert.equal(ws.classList.contains('demo-mode'), true);
+  assert.match(banner.querySelector('.demo-banner-text').textContent, /MODO DEMONSTRAÇÃO/);
+
+  // Bridge online but runtime mode is still demo: banner stays visible.
+  ui.bridge.online = true;
+  state.settings.runtime.mode = 'demo';
+  app.renderIndicator();
+  assert.equal(banner.hidden, false);
+  assert.match(banner.querySelector('.demo-banner-text').textContent, /EXECUÇÃO REAL DESLIGADA/);
+
+  // Live Claude Code mode active: banner hides.
+  state.settings.runtime.mode = 'claude';
+  app.renderIndicator();
+  assert.equal(banner.hidden, true);
+  assert.equal(ws.classList.contains('demo-mode'), false);
 });

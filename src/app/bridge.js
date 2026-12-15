@@ -48,6 +48,13 @@ export function renderIndicator(){
  const status=!b.checked?'VERIFICANDO':live?`v${version} / ${runtime().permissionMode.toUpperCase()}`:b.online?`v${version} / EXECUÇÃO DESLIGADA`:BRIDGE_TOKEN?'NÃO ENCONTRADO':'NÃO CONECTADO';
  el.innerHTML=`<i></i>CLAUDE CODE / ${E(status)}`;
  el.title=live?`Claude Code ${b.version} em ${b.path}. Clique para configurar.`:(b.error||'Clique para configurar o Claude Code');
+ const banner=$('#demoBanner'),ws=$('#workspace'),showDemo=b.checked&&!live;
+ if(banner){
+  banner.hidden=!showDemo;
+  const txt=banner.querySelector('.demo-banner-text');
+  if(txt)txt.textContent=b.online?'MODO DEMONSTRAÇÃO — EXECUÇÃO REAL DESLIGADA (DADOS SIMULADOS)':'MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)';
+ }
+ if(ws)ws.classList.toggle('demo-mode',showDemo);
 }
 /** Reads a text/event-stream through fetch (keeps the token in a header) and resolves on the exit event. */
 export async function streamRun(runId,onEvent){

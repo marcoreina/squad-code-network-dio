@@ -43,7 +43,7 @@ Consequences:
   `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `claudeModelGroups`,
   `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`, `modelFieldHTML`,
   `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
-  `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `docOwner`, `chatFamily`,
+  `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `docOwner`, `chatFamily`,
   `docWriteChanges`, `applyDocWrite`, `setupOf`, `activeFeature`, `save`, `render`, plus
   `window.SquadCode.getSnapshot()`) for headless-browser tests and page debugging.
 - Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png`, `assets/*.jpg`, and `assets/*.jpeg` into 320px JPEG data URLs in
