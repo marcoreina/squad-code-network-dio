@@ -1304,6 +1304,11 @@ vFcT = position.y + 0.5;
     cam.distance = cam.base; cam.tx = 0; cam.tz = mobile ? -3.2 : tablet ? -1 : .4; cam.theta = .62; cam.phi = .96;
     cam.offsetX = mobile ? width * .05 : tablet ? width * .1 : 0;
   }
+  function syncViewportSize() {
+    width = viewport.clientWidth || 1600; height = viewport.clientHeight || 900;
+    if (gl) gl.resize(width, height);
+    commitCamera();
+  }
   function resize() {
     finishMorph(); finishCurl();
     width = viewport.clientWidth || 1600; height = viewport.clientHeight || 900;
@@ -1945,7 +1950,7 @@ vFcT = position.y + 0.5;
     // live: 'office' | 'city' while one is watched with motion (the demo spaces its beats); settled: nobody is still on the way.
     ops(d) { applyOps(d); updatePositions(); invalidate(); },
     officeOps: { live: () => document.hidden ? '' : lifeOn() ? 'office' : cityFxOn() ? 'city' : '', settled: opsSettled },
-    home() { if (!morphing && !curling) home(); }, zoom, rotate, updatePositions, focus,
+    home() { if (!morphing && !curling) home(); }, resize: syncViewportSize, zoom, rotate, updatePositions, focus,
     // Planet mode inspection / manual blend (tests and debugging).
     planet: { state: () => ({ b: planet.b, want: planet.want, curling }), blend(b) { if (!gl) return; finishCurl(); planet.b = Math.max(0, Math.min(1, b)); gl.setPlanet(planet.b); commitCamera(); } },
     hexCenter(q, r) { const w = hexToWorld(q, r); const p = projectWorld(w.x, TILE_H, w.z); return { x: p.x, y: p.y }; },

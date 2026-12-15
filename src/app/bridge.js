@@ -57,7 +57,7 @@ export function renderIndicator(){
  if(ws){
   const had=ws.classList.contains('demo-mode');
   ws.classList.toggle('demo-mode',showDemo);
-  if(had!==showDemo&&typeof dispatchEvent==='function'&&typeof Event==='function')dispatchEvent(new Event('resize'));
+  if(had!==showDemo&&typeof MapNetwork!=='undefined')MapNetwork.resize?.();
  }
 }
 /** Reads a text/event-stream through fetch (keeps the token in a header) and resolves on the exit event. */
