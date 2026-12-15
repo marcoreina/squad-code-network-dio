@@ -54,7 +54,11 @@ export function renderIndicator(){
   const txt=banner.querySelector('.demo-banner-text');
   if(txt)txt.textContent=b.online?'MODO DEMONSTRAÇÃO — EXECUÇÃO REAL DESLIGADA (DADOS SIMULADOS)':'MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)';
  }
- if(ws)ws.classList.toggle('demo-mode',showDemo);
+ if(ws){
+  const had=ws.classList.contains('demo-mode');
+  ws.classList.toggle('demo-mode',showDemo);
+  if(had!==showDemo&&typeof dispatchEvent==='function'&&typeof Event==='function')dispatchEvent(new Event('resize'));
+ }
 }
 /** Reads a text/event-stream through fetch (keeps the token in a header) and resolves on the exit event. */
 export async function streamRun(runId,onEvent){

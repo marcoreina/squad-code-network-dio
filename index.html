@@ -1235,7 +1235,7 @@ select option,select optgroup{background-color:#0b1215;color:#e3eaed}
 /* Move mode (bubble "Deslocar"): banner with Cancelar, a tip that follows the cursor naming the hex / desk; bubbles hide. */
 #mapViewport.map-moving{cursor:crosshair}
 #mapViewport.map-moving .node-actions{display:none}
-.map-move-hint{position:absolute;left:50%;top:calc(var(--topbar-h,72px) + 16px);transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:12px;padding:7px 7px 7px 14px;background:#070b0df2;border:1px solid #30c5e866;box-shadow:0 10px 30px #000a;font:9px var(--mono);letter-spacing:1.2px;color:#9fb0b8;white-space:nowrap;cursor:default;animation:nb-pop .25s ease-out both}
+.map-move-hint{position:absolute;left:50%;top:calc(var(--topbar-h,72px) + var(--demo-h,0px) + 16px);transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:12px;padding:7px 7px 7px 14px;background:#070b0df2;border:1px solid #30c5e866;box-shadow:0 10px 30px #000a;font:9px var(--mono);letter-spacing:1.2px;color:#9fb0b8;white-space:nowrap;cursor:default;animation:nb-pop .25s ease-out both}
 .map-move-hint[hidden]{display:none}
 .map-move-hint svg{width:15px;height:15px;fill:none;stroke:var(--cyan);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .map-move-hint strong{color:var(--cyan);font-weight:600}
@@ -1455,7 +1455,7 @@ body.oc-resizing .ops-chat{transition:none}
 .oc-dir{display:block;margin-top:6px;font:8px/1.4 var(--mono);letter-spacing:.5px;color:#5f7782;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .oc-foot #roomControls:empty+.oc-dir{margin-top:0}
 .oc-mini{display:none}
-.ops-chat.min{top:calc(var(--topbar-h,72px) + 14px);left:14px;bottom:auto;width:min(360px,calc(100% - 28px));border:1px solid #ffffff1f;border-radius:24px;box-shadow:0 14px 40px #000b;animation:none}
+.ops-chat.min{top:calc(var(--topbar-h,72px) + var(--demo-h,0px) + 14px);left:14px;bottom:auto;width:min(360px,calc(100% - 28px));border:1px solid #ffffff1f;border-radius:24px;box-shadow:0 14px 40px #000b;animation:none}
 .ops-chat.min>:not(.oc-mini){display:none}
 .ops-chat.min .oc-mini{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;text-align:left;background:#10212a;color:inherit;font:inherit;cursor:pointer}
 .oc-mini:hover{background:#142a34}
@@ -16863,7 +16863,11 @@ ${g}` : base).slice(0, 99e3);
       const txt = banner.querySelector(".demo-banner-text");
       if (txt) txt.textContent = b.online ? "MODO DEMONSTRAÇÃO — EXECUÇÃO REAL DESLIGADA (DADOS SIMULADOS)" : "MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)";
     }
-    if (ws) ws.classList.toggle("demo-mode", showDemo);
+    if (ws) {
+      const had = ws.classList.contains("demo-mode");
+      ws.classList.toggle("demo-mode", showDemo);
+      if (had !== showDemo && typeof dispatchEvent === "function" && typeof Event === "function") dispatchEvent(new Event("resize"));
+    }
   }
   async function streamRun(runId, onEvent) {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/events`, { headers: { "x-squad-token": BRIDGE_TOKEN } });
