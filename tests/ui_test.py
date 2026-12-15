@@ -335,6 +335,21 @@ with sync_playwright() as pw:
         test('Haiku 5.5 with supportsEffort keeps effort pills enabled', not page.locator('#agentForm input[name=effort]').first.is_disabled())
         close(page)
 
+        # i18n phase 1: switching language in Settings updates shell, demo banner, and modals.
+        click(page, 'settings', '.topbar')
+        page.locator('#settingLang').select_option('en')
+        test('Language switch updates html lang, shell nav, demo banner, and settings modal to English',
+             page.evaluate('document.documentElement.lang') == 'en'
+             and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'DASHBOARD'
+             and 'DEMO MODE' in page.locator('#demoBanner').inner_text()
+             and 'WORKSPACE SETTINGS' in page.locator('#modalRoot').inner_text())
+        page.locator('#settingLang').select_option('pt-BR')
+        test('Language switch restores Portuguese UI',
+             page.evaluate('document.documentElement.lang') == 'pt-BR'
+             and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'PAINEL'
+             and 'MODO DEMONSTRAÇÃO' in page.locator('#demoBanner').inner_text())
+        close(page)
+
         # State output and re-hydration are checked with a storage fixture, not OS persistence.
         stored = page.evaluate("localStorage.getItem('squad-code.network.v2')")
         fresh = context.new_page()

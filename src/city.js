@@ -1501,9 +1501,10 @@ vFcT = position.y + 0.5;
 
   /* ---------- office life: purely visual. Now and then agents walk to other rooms for a meeting, a visit, a call or a
      break, with a transmission badge over their heads and arcs between who is talking. Their real desks never change. ---------- */
+  const tr = (k, d, v) => typeof globalThis.t === 'function' ? globalThis.t(k, v) : d;
   const LIFE_SPEED = 4.5, LIFE_KINDS = [['meeting', .4], ['visit', .3], ['call', .15], ['pause', .15]];
   const LIFE_DUR = { meeting: [8000, 14000], visit: [5000, 8000], call: [6000, 10000], pause: [5000, 9000] };
-  const LIFE_LABEL = { meeting: 'REUNIÃO', visit: 'CONVERSA', call: 'EM CALL', pause: 'PAUSA' };
+  const lifeLabel = kind => tr(`city.life.${kind}`, { meeting: 'REUNIÃO', visit: 'CONVERSA', call: 'EM CALL', pause: 'PAUSA' }[kind] || kind);
   const LIFE_ICON = {
     meeting: '<path d="M5.5 11a6.5 6.5 0 0 1 13 0M8.5 11a3.5 3.5 0 0 1 7 0"/><circle cx="12" cy="11" r="1.2"/><path d="M12 12.2V20M9 20h6"/>',
     visit: '<path d="M4 5h10v7H9l-3 3v-3H4Z"/><path d="M14 9h6v7h-2v3l-3-3h-3v-2"/>',
@@ -1737,7 +1738,7 @@ vFcT = position.y + 0.5;
     for (const [id, el] of life.els) if (want.get(id) !== el.dataset.kind) { el.remove(); life.els.delete(id); }
     for (const [id, kind] of want) {
       let el = life.els.get(id);
-      if (!el) { el = document.createElement('div'); el.className = `life-badge ${kind}`; el.dataset.kind = kind; el.innerHTML = `<i></i><svg viewBox="0 0 24 24">${LIFE_ICON[kind]}</svg><b>DEMO</b><span>${LIFE_LABEL[kind]}</span>`; life.layer.appendChild(el); life.els.set(id, el); }
+      if (!el) { el = document.createElement('div'); el.className = `life-badge ${kind}`; el.dataset.kind = kind; el.innerHTML = `<i></i><svg viewBox="0 0 24 24">${LIFE_ICON[kind]}</svg><b>DEMO</b><span>${lifeLabel(kind)}</span>`; life.layer.appendChild(el); life.els.set(id, el); }
       const a = scene.find(x => x.id === id), p = a && agentPoint(a);
       if (!p || p.behind || mode !== 'office') { el.style.visibility = 'hidden'; continue; }
       el.style.visibility = ''; el.style.left = `${p.x.toFixed(1)}px`; el.style.top = `${p.y.toFixed(1)}px`;
@@ -1762,7 +1763,7 @@ vFcT = position.y + 0.5;
       moveHint.addEventListener('click', e => { if (e.target.closest('[data-move-cancel]')) cancelMove(); });
       moveTip = document.createElement('div'); moveTip.className = 'map-move-tip'; moveTip.hidden = true; viewport.appendChild(moveTip);
     }
-    moveHint.innerHTML = `${MOVE_SVG}<strong>DESLOCANDO ${escHtml(a.name)}</strong><span>Clique em ${mode === 'office' ? 'uma mesa livre' : 'um hexágono livre'}</span><button type="button" data-move-cancel>Cancelar</button>`;
+    moveHint.innerHTML = `${MOVE_SVG}<strong>${escHtml(tr('city.move.title', `DESLOCANDO ${a.name}`, { name: a.name }))}</strong><span>${escHtml(mode === 'office' ? tr('city.move.pickDesk', 'Clique em uma mesa livre') : tr('city.move.pickHex', 'Clique em um hexágono livre'))}</span><button type="button" data-move-cancel>${escHtml(tr('city.move.cancel', 'Cancelar'))}</button>`;
     moveHint.hidden = false; viewport.classList.add('map-moving'); gl?.sync(); updatePositions(); invalidate();
   }
   function cancelMove() {
@@ -1772,8 +1773,13 @@ vFcT = position.y + 0.5;
   }
   function moveTipText(target, valid) {
     const self = scene.find(x => x.id === moving.id), mine = !!self && (mode === 'office' ? self.desk === target : inGrid(self.hex) && hexKey(self.hex) === hexKey(target)), who = !valid && whoAt(target);
-    if (mode === 'office') { const sl = SLOT_BY_ID.get(target), room = ROOM_BY_CODE.get(sl.room)?.name || sl.room; return `Mesa ${target} · ${room} · ${mine ? 'posição atual' : valid ? 'livre' : 'ocupada' + (who ? ' por ' + who : '')}`; }
-    return mine ? 'Posição atual' : valid ? 'Slot livre' : 'Ocupado' + (who ? ' por ' + who : '');
+    const byWho = who ? tr('city.tip.by', ` por ${who}`, { who }) : '';
+    if (mode === 'office') {
+      const sl = SLOT_BY_ID.get(target), room = tr(`city.room.${sl.room}`, ROOM_BY_CODE.get(sl.room)?.name || sl.room);
+      const status = mine ? tr('city.tip.current', 'posição atual') : valid ? tr('city.tip.free', 'livre') : tr('city.tip.occupied', 'ocupada') + byWho;
+      return tr('city.tip.desk', `Mesa ${target} · ${room} · ${status}`, { target, room, status });
+    }
+    return mine ? tr('city.tip.currentCap', 'Posição atual') : valid ? tr('city.tip.freeSlot', 'Slot livre') : tr('city.tip.occupiedCap', 'Ocupado') + byWho;
   }
   // Hover in move mode: the agent previews the free target under the cursor, and a tip names the spot.
   function moveHover(p, target) {

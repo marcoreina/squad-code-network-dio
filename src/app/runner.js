@@ -4,6 +4,7 @@ import { CHAT_RUN, chatClean, feWait, lenientJSON, parseCoWrite, soulBlock } fro
 import { agentSystemPrompt } from './conventions-ui.js';
 import { $, E, clock, id, nowISO, renderMarkdown, slugOf, toast } from './dom.js';
 import { icon } from './icons.js';
+import { t } from './i18n.js';
 import { squadById } from './squads.js';
 import { activeFeature, agentById, agentSlug, bootMemory, currentSprint, diskSync, featureById, guardMutation, log, portrait, project, projectDirLabel, recordHandoff, runner, save, setRunner, setTimer, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, timer, ui } from './state.js';
 import { cancelButton, closeModal, depsReady, emptyPanel, goView, openFeatures, openOpsFeature, openOpsSection, refreshBlocked, refreshFeatureModal, render, runGate, showModal } from './views.js';
@@ -446,7 +447,7 @@ export function reviewHTML(f){
  const real=hasRealDeliverable(f);
  const outputs=f.outputs.map(o=>`<article class="review-output"><h3>${E(agentById(o.agentId)?.name||'AGENTE REMOVIDO')} / ${o.simulated?'REGISTRO SIMULADO':o.error?'FALHA NA EXECUÇÃO':'CLAUDE CODE'}</h3><time>${clock(o.at)}${o.costUsd!=null?` / US$ ${Number(o.costUsd).toFixed(4)}`:''}${o.durationMs?` / ${Math.round(o.durationMs/1000)}s`:''}${o.sessionId?` / sessão ${E(o.sessionId.slice(0,8))}`:''}</time><p>${E(o.text)}</p></article>`).join('');
  const body=`<div class="between" style="margin-bottom:20px"><span class="tag">${E(f.key)} / ${E(SCOPES[f.scope])}</span><span class="status-label ${f.status}">${E(STATUS[f.status].toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3><div class="eyebrow" style="margin-bottom:8px">CRITÉRIOS DE ACEITAÇÃO</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">ENTREGAS DOS ESPECIALISTAS</div>${outputs||'<p class="prose">Nenhum registro de entrega disponível ainda.</p>'}<div class="notice warning">${icon('info')}${real?'Registros do Claude Code: revise os arquivos alterados no repositório antes de aprovar. Aprovar libera as features dependentes.':'Estes registros sao simulados. Aprovar altera apenas o estado demonstrativo da feature; não valida código real.'}</div>`;
- const footer=f.status==='review'?`<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon('edit')}Solicitar ajustes</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon('check')}${real?'Aprovar entrega':'Aprovar entrega / demo'}</button>`:'';
+ const footer=f.status==='review'?`<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon('edit')}${E(t('review.rework'))}</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon('check')}${E(real?t('review.approve'):t('review.approveDemo'))}</button>`:'';
  return body+(footer?`<div class="ops-detail-actions">${footer}</div>`:'');
 }
 export function latestSessionFor(f,agentId){
@@ -457,9 +458,9 @@ export function openReworkModal(featureId){
  const route=f.route||[],defStep=Math.max(0,route.length-1);
  const stepsHTML=route.length?route.map((id,i)=>{const a=agentById(id),sid=latestSessionFor(f,id);return`<option value="${i}" ${i===defStep?'selected':''}>Etapa ${i+1}: ${E(a?.name||'Agente')} (${E(a?roleLabel(a):'especialista')})${sid?` · sessão ${E(sid.slice(0,8))}`:''}</option>`;}).join(''):'<option value="0">Etapa 1 (redistribuir rota)</option>';
  const hasSession=route.some(id=>!!latestSessionFor(f,id));
- showModal('SOLICITAR <span class="word-tag">AJUSTES</span>',`${E(f.key)} / ${E(f.title)}`,
-  `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">NOTAS / O QUE AJUSTAR</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="Descreva os ajustes esperados nesta entrega..." autofocus>${E(f.reworkNotes||'')}</textarea></div><div class="field full"><label for="reworkStep">RETOMAR A PARTIR DA ETAPA</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> Manter contexto e entregas anteriores da rota</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession?'checked':'disabled'}> Retomar sessão do Claude Code (--resume) quando disponível na etapa</label></div></div></form>`,
-  cancelButton+'<button class="btn primary" type="submit" form="reworkForm">'+icon('edit')+'Devolver para ajustes</button>','narrow','rework');
+ showModal(t('rework.title'),`${E(f.key)} / ${E(f.title)}`,
+  `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">${E(t('rework.notesLabel'))}</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="${E(t('rework.notesPlaceholder'))}" autofocus>${E(f.reworkNotes||'')}</textarea></div><div class="field full"><label for="reworkStep">${E(t('rework.stepLabel'))}</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> ${E(t('rework.keepContext'))}</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession?'checked':'disabled'}> ${E(t('rework.useResume'))}</label></div></div></form>`,
+  cancelButton+'<button class="btn primary" type="submit" form="reworkForm">'+icon('edit')+E(t('rework.submit'))+'</button>','narrow','rework');
 }
 export function submitRework(form){
  const d=new FormData(form),step=Number(d.get('step')||0);
@@ -483,7 +484,7 @@ export function approveFeature(featureId,approve,opts={}){
  const noteSuffix=!approve&&f.reworkNotes?` — ${f.reworkNotes.slice(0,140)}`:'';
  log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'+noteSuffix}.`,'review',null,project(),!real);
  refreshBlocked();save();closeModal();render();
- toast(approve?(real?'Entrega aprovada. Dependências liberadas.':'Entrega aprovada na demonstracao. Dependências liberadas.'):'Feature devolvida para ajustes.');
+ toast(approve?(real?t('review.toastApproved'):t('review.toastApprovedDemo')):t('review.toastRework'));
 }
 /* Explicit handoffs keep the activity and the context together. */
 export function openHandoffForm(){

@@ -27,58 +27,58 @@
   <section id="squadsView" class="home-view squads-view" aria-label="Squad Studio" hidden></section>
 
   <header class="topbar">
-    <button class="brand" data-action="home" aria-label="Voltar ao mapa do squad">
+    <button class="brand" data-action="home" aria-label="Voltar ao mapa do squad" data-i18n-aria="brand.homeAria">
       <svg viewBox="0 0 34 40" aria-hidden="true"><path d="M17 2 32 11v18l-15 9L2 29V11Z"/><path d="m9 15 8-5 8 5v5l-8-5-8 5v5l8 5 8-5M17 30v-8"/></svg>
-      <span>SQUAD<span class="brand-slash">/</span>CODE<small>DEVELOPMENT NETWORK</small></span>
+      <span>SQUAD<span class="brand-slash">/</span>CODE<small data-i18n="brand.subtitle">REDE DE DESENVOLVIMENTO</small></span>
     </button>
-    <nav class="mode-nav" aria-label="Modos do workspace">
-      <button class="nav-key" data-action="nav-prev" aria-label="Aba anterior (Q)">Q</button>
-      <button data-action="view" data-view="home">PAINEL</button>
-      <button data-action="view" data-view="projects">PROJETOS</button>
-      <button data-action="view" data-view="network">SQUAD</button>
-      <button data-action="view" data-view="handoffs">HANDOFFS</button>
-      <button class="nav-key" data-action="nav-next" aria-label="Proxima aba (E)">E</button>
+    <nav class="mode-nav" aria-label="Modos do workspace" data-i18n-aria="nav.aria">
+      <button class="nav-key" data-action="nav-prev" aria-label="Aba anterior (Q)" data-i18n-aria="nav.prevAria">Q</button>
+      <button data-action="view" data-view="home" data-i18n="nav.home">PAINEL</button>
+      <button data-action="view" data-view="projects" data-i18n="nav.projects">PROJETOS</button>
+      <button data-action="view" data-view="network" data-i18n="nav.network">SQUAD</button>
+      <button data-action="view" data-view="handoffs" data-i18n="nav.handoffs">HANDOFFS</button>
+      <button class="nav-key" data-action="nav-next" aria-label="Proxima aba (E)" data-i18n-aria="nav.nextAria">E</button>
     </nav>
     <div class="system-meta">
-      <button class="mode-indicator" id="modeIndicator" data-action="settings-claude" aria-label="Status do Claude Code"><i></i>CLAUDE CODE / VERIFICANDO</button>
-      <button class="icon-button" data-action="settings" aria-label="Configuracoes" title="Configura&ccedil;&otilde;es"><span data-icon="settings"></span></button>
+      <button class="mode-indicator" id="modeIndicator" data-action="settings-claude" aria-label="Status do Claude Code" data-i18n-aria="topbar.modeAria"><i></i><span data-i18n="topbar.modeInit">CLAUDE CODE / VERIFICANDO</span></button>
+      <button class="icon-button" data-action="settings" aria-label="Configuracoes" title="Configurações" data-i18n-aria="topbar.settings" data-i18n-title="topbar.settings"><span data-icon="settings"></span></button>
     </div>
   </header>
   <div class="demo-banner" id="demoBanner" role="status" hidden>
-    <span class="demo-banner-pill">DEMO</span>
-    <span class="demo-banner-text">MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)</span>
-    <button type="button" class="link-button demo-banner-cta" data-action="settings-claude">Conectar Claude Code</button>
+    <span class="demo-banner-pill" data-i18n="demo.pill">DEMO</span>
+    <span class="demo-banner-text" data-i18n="demo.offline">MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)</span>
+    <button type="button" class="link-button demo-banner-cta" data-action="settings-claude" data-i18n="demo.cta">Conectar Claude Code</button>
   </div>
 
   <aside class="left-hud hud" id="leftHud" aria-label="Projeto e squad"></aside>
   <aside class="ops-chat hud" id="opsChat" aria-label="Chat da operação" hidden></aside>
   <aside class="right-hud hud" id="rightHud" aria-label="Agente selecionado"></aside>
 
-  <div class="map-side-controls hud" aria-label="Controles do mapa">
-    <button class="view-toggle" data-action="squad-view" aria-label="Alternar vista do mapa"><span class="vt-cube" aria-hidden="true"><span class="vt-face vt-city" data-icon="map-city"></span><span class="vt-face vt-office" data-icon="map-office"></span></span><span class="msc-tip" aria-hidden="true"><b>Alternar vista</b><kbd>V</kbd></span></button>
-    <button class="shape-toggle" data-action="city-shape" aria-pressed="false" aria-label="Cidade plana. Dobrar em planeta"><span data-icon="map-planet"></span><span class="msc-tip" aria-hidden="true"><b>Dobrar em planeta</b><kbd>P</kbd></span></button>
+  <div class="map-side-controls hud" aria-label="Controles do mapa" data-i18n-aria="map.controlsAria">
+    <button class="view-toggle" data-action="squad-view" aria-label="Alternar vista do mapa" data-i18n-aria="map.viewAria"><span class="vt-cube" aria-hidden="true"><span class="vt-face vt-city" data-icon="map-city"></span><span class="vt-face vt-office" data-icon="map-office"></span></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.viewTip">Alternar vista</b><kbd>V</kbd></span></button>
+    <button class="shape-toggle" data-action="city-shape" aria-pressed="false" aria-label="Cidade plana. Dobrar em planeta" data-i18n-aria="map.shapeAria"><span data-icon="map-planet"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.shapeTip">Dobrar em planeta</b><kbd>P</kbd></span></button>
     <span class="map-control-line"></span>
-    <div class="msc-zoom" role="group" aria-label="Zoom do mapa">
-      <button class="msc-in" data-action="zoom-in" aria-label="Ampliar mapa"><span data-icon="map-zoom-in"></span><span class="msc-tip" aria-hidden="true"><b>Ampliar</b><kbd>+</kbd></span></button>
+    <div class="msc-zoom" role="group" aria-label="Zoom do mapa" data-i18n-aria="map.zoomAria">
+      <button class="msc-in" data-action="zoom-in" aria-label="Ampliar mapa" data-i18n-aria="map.zoomInAria"><span data-icon="map-zoom-in"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.zoomInTip">Ampliar</b><kbd>+</kbd></span></button>
       <span id="zoomValue">100%</span>
-      <button class="msc-out" data-action="zoom-out" aria-label="Reduzir mapa"><span data-icon="map-zoom-out"></span><span class="msc-tip" aria-hidden="true"><b>Reduzir</b><kbd>&minus;</kbd></span></button>
+      <button class="msc-out" data-action="zoom-out" aria-label="Reduzir mapa" data-i18n-aria="map.zoomOutAria"><span data-icon="map-zoom-out"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.zoomOutTip">Reduzir</b><kbd>&minus;</kbd></span></button>
     </div>
-    <button class="msc-center" data-action="map-reset" aria-label="Centralizar mapa"><span data-icon="map-center"></span><span class="msc-tip" aria-hidden="true"><b>Centralizar</b><kbd>0</kbd></span></button>
-    <button class="msc-rot-l" data-action="map-rotate" data-dir="-1" aria-label="Girar mapa para a esquerda"><span data-icon="map-rot-left"></span><span class="msc-tip" aria-hidden="true"><b>Girar &agrave; esquerda</b><kbd>[</kbd></span></button>
-    <button class="msc-rot-r" data-action="map-rotate" data-dir="1" aria-label="Girar mapa para a direita"><span data-icon="map-rot-right"></span><span class="msc-tip" aria-hidden="true"><b>Girar &agrave; direita</b><kbd>]</kbd></span></button>
+    <button class="msc-center" data-action="map-reset" aria-label="Centralizar mapa" data-i18n-aria="map.resetAria"><span data-icon="map-center"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.resetTip">Centralizar</b><kbd>0</kbd></span></button>
+    <button class="msc-rot-l" data-action="map-rotate" data-dir="-1" aria-label="Girar mapa para a esquerda" data-i18n-aria="map.rotLeftAria"><span data-icon="map-rot-left"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.rotLeftTip">Girar &agrave; esquerda</b><kbd>[</kbd></span></button>
+    <button class="msc-rot-r" data-action="map-rotate" data-dir="1" aria-label="Girar mapa para a direita" data-i18n-aria="map.rotRightAria"><span data-icon="map-rot-right"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.rotRightTip">Girar &agrave; direita</b><kbd>]</kbd></span></button>
     <span class="map-control-line"></span>
-    <button class="msc-panels" data-action="focus" aria-label="Ocultar paineis"><span data-icon="map-panels"></span><span class="msc-tip" aria-hidden="true"><b>Ocultar pain&eacute;is</b><kbd>H</kbd></span></button>
+    <button class="msc-panels" data-action="focus" aria-label="Ocultar paineis" data-i18n-aria="map.focusAria"><span data-icon="map-panels"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.focusTip">Ocultar pain&eacute;is</b><kbd>H</kbd></span></button>
   </div>
 
   <footer class="bottom-hud hud">
     <div class="control-legend">
-      <div class="legend-strip"><button data-action="help"><kbd class="mouse-key">M</kbd> ARRASTAR MAPA</button><button data-action="zoom-in"><kbd>+</kbd><kbd>&minus;</kbd> ZOOM</button><button data-action="map-reset"><kbd>0</kbd> CENTRALIZAR</button><i class="legend-sep" aria-hidden="true"></i><button data-action="agent-new"><kbd>A</kbd> NOVO AGENTE</button><button data-action="briefing"><kbd>B</kbd> BRIEFING</button><button data-action="features"><kbd>F</kbd> FEATURES</button><button data-action="help"><kbd>?</kbd></button></div>
+      <div class="legend-strip"><button data-action="help"><kbd class="mouse-key">M</kbd> <span data-i18n="legend.drag">ARRASTAR MAPA</span></button><button data-action="zoom-in"><kbd>+</kbd><kbd>&minus;</kbd> <span data-i18n="legend.zoom">ZOOM</span></button><button data-action="map-reset"><kbd>0</kbd> <span data-i18n="legend.center">CENTRALIZAR</span></button><i class="legend-sep" aria-hidden="true"></i><button data-action="agent-new"><kbd>A</kbd> <span data-i18n="legend.newAgent">NOVO AGENTE</span></button><button data-action="briefing"><kbd>B</kbd> <span data-i18n="legend.briefing">BRIEFING</span></button><button data-action="features"><kbd>F</kbd> <span data-i18n="legend.features">FEATURES</span></button><button data-action="help"><kbd>?</kbd></button></div>
       <div class="workspace-note" id="storageState"></div>
     </div>
-    <button class="transmission-strip" id="transmissionStrip" data-action="logs" aria-label="Abrir transmissoes" tabindex="-1"></button>
+    <button class="transmission-strip" id="transmissionStrip" data-action="logs" aria-label="Abrir transmissoes" data-i18n-aria="hud.logsAria" tabindex="-1"></button>
     <div class="operation-progress" id="operationProgress"></div>
   </footer>
-  <button class="restore-hud" id="restoreHud" data-action="focus"><span data-icon="eye"></span> MOSTRAR PAIN&Eacute;IS</button>
+  <button class="restore-hud" id="restoreHud" data-action="focus"><span data-icon="eye"></span> <span data-i18n="hud.restorePanels">MOSTRAR PAIN&Eacute;IS</span></button>
 </main>
 <div id="sqPopRoot"></div>
 <div id="modalRoot"></div>

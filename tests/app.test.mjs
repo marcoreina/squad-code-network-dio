@@ -177,6 +177,10 @@ function loadApp({ immediateTimers = false } = {}) {
       applyPlan,
       buildStepPrompt,
       renderIndicator,
+      t,
+      lang,
+      setLang,
+      applyShellI18n,
       docOwner,
       chatFamily,
       docWriteChanges,
@@ -550,4 +554,29 @@ test('renderIndicator shows explicit demo banner offline or in simulation and hi
   app.renderIndicator();
   assert.equal(banner.hidden, true);
   assert.equal(ws.classList.contains('demo-mode'), false);
+});
+
+test('i18n phase 1 switches settings.lang, t() strings, and demo banner between pt-BR and en', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const banner = app.getElement('demoBanner');
+
+  assert.equal(state.settings.lang, 'pt-BR');
+  assert.equal(app.lang(), 'pt-BR');
+  assert.equal(app.t('nav.home'), 'PAINEL');
+  assert.equal(app.t('city.move.title', { name: 'ECHO' }), 'DESLOCANDO ECHO');
+
+  app.setLang('en');
+  assert.equal(app.lang(), 'en');
+  assert.equal(app.t('nav.home'), 'DASHBOARD');
+  assert.equal(app.t('city.move.title', { name: 'ECHO' }), 'MOVING ECHO');
+  app.renderIndicator();
+  assert.match(banner.querySelector('.demo-banner-text').textContent, /DEMO MODE — SIMULATED DATA/);
+
+  // normalizeWorkspace keeps 'en' and falls back to 'pt-BR' for unsupported values.
+  const snap = JSON.parse(JSON.stringify(state));
+  snap.settings.lang = 'en';
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
+  snap.settings.lang = 'fr';
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'pt-BR');
 });

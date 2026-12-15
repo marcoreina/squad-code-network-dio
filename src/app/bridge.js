@@ -2,6 +2,7 @@ import { SCOPES, TOOLS, roleLabel, roleShort } from './catalog.js';
 import { agentSystemPrompt } from './conventions-ui.js';
 import { $, E, clock, id, nowISO, splitList, toast } from './dom.js';
 import { icon } from './icons.js';
+import { t } from './i18n.js';
 import { agentEffort, setClaudeModels } from './models.js';
 import { roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
 import { DEFAULT_RUNTIME, agentById, featureById, log, normalizeRuntime, project, projectDirLabel, runner, save, sprintOf, squad, state, ui } from './state.js';
@@ -45,14 +46,14 @@ export async function checkBridge(notify=false){
 export function renderIndicator(){
  const el=$('#modeIndicator');if(!el)return;const live=liveMode(),b=ui.bridge,version=String(b.version||'').split(' ')[0];
  el.classList.toggle('live',live);el.classList.toggle('warn',b.online&&!live);el.classList.toggle('offline',!b.online);
- const status=!b.checked?'VERIFICANDO':live?`v${version} / ${runtime().permissionMode.toUpperCase()}`:b.online?`v${version} / EXECUÇÃO DESLIGADA`:BRIDGE_TOKEN?'NÃO ENCONTRADO':'NÃO CONECTADO';
+ const status=!b.checked?t('bridge.checking'):live?`v${version} / ${runtime().permissionMode.toUpperCase()}`:b.online?`v${version} / ${t('bridge.off')}`:BRIDGE_TOKEN?t('bridge.missing'):t('bridge.disconnected');
  el.innerHTML=`<i></i>CLAUDE CODE / ${E(status)}`;
- el.title=live?`Claude Code ${b.version} em ${b.path}. Clique para configurar.`:(b.error||'Clique para configurar o Claude Code');
+ el.title=live?t('bridge.titleLive',{version:b.version,path:b.path}):(b.error||t('bridge.titleDefault'));
  const banner=$('#demoBanner'),ws=$('#workspace'),showDemo=b.checked&&!live;
  if(banner){
   banner.hidden=!showDemo;
   const txt=banner.querySelector('.demo-banner-text');
-  if(txt)txt.textContent=b.online?'MODO DEMONSTRAÇÃO — EXECUÇÃO REAL DESLIGADA (DADOS SIMULADOS)':'MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)';
+  if(txt)txt.textContent=b.online?t('demo.paused'):t('demo.offline');
  }
  if(ws){
   const had=ws.classList.contains('demo-mode');
