@@ -14039,6 +14039,18 @@ Como mensagem de celular, no seu jeito: curta (1 a 3 frases; se precisar citar v
     ui.opsPlan = { plan, html: body, valid: valid.length, total: plan.length, commander: commander.name, scope, scopeLabel };
     openOpsSection("opsPlan");
   }
+  function assignPlannedRoute(f, route, briefs = []) {
+    const sameRoute = route.length === (f.route || []).length && route.every((id2, i) => id2 === f.route[i]);
+    f.route = [...route];
+    f.briefs = [...briefs];
+    f.step = 0;
+    f.currentAgentId = null;
+    if (!sameRoute) {
+      f.resumeStep = 0;
+      f.resumeSessionId = null;
+    }
+    f.status = depsReady(f) ? "ready" : "blocked";
+  }
   function applyPlan(run = false) {
     const plan = ui.opsPlan?.plan, scope = ui.opsPlan?.scope;
     if (!guardMutation() || !plan) return;
@@ -14046,11 +14058,7 @@ Como mensagem de celular, no seu jeito: curta (1 a 3 frases; se precisar citar v
     for (const item of plan) {
       const f = featureById(item.featureId);
       if (!f || item.missing.length) continue;
-      f.route = item.route;
-      f.briefs = [];
-      f.step = 0;
-      f.currentAgentId = null;
-      f.status = depsReady(f) ? "ready" : "blocked";
+      assignPlannedRoute(f, item.route);
       count++;
     }
     log(`Plano aplicado: ${count} features distribuídas entre os especialistas.`, "plan", project().commanderId);
@@ -14808,11 +14816,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
     for (const it of r.plan) {
       const f = featureById(it.featureId);
       if (!f || !it.route.length || ["done", "review", "running"].includes(f.status)) continue;
-      f.route = [...it.route];
-      f.briefs = [...it.briefs];
-      f.step = 0;
-      f.currentAgentId = null;
-      f.status = depsReady(f) ? "ready" : "blocked";
+      assignPlannedRoute(f, it.route, it.briefs);
       count++;
     }
     const card = roomOf(p).messages.find((m) => m.id === r.planMsgId);
@@ -15004,6 +15008,8 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     } else {
       f.status = "review";
       f.currentAgentId = null;
+      f.reworkNotes = "";
+      f.resumeSessionId = null;
       runner.featureId = null;
       log(`${f.key} enviada para revisão humana. Nenhuma entrega foi aprovada automaticamente.`, "review", a.id);
       mark();
@@ -15110,6 +15116,8 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     if (!f || !a || !project().agentIds.includes(a.id) || !depsReady(f) || ["done", "review"].includes(f.status)) return toast("Feature ou agente indisponível.", "error");
     f.route = [a.id];
     f.briefs = [];
+    f.resumeStep = 0;
+    f.resumeSessionId = null;
     f.status = "ready";
     setRunner({ featureId: null, paused: false, single: true, phase: "running", kind: "spawn", label: f.key, sprintId: "", roomSeq: roomOf().seq });
     closeModal();
@@ -15216,6 +15224,8 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     f.briefs = [];
     f.context = context;
     f.step = 0;
+    f.resumeStep = 0;
+    f.resumeSessionId = null;
     f.currentAgentId = null;
     f.status = depsReady(f) ? "ready" : "blocked";
     recordHandoff(from, to, f, context, true);
@@ -17090,7 +17100,9 @@ Responda em português do Brasil.`
     f.runStart ?? (f.runStart = f.outputs.length);
     const prompt = buildStepPrompt(f, a, p), { options, keys } = stepRunOptions(a, p), ctx = roomCtx(a, f, keys);
     if (f.resumeSessionId) {
-      options.resume = f.resumeSessionId;
+      if ((f.outputs || []).some((o) => o.agentId === a.id && !o.simulated && !o.error && o.sessionId === f.resumeSessionId)) {
+        options.resume = f.resumeSessionId;
+      }
       f.resumeSessionId = null;
     }
     let started;
@@ -18624,6 +18636,10 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     approveFeature,
     openReworkModal,
     latestSessionFor,
+    launchNext,
+    advanceRoute,
+    applyPlan,
+    buildStepPrompt,
     docOwner,
     chatFamily,
     docWriteChanges,

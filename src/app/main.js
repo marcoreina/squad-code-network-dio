@@ -1,4 +1,4 @@
-import { checkBridge, liveMode, openConsole, openConsoleHistory, refreshCommandPreview, refreshConsole, replayRun, runtime } from './bridge.js';
+import { buildStepPrompt, checkBridge, liveMode, openConsole, openConsoleHistory, refreshCommandPreview, refreshConsole, replayRun, runtime } from './bridge.js';
 import { CLAUDE_MODELS, ROLES, codenameTaken, migrateCatalogAgents, restoreAgentDefaults } from './catalog.js';
 import { FE_FIELD_ID, agentChatChoose, agentChatStop, applyDocWrite, autoGrow, chatFamily, chatFlush, chatNow, deleteFeature, docChatStop, docOwner, docWriteChanges, feCount, feMdMode, feMdTool, feNearBottom, feScroll, feSendState, featureChatStop, openAgentChat, openAgentTeams, openFeatureEditor, refreshDocAgents, retryCoWrite, saveFeature, saveProjectDoc, sendAgentChat, sendFeatureChat, teamsAgendaOpen, teamsLeave, teamsMentionClose, teamsMentionInsert, teamsMentionMenu, teamsMentionPick, teamsSideSet, teamsSplitDrag, teamsSplitKey, teamsSync, teamsTab, undoCoWrite } from './chat.js';
 import { convAddSubset, convApplyValue, convCursor, convDeleteLibrary, convFlat, convSaveSubset, convSaveTemplate, convTheme, convUndo, markConvCursor, refreshConvPicker, refreshConvTemplates, renderConvResults, setConvCursor, setConvTheme, syncConvFamily, toggleConvPicker, updateConvPreview } from './conventions-ui.js';
@@ -7,7 +7,7 @@ import { exportAgent, exportProject, projectExportFiles } from './export.js';
 import { deskRoomName, hexKey, takenDesks, takenHexes, validDesk, validHex } from './grid.js';
 import { ICONS, agentIcon, closeLookPicker, icon, openLookPicker, pickAgentIcon, refreshPortraitPicker } from './icons.js';
 import { claudeModelGroups, modelEffortSupport, modelFieldHTML, modelHint, modelInfo, modelLabel, setClaudeModels, syncEffortField } from './models.js';
-import { applyPlan, approveFeature, latestSessionFor, openDistribution, openHandoffForm, openHandoffHistory, openOpsChat, openReworkModal, openSpawn, opsChatClose, opsChatMin, opsChatSideSet, opsChatSplitDrag, opsChatSplitKey, renderOpsChat, roomApprove, roomFlush, saveHandoff, spawnAgent, startRun, stopRun, submitRework } from './runner.js';
+import { advanceRoute, applyPlan, approveFeature, latestSessionFor, launchNext, openDistribution, openHandoffForm, openHandoffHistory, openOpsChat, openReworkModal, openSpawn, opsChatClose, opsChatMin, opsChatSideSet, opsChatSplitDrag, opsChatSplitKey, renderOpsChat, roomApprove, roomFlush, saveHandoff, spawnAgent, startRun, stopRun, submitRework } from './runner.js';
 import { clickPickItem, confirmPick, deleteSquad, moveCursor, newSquad, openPick, openSquadStudio, pickBack, pickMore, removeOperator, renderSquadStatus, saveSquad, selectSquad } from './squads.js';
 import { activeFeature, agentById, diskFlush, diskMeta, diskRefresh, diskSync, featureById, guardMutation, initState, loadNotice, log, normalizeRuntime, normalizeWorkspace, portrait, project, runner, save, seedWorkspace, setRunner, setState, setupOf, sprintById, squad, state, ui } from './state.js';
 import { ADR_SKELETON, adrBlockHTML, closeModal, confirmAction, dbSetupCreate, dbSetupFresh, dbSetupImport, dbSetupLocal, deleteAgent, deleteProject, deleteSprint, duplicateAgent, editorTab, goView, helloRowHTML, homeAgent, homeOpenProject, homeOpenReview, homeOpenTeams, importWorkspace, loadClaudeSettings, moveFeatureToSprint, nextView, opNewCreate, opNewNewSquad, opNewNext, opNewPickStep, opNewSquadStep, openAgentEditor, openBriefing, openDbSetup, openFeature, openFeatures, openHelp, openLogs, openOpNew, openProjectEditor, openProjects, openSettings, openSprintEditor, openSquadView, profileDismissed, refreshFeatureModal, render, renumberAdrs, renumberHellos, restoreVersion, rollCodename, saveAgent, saveClaudeSettings, saveProject, saveRuntime, saveSprint, selectAgent, setSprintOpen, squadViewOp, switchProject, syncGenericHellos, toggleFocus, validateSettingsText } from './views.js';
@@ -179,6 +179,7 @@ Object.assign(globalThis, {
   ui, ICONS, ROLES, CLAUDE_MODELS,
   claudeModelGroups, setClaudeModels, modelInfo, modelLabel, modelHint, modelEffortSupport, modelFieldHTML,
   normalizeWorkspace, normalizeRuntime, projectExportFiles, exportProject, approveFeature, openReworkModal, latestSessionFor,
+  launchNext, advanceRoute, applyPlan, buildStepPrompt,
   docOwner, chatFamily, docWriteChanges, applyDocWrite,
   setupOf, activeFeature, save, render,
 });

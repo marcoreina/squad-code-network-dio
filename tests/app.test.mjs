@@ -170,12 +170,17 @@ function loadApp({ immediateTimers = false } = {}) {
       projectExportFiles,
       exportProject,
       approveFeature,
+      launchNext,
+      advanceRoute,
+      applyPlan,
+      buildStepPrompt,
       docOwner,
       chatFamily,
       docWriteChanges,
       applyDocWrite,
       getState: () => state,
       getUi: () => ui,
+      setRunnerState: r => { runner = r; },
     };`,
     ctx,
   );
@@ -462,4 +467,57 @@ test('approveFeature rework preserves context, stores notes/step/--resume sessio
   assert.equal(nf.reworkNotes, 'Adjust validation');
   assert.equal(nf.resumeStep, 1);
   assert.equal(nf.resumeSessionId, 'sess-step-2');
+});
+
+test('rework launches from resumeStep with prompt context, clears notes on review, and resets stale resume on replan', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const ui = app.getUi();
+  const project = state.projects[0];
+  const f = project.features[0];
+  const a0 = state.agents.find(a => a.id === project.agentIds[0]);
+  const a1 = state.agents.find(a => a.id === project.agentIds[1]);
+  const a2 = state.agents.find(a => a.id === project.agentIds[2]);
+  f.route = [a0.id, a1.id];
+  f.context = 'Initial handoff context';
+  f.runStart = 0;
+  f.status = 'review';
+  f.outputs = [
+    { agentId: a0.id, at: new Date().toISOString(), text: 'Step 1 output', simulated: false, error: false, sessionId: 'sess-1' },
+    { agentId: a1.id, at: new Date().toISOString(), text: 'Step 2 output', simulated: false, error: false, sessionId: 'sess-2' },
+  ];
+
+  // Replan with the exact same route preserves resumeStep and resumeSessionId; a changed route clears them.
+  app.approveFeature(f.id, false, { notes: 'Fix edge case', step: 1, keepContext: true, useResume: true });
+  ui.opsPlan = { plan: [{ featureId: f.id, route: [a0.id, a1.id], missing: [] }], scope: null };
+  app.applyPlan(false);
+  assert.equal(f.resumeStep, 1);
+  assert.equal(f.resumeSessionId, 'sess-2');
+
+  ui.opsPlan = { plan: [{ featureId: f.id, route: [a0.id, a2.id], missing: [] }], scope: null };
+  app.applyPlan(false);
+  assert.equal(f.resumeStep, 0);
+  assert.equal(f.resumeSessionId, null);
+
+  // Rework again at step 1 and launchNext: resumes at step 1 with context, previous outputs, and notes.
+  f.route = [a0.id, a1.id];
+  f.status = 'review';
+  app.approveFeature(f.id, false, { notes: 'Fix edge case', step: 1, keepContext: true, useResume: true });
+  app.setRunnerState({ featureId: null, paused: false, single: true, phase: 'running', kind: 'feature', label: f.key, sprintId: '', roomSeq: 0 });
+  app.launchNext(f.id);
+  assert.equal(f.status, 'running');
+  assert.equal(f.step, 1);
+  assert.equal(f.currentAgentId, a1.id);
+  assert.equal(f.runStart, 0);
+
+  const prompt = app.buildStepPrompt(f, a1, project);
+  assert.match(prompt, /Ajustes solicitados pelo operador[\s\S]*Fix edge case/);
+  assert.match(prompt, /Initial handoff context/);
+  assert.match(prompt, /Step 1 output/);
+
+  // Completing the route clears reworkNotes and resumeSessionId when returning to review.
+  app.advanceRoute(f, a1, 'Final reworked delivery', true);
+  assert.equal(f.status, 'review');
+  assert.equal(f.reworkNotes, '');
+  assert.equal(f.resumeSessionId, null);
 });

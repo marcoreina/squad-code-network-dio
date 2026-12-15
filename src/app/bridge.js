@@ -180,7 +180,12 @@ export async function replayRun(runId){
 export async function executeLiveStep(f,a,p,owner){
  f.runStart??=f.outputs.length;
  const prompt=buildStepPrompt(f,a,p),{options,keys}=stepRunOptions(a,p),ctx=roomCtx(a,f,keys);
- if(f.resumeSessionId){options.resume=f.resumeSessionId;f.resumeSessionId=null;}
+ if(f.resumeSessionId){
+  if((f.outputs||[]).some(o=>o.agentId===a.id&&!o.simulated&&!o.error&&o.sessionId===f.resumeSessionId)){
+   options.resume=f.resumeSessionId;
+  }
+  f.resumeSessionId=null;
+ }
  let started;
  try{started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt,systemPrompt:agentSystemPrompt(a),label:`${a.name} / ${f.key}`,meta:runMeta(p,a,f,owner?.kind==='spawn'?'spawn':'step'),options})});}
  catch(error){return{error:error.message};}
