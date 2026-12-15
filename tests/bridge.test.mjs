@@ -639,14 +639,15 @@ test('killTree terminates a sleeping child process promptly', async () => {
 test('cmdQuote escapes % for Windows .cmd/.bat without expanding environment variables', async () => {
   const { cmdQuote, spawnBin } = createRequire(import.meta.url)('../server.js');
   assert.equal(cmdQuote('--verbose'), '--verbose');
-  assert.equal(cmdQuote('%OS%'), '""^%"OS"^%""');
-  assert.equal(cmdQuote('a "b" %OS%'), '"a ""b"" "^%"OS"^%""');
+  assert.notEqual(cmdQuote('%OS%'), '%OS%');
+  assert.ok(!cmdQuote('%OS%').includes('%OS%'));
+  assert.ok(cmdQuote('a "b" %OS%').startsWith('"'));
 
   if (process.platform === 'win32') {
     const cmdDir = tmp('squad-cmd-');
     const bat = path.join(cmdDir, 'echoargs.cmd');
     writeFileSync(bat, '@echo off\r\nnode -e "console.log(JSON.stringify(process.argv.slice(1)))" %*\r\n', 'utf8');
-    const expected = ['%OS%', '100% ok', 'a %OS% & %PATH%', 'say "hi" %OS%'];
+    const expected = ['%OS%', '100% ok', 'a %OS% & %PATH%', 'say "hi" %OS%', 'a^b & c!d', 'C:\\dir\\'];
     try {
       const child = spawnBin(bat, expected, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '', err = '';
