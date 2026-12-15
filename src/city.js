@@ -1501,7 +1501,7 @@ vFcT = position.y + 0.5;
 
   /* ---------- office life: purely visual. Now and then agents walk to other rooms for a meeting, a visit, a call or a
      break, with a transmission badge over their heads and arcs between who is talking. Their real desks never change. ---------- */
-  const tr = (k, d, v) => typeof globalThis.t === 'function' ? globalThis.t(k, v) : d;
+  const tr = (k, d, v) => { if (typeof globalThis.t !== 'function') return d; const out = globalThis.t(k, v); return out === k ? d : out; };
   const LIFE_SPEED = 4.5, LIFE_KINDS = [['meeting', .4], ['visit', .3], ['call', .15], ['pause', .15]];
   const LIFE_DUR = { meeting: [8000, 14000], visit: [5000, 8000], call: [6000, 10000], pause: [5000, 9000] };
   const lifeLabel = kind => tr(`city.life.${kind}`, { meeting: 'REUNIÃO', visit: 'CONVERSA', call: 'EM CALL', pause: 'PAUSA' }[kind] || kind);

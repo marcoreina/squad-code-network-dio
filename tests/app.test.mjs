@@ -573,6 +573,15 @@ test('i18n phase 1 switches settings.lang, t() strings, and demo banner between 
   app.renderIndicator();
   assert.match(banner.querySelector('.demo-banner-text').textContent, /MODO DEMONSTRAÇÃO/);
 
+  // All 8 office rooms have translations in both en and pt-BR (never falling back to raw key).
+  for (const code of ['CMD', 'REC', 'R', 'B', 'A', 'LAB', 'C', 'WAR']) {
+    const key = `city.room.${code}`;
+    app.setLang('en');
+    assert.notEqual(app.t(key), key, `missing en translation for ${key}`);
+    app.setLang('pt-BR');
+    assert.notEqual(app.t(key), key, `missing pt-BR translation for ${key}`);
+  }
+
   // normalizeWorkspace keeps 'pt-BR' and falls back to 'en' for unsupported values.
   const snap = JSON.parse(JSON.stringify(state));
   snap.settings.lang = 'pt-BR';

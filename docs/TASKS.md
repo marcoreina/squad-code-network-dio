@@ -31,6 +31,7 @@ Status: `todo` · `doing` · `review` · `done` · `blocked`. Owner: `claude` | 
 | T3-5 | 3 | Honest run states & stream silence detection (`unknown`/`stale` vs `error`) | server.js, src/app/*.js, src/city.js | todo | - | Distinguish `working`, `waiting`, `done`, `error`, `disconnected`, and `unknown` (stream silence never becomes error) |
 | T3-6 | 3 | Attention-first triage queue and filter in Painel and HUD | src/app/*.js, src/styles.css | todo | - | Prioritize plans awaiting approval, features in human review, and failed/silent runs |
 | T3-7 | 3 | Camera `pan` and `follow` agent mode in 3D city/office | src/city.js, src/app/*.js, src/styles.css | todo | - | Add free pan and a Follow toggle on selected agents to track them across office rooms |
+| T3-8 | 3 | Translate remaining UI strings (`src/app/*.js`, `src/shell.html`) via `t()` (`en`/`pt-BR`) and repository docs (`CLAUDE.md`, `docs/`, `README`) to English | src/**, CLAUDE.md, docs/**, README.md | todo | - | After T3-2 (separate from T3-3 prompts/exports/bridge errors) |
 | T4-1 | 4 | Agent templates in `catalog/*.md` | catalog/, src/* | todo | - | |
 | T4-2 | 4 | Runner in `server.js` + parallelism with `git worktree` | server.js, db.js, src/app/*.js | todo | - | |
 | T4-3 | 4 | `ProviderAdapter` (Gemini CLI, Codex, OpenAI/Ollama) | server.js | todo | - | |
