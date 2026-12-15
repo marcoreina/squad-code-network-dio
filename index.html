@@ -195,21 +195,28 @@ body:not(.reduce-motion) .home-project:hover{transform:translateY(-2px)}
 .home-stats dt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:560px){.home-projects{grid-template-columns:minmax(0,1fr)}.home-project-foot .flex{width:100%}.home-project-foot .flex .btn{flex:1}button.mode-indicator{max-width:44vw;overflow:hidden;text-overflow:ellipsis;font-size:6px;letter-spacing:.4px}}
 /* Fixed top bar: solid, full width, content laid out below it (height in --topbar-h) */
-:root{--topbar-h:72px}
+:root{--topbar-h:72px;--demo-h:0px}
+#workspace.demo-mode{--demo-h:28px}
+.demo-banner{position:fixed;top:var(--topbar-h);left:0;right:0;height:28px;z-index:14;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 16px;background:linear-gradient(90deg,#1a1407f2,#251b09f2,#1a1407f2);border-bottom:1px solid #f0b44c4d;font:9.5px/1 var(--mono);letter-spacing:1px;color:#f5d08a;white-space:nowrap;overflow:hidden}
+.demo-banner-pill{padding:2px 6px;border:1px solid #f0b44c88;background:#f0b44c24;color:#ffd98e;font-weight:700;letter-spacing:1.2px;flex-shrink:0}
+.demo-banner-text{overflow:hidden;text-overflow:ellipsis}
+.demo-banner-cta{font:9.5px var(--mono);letter-spacing:.6px;color:#ffd98e;text-decoration:underline;flex-shrink:0}
+.focus-mode .demo-banner{opacity:0;pointer-events:none}
+#workspace.ops-chat-dock .demo-banner{left:var(--oc-w,380px)}
 .topbar{position:fixed;top:0;left:0;right:0;height:var(--topbar-h);padding:0 38px;z-index:15;background:#05080af2;border-bottom:1px solid #ffffff17;box-shadow:0 10px 28px #00000073;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .topbar .mode-nav{background:transparent;padding:0 4px}
 .topbar .mode-nav>button:not(.nav-key){padding-top:9px;padding-bottom:9px}
-#mapViewport,.map-vignette{top:var(--topbar-h)}
-.corner-check.top-left{top:var(--topbar-h)}
-.left-hud{top:calc(var(--topbar-h) + 30px);max-height:calc(100% - var(--topbar-h) - 170px)}
-.right-hud{top:calc(var(--topbar-h) + 36px);max-height:calc(100% - var(--topbar-h) - 172px)}
-.home-view{top:var(--topbar-h)}
-#toastRoot{top:calc(var(--topbar-h) + 12px)}
-@media(min-width:1800px){:root{--topbar-h:80px}.topbar{padding:0 58px}.left-hud{top:calc(var(--topbar-h) + 46px)}.right-hud{top:calc(var(--topbar-h) + 52px)}}
+#mapViewport,.map-vignette{top:calc(var(--topbar-h) + var(--demo-h))}
+.corner-check.top-left{top:calc(var(--topbar-h) + var(--demo-h))}
+.left-hud{top:calc(var(--topbar-h) + var(--demo-h) + 30px);max-height:calc(100% - var(--topbar-h) - var(--demo-h) - 170px)}
+.right-hud{top:calc(var(--topbar-h) + var(--demo-h) + 36px);max-height:calc(100% - var(--topbar-h) - var(--demo-h) - 172px)}
+.home-view{top:calc(var(--topbar-h) + var(--demo-h))}
+#toastRoot{top:calc(var(--topbar-h) + var(--demo-h) + 12px)}
+@media(min-width:1800px){:root{--topbar-h:80px}.topbar{padding:0 58px}.left-hud{top:calc(var(--topbar-h) + var(--demo-h) + 46px)}.right-hud{top:calc(var(--topbar-h) + var(--demo-h) + 52px)}}
 @media(max-width:1330px) and (min-width:901px){.topbar{padding:0 26px}}
-@media(max-height:830px) and (min-width:901px){:root{--topbar-h:64px}.left-hud{top:calc(var(--topbar-h) + 20px);max-height:calc(100% - var(--topbar-h) - 150px)}.right-hud{top:calc(var(--topbar-h) + 22px);max-height:calc(100% - var(--topbar-h) - 152px)}}
-@media(max-width:900px){:root{--topbar-h:112px}.topbar{padding:12px 22px 0;align-items:flex-start}.topbar .mode-nav{top:62px;background:transparent}.left-hud{top:calc(var(--topbar-h) + 22px);max-height:calc(100% - var(--topbar-h) - 150px)}}
-@media(max-width:560px){:root{--topbar-h:106px}.topbar{padding:10px 13px 0 17px}.topbar .mode-nav{top:58px}.left-hud{top:calc(var(--topbar-h) + 18px);max-height:calc(100% - var(--topbar-h) - 240px)}}
+@media(max-height:830px) and (min-width:901px){:root{--topbar-h:64px}.left-hud{top:calc(var(--topbar-h) + var(--demo-h) + 20px);max-height:calc(100% - var(--topbar-h) - var(--demo-h) - 150px)}.right-hud{top:calc(var(--topbar-h) + var(--demo-h) + 22px);max-height:calc(100% - var(--topbar-h) - var(--demo-h) - 152px)}}
+@media(max-width:900px){:root{--topbar-h:112px}.topbar{padding:12px 22px 0;align-items:flex-start}.topbar .mode-nav{top:62px;background:transparent}.left-hud{top:calc(var(--topbar-h) + var(--demo-h) + 22px);max-height:calc(100% - var(--topbar-h) - var(--demo-h) - 150px)}}
+@media(max-width:560px){:root{--topbar-h:106px}.topbar{padding:10px 13px 0 17px}.topbar .mode-nav{top:58px}.left-hud{top:calc(var(--topbar-h) + var(--demo-h) + 18px);max-height:calc(100% - var(--topbar-h) - var(--demo-h) - 240px)}.demo-banner{padding:0 10px;gap:6px;font-size:8.5px}.demo-banner-cta{display:none}}
 /* Agent studio: map icon picker */
 .icon-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:6px}
 .icon-choice{height:34px;display:grid;place-items:center;background:#0a1115;border:1px solid #ffffff18;color:#9fb0b6;padding:0;cursor:pointer;position:relative}
@@ -1448,7 +1455,7 @@ body.oc-resizing .ops-chat{transition:none}
 .oc-dir{display:block;margin-top:6px;font:8px/1.4 var(--mono);letter-spacing:.5px;color:#5f7782;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .oc-foot #roomControls:empty+.oc-dir{margin-top:0}
 .oc-mini{display:none}
-.ops-chat.min{top:calc(var(--topbar-h,72px) + 14px);left:14px;bottom:auto;width:min(360px,calc(100% - 28px));border:1px solid #ffffff1f;border-radius:24px;box-shadow:0 14px 40px #000b;animation:none}
+.ops-chat.min{top:calc(var(--topbar-h,72px) + var(--demo-h,0px) + 14px);left:14px;bottom:auto;width:min(360px,calc(100% - 28px));border:1px solid #ffffff1f;border-radius:24px;box-shadow:0 14px 40px #000b;animation:none}
 .ops-chat.min>:not(.oc-mini){display:none}
 .ops-chat.min .oc-mini{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;text-align:left;background:#10212a;color:inherit;font:inherit;cursor:pointer}
 .oc-mini:hover{background:#142a34}
@@ -1674,6 +1681,11 @@ body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .4
       <button class="icon-button" data-action="settings" aria-label="Configuracoes" title="Configura&ccedil;&otilde;es"><span data-icon="settings"></span></button>
     </div>
   </header>
+  <div class="demo-banner" id="demoBanner" role="status" hidden>
+    <span class="demo-banner-pill">DEMO</span>
+    <span class="demo-banner-text">MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)</span>
+    <button type="button" class="link-button demo-banner-cta" data-action="settings-claude">Conectar Claude Code</button>
+  </div>
 
   <aside class="left-hud hud" id="leftHud" aria-label="Projeto e squad"></aside>
   <aside class="ops-chat hud" id="opsChat" aria-label="Chat da operação" hidden></aside>
@@ -9680,6 +9692,11 @@ vFcT = position.y + 0.5;
     cam.distance = cam.base; cam.tx = 0; cam.tz = mobile ? -3.2 : tablet ? -1 : .4; cam.theta = .62; cam.phi = .96;
     cam.offsetX = mobile ? width * .05 : tablet ? width * .1 : 0;
   }
+  function syncViewportSize() {
+    width = viewport.clientWidth || 1600; height = viewport.clientHeight || 900;
+    if (gl) gl.resize(width, height);
+    commitCamera();
+  }
   function resize() {
     finishMorph(); finishCurl();
     width = viewport.clientWidth || 1600; height = viewport.clientHeight || 900;
@@ -10321,7 +10338,7 @@ vFcT = position.y + 0.5;
     // live: 'office' | 'city' while one is watched with motion (the demo spaces its beats); settled: nobody is still on the way.
     ops(d) { applyOps(d); updatePositions(); invalidate(); },
     officeOps: { live: () => document.hidden ? '' : lifeOn() ? 'office' : cityFxOn() ? 'city' : '', settled: opsSettled },
-    home() { if (!morphing && !curling) home(); }, zoom, rotate, updatePositions, focus,
+    home() { if (!morphing && !curling) home(); }, resize: syncViewportSize, zoom, rotate, updatePositions, focus,
     // Planet mode inspection / manual blend (tests and debugging).
     planet: { state: () => ({ b: planet.b, want: planet.want, curling }), blend(b) { if (!gl) return; finishCurl(); planet.b = Math.max(0, Math.min(1, b)); gl.setPlanet(planet.b); commitCamera(); } },
     hexCenter(q, r) { const w = hexToWorld(q, r); const p = projectWorld(w.x, TILE_H, w.z); return { x: p.x, y: p.y }; },
@@ -16845,6 +16862,17 @@ ${g}` : base).slice(0, 99e3);
     const status = !b.checked ? "VERIFICANDO" : live ? `v${version} / ${runtime().permissionMode.toUpperCase()}` : b.online ? `v${version} / EXECUÇÃO DESLIGADA` : BRIDGE_TOKEN ? "NÃO ENCONTRADO" : "NÃO CONECTADO";
     el.innerHTML = `<i></i>CLAUDE CODE / ${E(status)}`;
     el.title = live ? `Claude Code ${b.version} em ${b.path}. Clique para configurar.` : b.error || "Clique para configurar o Claude Code";
+    const banner = $("#demoBanner"), ws = $("#workspace"), showDemo = b.checked && !live;
+    if (banner) {
+      banner.hidden = !showDemo;
+      const txt = banner.querySelector(".demo-banner-text");
+      if (txt) txt.textContent = b.online ? "MODO DEMONSTRAÇÃO — EXECUÇÃO REAL DESLIGADA (DADOS SIMULADOS)" : "MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)";
+    }
+    if (ws) {
+      const had = ws.classList.contains("demo-mode");
+      ws.classList.toggle("demo-mode", showDemo);
+      if (had !== showDemo && typeof MapNetwork !== "undefined") MapNetwork.resize?.();
+    }
   }
   async function streamRun(runId, onEvent) {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/events`, { headers: { "x-squad-token": BRIDGE_TOKEN } });
@@ -18640,6 +18668,7 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     advanceRoute,
     applyPlan,
     buildStepPrompt,
+    renderIndicator,
     docOwner,
     chatFamily,
     docWriteChanges,

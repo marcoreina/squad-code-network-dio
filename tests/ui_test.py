@@ -52,6 +52,10 @@ with sync_playwright() as pw:
     page.wait_for_timeout(200)
     try:
         test('Boots with six agents, the approved setup and six sample features', len(snap(page)['agents']) == 6 and len(snap(page)['projects'][0]['features']) == 7 and snap(page)['projects'][0]['features'][0]['setup'])
+        test('Demo mode banner is visible when running without bridge', page.locator('#demoBanner').is_visible() and 'MODO DEMONSTRAÇÃO' in page.locator('#demoBanner').inner_text())
+        page.evaluate("ui.bridge.online = true; state.settings.runtime.mode = 'claude'; renderIndicator();")
+        test('Demo mode banner hides when live Claude mode is active', not page.locator('#demoBanner').is_visible())
+        page.evaluate("ui.bridge.online = false; state.settings.runtime.mode = 'demo'; renderIndicator();")
         test('Six independently interactive map nodes', page.locator('.map-node').count() == 6)
         test('Single example feature is visibly complete', snap(page)['projects'][0]['features'][0]['status'] == 'done')
 
