@@ -63,10 +63,10 @@ function openDb() {
   if (store.migration?.error) console.warn(store.migration.error);
   return store;
 }
-// No database, or one without a workspace yet: the page shows "Nenhum banco de dados encontrado" before anything else.
+// No database, or one without a workspace yet: the page shows "No database found" before anything else.
 const setupNeeded = () => !store || !store.readWorkspace(false).exists;
 function needStore() {
-  if (!store) throw Object.assign(new Error('Nenhum banco de dados ainda. Crie um na tela inicial do SQUAD/CODE.'), { status: 503 });
+  if (!store) throw Object.assign(new Error('No database yet. Create one on the SQUAD/CODE start screen.'), { status: 503 });
   return store;
 }
 
@@ -98,13 +98,13 @@ function readBody(req, limit = MAX_BODY) {
     let size = 0; const chunks = [];
     req.on('data', chunk => {
       size += chunk.length;
-      if (size > limit) { reject(Object.assign(new Error('Corpo da requisição muito grande.'), { status: 413 })); req.destroy(); return; }
+      if (size > limit) { reject(Object.assign(new Error('Request body too large.'), { status: 413 })); req.destroy(); return; }
       chunks.push(chunk);
     });
     req.on('end', () => {
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-      catch { reject(Object.assign(new Error('JSON inválido.'), { status: 400 })); }
+      catch { reject(Object.assign(new Error('Invalid JSON.'), { status: 400 })); }
     });
     req.on('error', reject);
   });
@@ -172,7 +172,7 @@ function ensureProjectRepo(dir) {
 /** Folder of a project under PROJECTS_DIR; the name is a plain slug, so it cannot leave the root. */
 function projectDir(name) {
   const folder = String(name || '').trim();
-  if (!FOLDER_RE.test(folder) || RESERVED_RE.test(folder)) throw new Error(`Pasta de projeto inválida: ${folder.slice(0, 80)}`);
+  if (!FOLDER_RE.test(folder) || RESERVED_RE.test(folder)) throw new Error(`Invalid project folder: ${folder.slice(0, 80)}`);
   return path.join(longPath(PROJECTS_DIR), folder);
 }
 
@@ -191,7 +191,7 @@ function spawnBin(resolved, args, opts) {
 
 async function claudeVersion(bin) {
   const resolved = await resolveBin(bin);
-  if (!resolved) return { resolved: null, version: null, error: `Executável "${bin}" não encontrado no PATH.` };
+  if (!resolved) return { resolved: null, version: null, error: `Executable "${bin}" not found in PATH.` };
   if (versionCache.has(resolved)) return versionCache.get(resolved);
   const info = await new Promise(resolve => {
     const child = spawnBin(resolved, ['--version'], { windowsHide: true });
@@ -202,7 +202,7 @@ async function claudeVersion(bin) {
     child.on('error', e => { clearTimeout(timer); resolve({ resolved, version: null, error: e.message }); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (code === 0) resolve({ resolved, version: out.trim().split(/\r?\n/)[0] || 'desconhecida', error: null });
+      if (code === 0) resolve({ resolved, version: out.trim().split(/\r?\n/)[0] || 'unknown', error: null });
       else resolve({ resolved, version: null, error: (err || out).trim().slice(0, 500) || `exit ${code}` });
     });
   });
@@ -245,7 +245,7 @@ function claudeAuthFingerprint() {
 async function claudeModels(bin, { refresh = false } = {}) {
   const cleanBin = typeof bin === 'string' && bin.trim() && !/[\0\r\n]/.test(bin) ? bin.trim().slice(0, 400) : DEFAULT_BIN;
   const resolved = await resolveBin(cleanBin);
-  if (!resolved) return { ok: false, models: [], account: null, cached: false, error: `Executável "${cleanBin}" não encontrado no PATH.` };
+  if (!resolved) return { ok: false, models: [], account: null, cached: false, error: `Executable "${cleanBin}" not found in PATH.` };
   const fp = claudeAuthFingerprint();
   const cached = modelsCache.get(resolved);
   const ttl = cached?.data?.ok ? MODELS_TTL_MS : MODELS_ERR_TTL_MS;
@@ -271,7 +271,7 @@ async function claudeModels(bin, { refresh = false } = {}) {
       modelsCache.set(resolved, { at: Date.now(), fp, data: { ok: res.ok, models: res.models, account: res.account, ...(res.error ? { error: res.error } : {}) } });
       resolve(res);
     };
-    const timer = setTimeout(() => finish({ ok: false, models: [], account: null, cached: false, resolved, error: 'Tempo limite ao consultar modelos do Claude Code.' }), 12000);
+    const timer = setTimeout(() => finish({ ok: false, models: [], account: null, cached: false, resolved, error: 'Timed out while querying Claude Code models.' }), 12000);
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {
       out += chunk;
@@ -282,7 +282,7 @@ async function claudeModels(bin, { refresh = false } = {}) {
         let msg; try { msg = JSON.parse(line); } catch { continue; }
         if (msg.type === 'control_response' && msg.response?.request_id === 'models') {
           if (msg.response.subtype !== 'success') {
-            return finish({ ok: false, models: [], account: null, cached: false, resolved, error: msg.response.error || 'Falha ao consultar modelos.' });
+            return finish({ ok: false, models: [], account: null, cached: false, resolved, error: msg.response.error || 'Failed to query models.' });
           }
           const resp = msg.response.response || {};
           const models = Array.isArray(resp.models) ? resp.models : [];
@@ -293,7 +293,7 @@ async function claudeModels(bin, { refresh = false } = {}) {
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', d => { err = (err + d).slice(-1500); });
     child.on('error', e => finish({ ok: false, models: [], account: null, cached: false, resolved, error: e.message }));
-    child.on('close', code => finish({ ok: false, models: [], account: null, cached: false, resolved, error: err.trim() || `claude saiu com código ${code}` }));
+    child.on('close', code => finish({ ok: false, models: [], account: null, cached: false, resolved, error: err.trim() || `claude exited with code ${code}` }));
     child.stdin.on('error', () => {});
     child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } }) + '\n');
   }).finally(() => { modelsInflight.delete(key); });
@@ -347,29 +347,29 @@ function validateRunOptions(o = {}) {
   } else if (typeof o.cwd === 'string' && o.cwd.trim()) {
     // Explicit folder (tests, direct API use). Never an implicit one: process.cwd() is usually this app's own folder.
     const cwd = path.resolve(o.cwd.trim());
-    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`Diretório de trabalho inexistente: ${cwd}`);
+    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`Working directory does not exist: ${cwd}`);
     out.cwd = longPath(cwd);
-  } else throw new Error('Execução sem pasta de projeto: informe a pasta da operação (opção "project", em projects/).');
-  if (o.model) { if (!MODEL_RE.test(o.model)) throw new Error('Modelo inválido.'); out.model = o.model; }
+  } else throw new Error('Run missing project folder: provide the operation folder ("project" option, under projects/).');
+  if (o.model) { if (!MODEL_RE.test(o.model)) throw new Error('Invalid model.'); out.model = o.model; }
   if (o.resume !== undefined && o.resume !== null && o.resume !== '') {
     const r = String(o.resume).trim();
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(r)) throw new Error('ID de sessão inválido para --resume.');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(r)) throw new Error('Invalid session ID for --resume.');
     out.resume = r;
   }
-  if (o.permissionMode) { if (!PERMISSION_MODES.includes(o.permissionMode)) throw new Error('Modo de permissão inválido.'); out.permissionMode = o.permissionMode; }
-  if (o.effort) { if (!EFFORTS.includes(o.effort)) throw new Error('Nível de esforço inválido.'); out.effort = o.effort; }
+  if (o.permissionMode) { if (!PERMISSION_MODES.includes(o.permissionMode)) throw new Error('Invalid permission mode.'); out.permissionMode = o.permissionMode; }
+  if (o.effort) { if (!EFFORTS.includes(o.effort)) throw new Error('Invalid effort level.'); out.effort = o.effort; }
   if (o.maxBudgetUsd !== undefined && o.maxBudgetUsd !== '' && o.maxBudgetUsd !== null) {
-    const n = Number(o.maxBudgetUsd); if (!Number.isFinite(n) || n <= 0 || n > 1000) throw new Error('Orçamento máximo inválido.'); out.maxBudgetUsd = String(n);
+    const n = Number(o.maxBudgetUsd); if (!Number.isFinite(n) || n <= 0 || n > 1000) throw new Error('Invalid maximum budget.'); out.maxBudgetUsd = String(n);
   }
   const tools = list => (Array.isArray(list) ? list : []).map(String).map(s => s.trim()).filter(Boolean).slice(0, 60);
   out.allowedTools = tools(o.allowedTools); out.disallowedTools = tools(o.disallowedTools);
-  for (const t of [...out.allowedTools, ...out.disallowedTools]) if (!TOOL_RE.test(t)) throw new Error(`Ferramenta inválida: ${t}`);
+  for (const t of [...out.allowedTools, ...out.disallowedTools]) if (!TOOL_RE.test(t)) throw new Error(`Invalid tool: ${t}`);
   // Optional hard restriction of the built-in tool set (maps to --tools). null = Claude Code defaults.
   out.tools = Array.isArray(o.tools) ? tools(o.tools) : null;
-  if (out.tools) for (const t of out.tools) if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(t)) throw new Error(`Ferramenta inválida: ${t}`);
+  if (out.tools) for (const t of out.tools) if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(t)) throw new Error(`Invalid tool: ${t}`);
   out.addDirs = (Array.isArray(o.addDirs) ? o.addDirs : []).map(String).map(s => s.trim()).filter(Boolean).slice(0, 10).map(d => path.resolve(d));
   out.addDirs = out.addDirs.map(d => fs.existsSync(d) ? longPath(d) : d);
-  for (const d of out.addDirs) if (!fs.existsSync(d)) throw new Error(`Diretório adicional inexistente: ${d}`);
+  for (const d of out.addDirs) if (!fs.existsSync(d)) throw new Error(`Additional directory does not exist: ${d}`);
   // Streams text deltas as `stream_event` lines (chat bubbles grow while the model writes).
   out.partial = o.partial === true;
   // Squad colleagues the agent may call with the Agent tool (--agents file) and their text in the stream (--forward-subagent-text).
@@ -382,37 +382,37 @@ function validateRunOptions(o = {}) {
 /** CLI-defined subagents: whitelisted fields only, bounded sizes. null = none. */
 function validateAgents(value) {
   if (value === undefined || value === null) return null;
-  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Agentes inválidos.');
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid agents.');
   const entries = Object.entries(value);
-  if (entries.length > 20) throw new Error('Até 20 agentes por execução.');
+  if (entries.length > 20) throw new Error('Up to 20 agents per run.');
   const out = {};
   for (const [key, def] of entries) {
-    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(key)) throw new Error(`Identificador de agente inválido: ${key.slice(0, 60)}`);
-    if (!def || typeof def !== 'object' || Array.isArray(def)) throw new Error(`Definição inválida do agente ${key}.`);
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(key)) throw new Error(`Invalid agent identifier: ${key.slice(0, 60)}`);
+    if (!def || typeof def !== 'object' || Array.isArray(def)) throw new Error(`Invalid definition for agent ${key}.`);
     const description = typeof def.description === 'string' ? def.description.trim() : '';
-    if (!description || description.length > 1000) throw new Error(`Descrição inválida do agente ${key}.`);
+    if (!description || description.length > 1000) throw new Error(`Invalid description for agent ${key}.`);
     const agent = { description, prompt: typeof def.prompt === 'string' ? def.prompt.slice(0, 60000) : '' };
     if (def.tools !== undefined) {
-      if (!Array.isArray(def.tools) || def.tools.length > 30 || !def.tools.every(t => typeof t === 'string' && /^[A-Za-z][A-Za-z0-9_]*$/.test(t))) throw new Error(`Ferramentas inválidas do agente ${key}.`);
+      if (!Array.isArray(def.tools) || def.tools.length > 30 || !def.tools.every(t => typeof t === 'string' && /^[A-Za-z][A-Za-z0-9_]*$/.test(t))) throw new Error(`Invalid tools for agent ${key}.`);
       agent.tools = def.tools;
     }
-    if (def.model) { if (!MODEL_RE.test(def.model)) throw new Error(`Modelo inválido do agente ${key}.`); agent.model = def.model; }
-    if (def.effort) { if (!EFFORTS.includes(def.effort)) throw new Error(`Esforço inválido do agente ${key}.`); agent.effort = def.effort; }
+    if (def.model) { if (!MODEL_RE.test(def.model)) throw new Error(`Invalid model for agent ${key}.`); agent.model = def.model; }
+    if (def.effort) { if (!EFFORTS.includes(def.effort)) throw new Error(`Invalid effort for agent ${key}.`); agent.effort = def.effort; }
     out[key] = agent;
   }
-  if (JSON.stringify(out).length > 400000) throw new Error('Definição dos agentes muito grande.');
+  if (JSON.stringify(out).length > 400000) throw new Error('Agents definition is too large.');
   return entries.length ? out : null;
 }
 
 async function startRun(body) {
   const prompt = typeof body.prompt === 'string' ? body.prompt : '';
-  if (!prompt.trim()) throw new Error('Prompt vazio.');
-  if (prompt.length > 400000) throw new Error('Prompt muito grande.');
+  if (!prompt.trim()) throw new Error('Empty prompt.');
+  if (prompt.length > 400000) throw new Error('Prompt too large.');
   const systemPrompt = typeof body.systemPrompt === 'string' ? body.systemPrompt.slice(0, 100000) : '';
   const opts = validateRunOptions(body.options);
-  if (activeCount() >= maxConcurrent) throw Object.assign(new Error(`Limite de ${maxConcurrent} execuções simultâneas atingido.`), { status: 429 });
+  if (activeCount() >= maxConcurrent) throw Object.assign(new Error(`Limit of ${maxConcurrent} concurrent runs reached.`), { status: 429 });
   const resolved = await resolveBin(opts.claudePath);
-  if (!resolved) throw new Error(`Claude Code não encontrado ("${opts.claudePath}"). Ajuste o caminho nas configurações.`);
+  if (!resolved) throw new Error(`Claude Code not found ("${opts.claudePath}"). Update the path in settings.`);
   if (opts.projectRun) await ensureProjectRepo(opts.cwd);
 
   const id = crypto.randomUUID();
@@ -499,7 +499,7 @@ async function startRun(body) {
       result: typeof r.result === 'string' ? r.result : '',
       costUsd: r.total_cost_usd ?? r.cost_usd ?? null, durationMs: r.duration_ms ?? null,
       numTurns: r.num_turns ?? null, sessionId: r.session_id ?? null,
-      error: isError ? (run.cancelled ? 'Execução cancelada pelo operador.' : run.timedOut ? 'Tempo limite excedido.' : (r.is_error && r.result) || stderrTail.trim().slice(-1500) || `claude saiu com código ${code}`) : null,
+      error: isError ? (run.cancelled ? 'Run cancelled by operator.' : run.timedOut ? 'Timeout exceeded.' : (r.is_error && r.result) || stderrTail.trim().slice(-1500) || `claude exited with code ${code}`) : null,
     };
     pushEvent(run, exit);
     if (run.persist) try { store.finishRun(run, exit); } catch (e) { console.warn(`Run history ${id} not finalized: ${e.message}`); }
@@ -529,15 +529,15 @@ function settingsPath(scope, cwd, project) {
     if (project && project.trim()) base = projectDir(project);
     else if (cwd && cwd.trim()) {
       const rawCwd = cwd.trim();
-      if (!path.isAbsolute(rawCwd)) throw new Error('cwd deve ser um caminho absoluto.');
+      if (!path.isAbsolute(rawCwd)) throw new Error('cwd must be an absolute path.');
       base = path.resolve(rawCwd);
-      if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) throw new Error(`Diretório do projeto inexistente: ${base}`);
+      if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) throw new Error(`Project directory does not exist: ${base}`);
     } else {
-      throw new Error('Escopos project e local exigem project ou cwd.');
+      throw new Error('Project and local scopes require project or cwd.');
     }
     return path.join(base, '.claude', scope === 'local' ? 'settings.local.json' : 'settings.json');
   }
-  throw new Error('Escopo inválido. Use user, project ou local.');
+  throw new Error('Invalid scope. Use user, project, or local.');
 }
 
 async function readSettings(scope, cwd, project) {
@@ -547,9 +547,9 @@ async function readSettings(scope, cwd, project) {
 }
 
 async function writeSettings(scope, cwd, project, text) {
-  if (typeof text !== 'string') throw new Error('Conteúdo ausente.');
-  let parsed; try { parsed = JSON.parse(text); } catch (e) { throw new Error('JSON inválido: ' + e.message); }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('settings.json deve ser um objeto JSON.');
+  if (typeof text !== 'string') throw new Error('Missing content.');
+  let parsed; try { parsed = JSON.parse(text); } catch (e) { throw new Error('Invalid JSON: ' + e.message); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('settings.json must be a JSON object.');
   const file = settingsPath(scope, cwd, project);
   await fsp.mkdir(path.dirname(file), { recursive: true });
   let backup = null;
@@ -587,7 +587,7 @@ async function serveIndex(res) {
     // index.html is built from src/; a clone without it gets the way to build it instead of a bare error.
     res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
     return res.end('<!doctype html><meta charset="utf-8"><title>SQUAD/CODE</title><body style="font:15px/1.7 system-ui,sans-serif;background:#05080a;color:#d8e1e5;padding:48px;max-width:640px">'
-      + '<h1 style="font-weight:500">index.html não encontrado</h1><p>A interface é gerada a partir de <code>src/</code>. Na pasta do SQUAD/CODE, rode <code>npm run dev</code> (gera e inicia o bridge) ou <code>python build.py</code> e recarregue esta página.</p></body>');
+      + '<h1 style="font-weight:500">index.html not found</h1><p>The UI is generated from <code>src/</code>. Inside the SQUAD/CODE directory, run <code>npm run dev</code> (builds and starts the bridge) or <code>npm run build</code> and reload this page.</p></body>');
   }
   const tags = workspaceTag() + '\n' + memoryTag(); // a function replacement: the data may contain `$&` and similar patterns
   html = html.replace('<head>', () => `<head>\n<meta name="squad-bridge-token" content="${TOKEN}">\n${tags}`);
@@ -597,12 +597,12 @@ async function serveIndex(res) {
 
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
-  if (!allowedHost(req.headers.host)) return fail(res, 421, 'Host não permitido.');
-  if (!allowedOrigin(req.headers.origin)) return fail(res, 403, 'Origem não permitida.');
+  if (!allowedHost(req.headers.host)) return fail(res, 421, 'Host not allowed.');
+  if (!allowedOrigin(req.headers.origin)) return fail(res, 403, 'Origin not allowed.');
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return serveIndex(res);
-  if (!url.pathname.startsWith('/api/')) return fail(res, 404, 'Não encontrado.');
-  if (!tokenOk(req, url)) return fail(res, 401, 'Token do bridge inválido. Recarregue a página servida pelo bridge.');
+  if (!url.pathname.startsWith('/api/')) return fail(res, 404, 'Not found.');
+  if (!tokenOk(req, url)) return fail(res, 401, 'Invalid bridge token. Reload the page served by the bridge.');
 
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   try {
@@ -613,7 +613,7 @@ async function handle(req, res) {
     }
     if (req.method === 'GET' && url.pathname === '/api/claude/models') {
       const rawBin = url.searchParams.get('claudePath') || '';
-      if (rawBin && (/[\0\r\n]/.test(rawBin) || rawBin.length > 400)) return fail(res, 400, 'Caminho do executável inválido.');
+      if (rawBin && (/[\0\r\n]/.test(rawBin) || rawBin.length > 400)) return fail(res, 400, 'Invalid executable path.');
       const refresh = url.searchParams.get('refresh') === '1';
       return json(res, 200, await claudeModels(rawBin || DEFAULT_BIN, { refresh }));
     }
@@ -621,7 +621,7 @@ async function handle(req, res) {
     // browser's copy). Validated before anything is written; refused once a workspace exists.
     if (req.method === 'POST' && url.pathname === '/api/setup') {
       const body = await readBody(req, MAX_WORKSPACE);
-      if (!setupNeeded()) return json(res, 409, { ok: false, conflict: true, path: store.file, error: 'Já existe um banco de dados com um workspace. Recarregue a página.' });
+      if (!setupNeeded()) return json(res, 409, { ok: false, conflict: true, path: store.file, error: 'A database with a workspace already exists. Reload the page.' });
       dbModule.checkWorkspace(body);
       if (!store) openDb();
       const saved = store.syncWorkspace(body, '', false);
@@ -649,7 +649,7 @@ async function handle(req, res) {
       if (!run) {
         // Older runs (and those from before a restart) are replayed from the history.
         const saved = store?.getRun(parts[2]);
-        if (!saved) return fail(res, 404, 'Execução não encontrada.');
+        if (!saved) return fail(res, 404, 'Run not found.');
         if (req.method === 'GET' && parts[3] === 'events') {
           res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
           res.write(': connected\n\n');
@@ -658,7 +658,7 @@ async function handle(req, res) {
         }
         if (req.method === 'POST' && parts[3] === 'cancel') return json(res, 200, { ok: true, status: saved.run.status });
         if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved });
-        return fail(res, 404, 'Rota não encontrada.');
+        return fail(res, 404, 'Route not found.');
       }
       if (req.method === 'GET' && parts[3] === 'events') {
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -685,7 +685,7 @@ async function handle(req, res) {
       }
       if (req.method === 'PUT') {
         // The first workspace only comes through /api/setup, chosen by the person.
-        if (setupNeeded()) return fail(res, 503, 'Nenhum banco de dados ainda. Crie um na tela inicial do SQUAD/CODE.');
+        if (setupNeeded()) return fail(res, 503, 'No database yet. Create one on the SQUAD/CODE start screen.');
         const saved = store.syncWorkspace(await readBody(req, MAX_WORKSPACE), url.searchParams.get('base') || '', url.searchParams.get('force') === '1');
         return json(res, saved.conflict ? 409 : 200, saved);
       }
@@ -695,7 +695,7 @@ async function handle(req, res) {
     if (url.pathname === '/api/workspace/snapshots' && req.method === 'GET') return json(res, 200, { ok: true, snapshots: needStore().listSnapshots() });
     if (parts[1] === 'workspace' && parts[2] === 'snapshots' && parts[3] && !parts[4] && req.method === 'GET') {
       const workspace = needStore().getSnapshot(parts[3]);
-      return workspace ? json(res, 200, { ok: true, workspace }) : fail(res, 404, 'Versão não encontrada.');
+      return workspace ? json(res, 200, { ok: true, workspace }) : fail(res, 404, 'Version not found.');
     }
     // Operation room: incremental {seq, upserts, removes}; also sent with sendBeacon (?token=) when the page closes.
     if (parts[1] === 'rooms' && parts[2] && !parts[3] && req.method === 'POST') return json(res, 200, needStore().saveRoom(decodeURIComponent(parts[2]), await readBody(req, MAX_WORKSPACE)));
@@ -710,9 +710,9 @@ async function handle(req, res) {
       if (req.method === 'GET') return json(res, 200, await readSettings(scope, cwd, project));
       if (req.method === 'PUT') { const body = await readBody(req); return json(res, 200, await writeSettings(scope, cwd, project, body.text)); }
     }
-    return fail(res, 404, 'Rota não encontrada.');
+    return fail(res, 404, 'Route not found.');
   } catch (err) {
-    return fail(res, err.status || 400, err.message || 'Erro no bridge.');
+    return fail(res, err.status || 400, err.message || 'Bridge error.');
   }
 }
 

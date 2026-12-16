@@ -305,7 +305,7 @@ with sync_playwright() as pw:
 
         page.locator('.mode-nav [data-view=projects]').click()
         click(page, 'project-export', '#projectsView')
-        test('Project export toast reports 3 slash commands', page.locator('#toastRoot .toast').last.inner_text().find('3 comandos') >= 0)
+        test('Project export toast reports 3 slash commands', page.locator('#toastRoot .toast').last.inner_text().find('3 commands') >= 0)
 
         # Agent Teams kickoff: non-owner field writes are rejected with chat feedback.
         page.evaluate("ui.bridge.online = true; state.settings.runtime.mode = 'claude'; render();")

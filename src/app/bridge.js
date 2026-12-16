@@ -2,7 +2,7 @@ import { SCOPES, TOOLS, roleLabel, roleShort } from './catalog.js';
 import { agentSystemPrompt } from './conventions-ui.js';
 import { $, E, clock, id, nowISO, splitList, toast } from './dom.js';
 import { icon } from './icons.js';
-import { t } from './i18n.js';
+import { scopeLabel, t } from './i18n.js';
 import { agentEffort, setClaudeModels } from './models.js';
 import { roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
 import { DEFAULT_RUNTIME, agentById, featureById, log, normalizeRuntime, project, projectDirLabel, runner, save, sprintOf, squad, state, ui } from './state.js';
@@ -13,7 +13,7 @@ export const BRIDGE_TOKEN=document.querySelector('meta[name="squad-bridge-token"
 export const runtime=()=>state.settings.runtime||(state.settings.runtime={...DEFAULT_RUNTIME});
 export const liveMode=()=>runtime().mode==='claude'&&ui.bridge.online;
 export const runTag=()=>liveMode()?'CLAUDE':'DEMO';
-// Who ran it and where, for the bridge's run history (console > Histórico).
+// Who ran it and where, for the bridge's run history (console > History).
 export function runMeta(p,a,f,kind){return{projectId:p?.id||null,agentId:a?.id||null,featureId:f&&f.id!=='new'?f.id:null,kind};}
 export async function bridgeFetch(path,init={}){
  if(!BRIDGE_TOKEN)throw Error(t('bridge.err.unavailable'));
@@ -125,20 +125,21 @@ export function commandPreviewHTML(){
 export function buildStepPrompt(f,a,p){
  const route=f.route.map(id=>agentById(id)),next=route[f.step+1],clip=(t,n)=>t.length>n?t.slice(0,n)+'\n[...]':t,sp=sprintOf(f,p);
  const brief=f.briefs?.length===f.route.length?f.briefs[f.step]:'',mates=Object.entries(squadSubagents(a,p).keys).map(([key,id])=>{const m=agentById(id);return`- ${key}: ${m.name}, ${roleLabel(m)}`;});
- const deps=f.dependencies.map(id=>p.features.find(x=>x.id===id)).filter(Boolean).map(d=>{const last=[...d.outputs].reverse().find(o=>!o.error);return`- ${d.key} / ${d.title}${last?`\n  Entrega aprovada (${agentById(last.agentId)?.name||'agente'}):\n  ${clip(last.text,2000).replace(/\n/g,'\n  ')}`:''}`;}).join('\n');
- const previous=f.outputs.slice(f.runStart??f.outputs.length).filter(o=>!o.error).slice(-4).map(o=>`### ${agentById(o.agentId)?.name||'Agente'} (${agentById(o.agentId)?roleLabel(agentById(o.agentId)):''})\n${clip(o.text,6000)}`).join('\n\n');
+ const deps=f.dependencies.map(id=>p.features.find(x=>x.id===id)).filter(Boolean).map(d=>{const last=[...d.outputs].reverse().find(o=>!o.error);return`- ${d.key} / ${d.title}${last?t('prompt.step.depDelivery',{agent:agentById(last.agentId)?.name||t('prompt.step.agentLower'),text:clip(last.text,2000).replace(/\n/g,'\n  ')}):''}`;}).join('\n');
+ const previous=f.outputs.slice(f.runStart??f.outputs.length).filter(o=>!o.error).slice(-4).map(o=>`### ${agentById(o.agentId)?.name||t('prompt.step.agentCap')} (${agentById(o.agentId)?roleLabel(agentById(o.agentId)):''})\n${clip(o.text,6000)}`).join('\n\n');
+ const sprintMeta=sp?t('prompt.step.sprintMeta',{name:sp.name,goal:sp.goal?t('prompt.step.sprintGoal',{goal:sp.goal}):''}):'';
  return[
-  `# Operação ${p.code}: ${p.name}`,
-  `## Briefing do projeto\n${p.briefing||'(sem briefing)'}`,
-  `## Sua atribuição\nVocê é ${a.name}, ${roleLabel(a)}. Etapa ${f.step+1} de ${f.route.length} da rota: ${route.map(x=>x?.name||'?').join(' > ')}.`,
-  `## Feature ${f.key}: ${f.title}\nPrioridade: ${f.priority} / Área: ${SCOPES[f.scope]}${sp?` / Sprint: ${sp.name}${sp.goal?`\nObjetivo da sprint: ${sp.goal}`:''}`:''}\n\nEscopo:\n${f.description||'(não detalhado)'}\n\nCritérios de aceitação:\n${f.criteria}`,
-  deps?`## Dependências já aprovadas\n${deps}`:'',
-  f.context?`## Contexto de handoff registrado\n${clip(f.context,6000)}`:'',
-  f.reworkNotes?`## Ajustes solicitados pelo operador\n${clip(f.reworkNotes,4000)}`:'',
-  previous?`## Entregas anteriores nesta rota\n${previous}`:'',
-  brief?`## Instrução do comandante para você\n${brief}`:'',
-  mates.length?`## Colegas que você pode chamar\nUse a ferramenta Agent com subagent_type igual ao identificador para pedir a um colega uma decisão, uma revisão ou uma parte que é da especialidade dele. Explique no pedido o que precisa e o contexto. O colega trabalha na mesma pasta, com as ferramentas dele, e devolve a resposta para você. Não delegue a sua etapa inteira.\n${mates.join('\n')}`:'',
-  `## Entrega esperada\nSiga rigorosamente o guia de convenções e boas práticas anexado às suas instruções. Trabalhe na pasta desta operação, que é o diretório de trabalho atual (projects/${p.folder}): todo código, teste e documento da implementação fica dentro dela, e nada fora dela deve ser criado ou alterado. Execute a sua parte respeitando o seu papel. Não declare testes ou verificações que não executou.\n${next?`Ao terminar, responda com um resumo de handoff para ${next.name} (${roleLabel(next)}): o que foi feito, arquivos alterados, decisões, pendências e o próximo passo.`:'Você é a última etapa. Responda com um relatório para a revisão humana: o que foi entregue, arquivos alterados, evidências de verificação executadas, lacunas e riscos.'}\nResponda em português do Brasil.`
+  t('prompt.step.opTitle',{code:p.code,name:p.name}),
+  `${t('prompt.step.briefingHead')}\n${p.briefing||t('prompt.step.noBriefing')}`,
+  `${t('prompt.step.assignmentHead')}\n${t('prompt.step.assignmentBody',{name:a.name,role:roleLabel(a),step:f.step+1,total:f.route.length,route:route.map(x=>x?.name||'?').join(' > ')})}`,
+  `${t('prompt.step.featureHead',{key:f.key,title:f.title})}\n${t('prompt.step.featureMeta',{priority:f.priority,scope:scopeLabel(f.scope),sprint:sprintMeta})}\n\n${t('prompt.step.scopeLabel')}\n${f.description||t('prompt.step.notDetailed')}\n\n${t('prompt.step.criteriaLabel')}\n${f.criteria}`,
+  deps?`${t('prompt.step.depsHead')}\n${deps}`:'',
+  f.context?`${t('prompt.step.handoffHead')}\n${clip(f.context,6000)}`:'',
+  f.reworkNotes?`${t('prompt.step.reworkHead')}\n${clip(f.reworkNotes,4000)}`:'',
+  previous?`${t('prompt.step.previousHead')}\n${previous}`:'',
+  brief?`${t('prompt.step.cmdBriefHead')}\n${brief}`:'',
+  mates.length?`${t('prompt.step.matesHead')}\n${t('prompt.step.matesIntro')}\n${mates.join('\n')}`:'',
+  `${t('prompt.step.expectedHead')}\n${t('prompt.step.expectedRules',{folder:p.folder})}\n${next?t('prompt.step.expectedHandoff',{name:next.name,role:roleLabel(next)}):t('prompt.step.expectedFinal')}\n${t('prompt.step.replyLang')}`
  ].filter(Boolean).join('\n\n');
 }
 export function newConsole(meta){const c={id:meta.runId||id('console'),lines:[],status:'running',startedAt:nowISO(),...meta};ui.consoles.push(c);if(ui.consoles.length>12)ui.consoles.shift();ui.consoleId=c.id;return c;}

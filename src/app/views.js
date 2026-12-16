@@ -198,7 +198,6 @@ export function createOperation(name,sq,msg){
  toast(msg||t('ops.createdToast'));
 }
 /* Project documentation (exported to docs/project and docs/architecture). docs/standards comes from the squad's guidelines. */
-export const ADR_SKELETON='## Contexto\n\n\n## Decisão\n\n\n## Consequências\n';
 export function adrSkeleton(){return t('adr.skeleton');}
 // The first data of an operation is co-written in Agent Teams (openAgentTeams), an online meetup with the squad's commander
 // (who conducts), PRD and ADR scouts. Each field has an owner (chatFamily of the agent that writes it). Fields use the

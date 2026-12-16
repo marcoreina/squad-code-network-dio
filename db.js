@@ -100,7 +100,7 @@ function positions(prev, keys) {
 /** Run history fields taken from the page (body.meta of POST /api/runs); also used by the bridge before a database exists. */
 const runMeta = m => ({ projectId: REF_RE.test(m?.projectId || '') ? m.projectId : null, agentId: REF_RE.test(m?.agentId || '') ? m.agentId : null, featureId: REF_RE.test(m?.featureId || '') ? m.featureId : null, kind: RUN_KINDS.has(m?.kind) ? m.kind : null });
 function checkWorkspace(ws) {
-  if (!isObj(ws) || ws.version !== 2 || !Array.isArray(ws.agents) || !Array.isArray(ws.projects) || !ws.projects.length) throw bad('Workspace inválido. Esperado um workspace SQUAD CODE v2.');
+  if (!isObj(ws) || ws.version !== 2 || !Array.isArray(ws.agents) || !Array.isArray(ws.projects) || !ws.projects.length) throw bad('Invalid workspace. Expected a SQUAD CODE v2 workspace.');
 }
 
 function schema() {
@@ -243,7 +243,7 @@ function openStore(dataDir) {
     checkWorkspace(ws);
     return db.transaction(() => {
       const exists = !!q.root.get(), rev = q.metaGet.get('rev') || '';
-      if (exists && !force && base !== rev) return { ok: false, conflict: true, rev, path: file, error: 'O workspace salvo foi alterado por outra aba ou janela.' };
+      if (exists && !force && base !== rev) return { ok: false, conflict: true, rev, path: file, error: 'The saved workspace was modified by another tab or window.' };
       const before = exists && (!snapshotTaken || force) ? JSON.stringify(assemble()) : null;
       const stats = { changes: 0 };
       syncRoot(ws, stats);
@@ -313,9 +313,9 @@ function openStore(dataDir) {
     return data.length > 200000 ? null : { id: x.id, seq: Number(x.id.slice(2)), at: typeof x.at === 'string' ? x.at : '', kind: x.kind, data };
   }
   function saveRoom(projectId, body) {
-    if (!REF_RE.test(projectId)) throw bad('Projeto inválido.');
+    if (!REF_RE.test(projectId)) throw bad('Invalid project.');
     const ups = Array.isArray(body?.upserts) ? body.upserts : [], rms = Array.isArray(body?.removes) ? body.removes : [];
-    if (ups.length > ROOM_MAX || rms.length > ROOM_MAX) throw bad('Mensagens demais numa gravação da sala.');
+    if (ups.length > ROOM_MAX || rms.length > ROOM_MAX) throw bad('Too many messages in a single room save.');
     let saved = 0;
     db.transaction(() => {
       for (const m of ups) { const r = roomRow(m); if (r) { q.roomUpsert.run(projectId, r.id, r.seq, r.at, r.kind, r.data); saved++; } }
@@ -337,12 +337,12 @@ function openStore(dataDir) {
 
   /* ---------- chats (feature co-writing, agent chat, Agent Teams) ---------- */
   function saveChat(kind, key, body) {
-    if (!CHAT_KEY_RE[kind]) throw bad('Tipo de conversa inválido.');
-    if (!CHAT_KEY_RE[kind].test(key)) throw bad('Conversa inválida.');
+    if (!CHAT_KEY_RE[kind]) throw bad('Invalid chat kind.');
+    if (!CHAT_KEY_RE[kind].test(key)) throw bad('Invalid chat.');
     const data = body?.data;
-    if (!isObj(data) || !Array.isArray(data.messages)) throw bad('Conversa sem mensagens.');
+    if (!isObj(data) || !Array.isArray(data.messages)) throw bad('Chat has no messages.');
     const text = JSON.stringify(data.messages.length > CHAT_MAX ? { ...data, messages: data.messages.slice(-CHAT_MAX) } : data);
-    if (text.length > 8 * 1024 * 1024) throw bad('Conversa grande demais.', 413);
+    if (text.length > 8 * 1024 * 1024) throw bad('Chat is too large.', 413);
     const projectId = typeof body.projectId === 'string' && REF_RE.test(body.projectId) ? body.projectId : kind === 'doc' ? key.split(':')[0] : null;
     q.chatUpsert.run(kind, key, projectId, kind === 'doc' ? projectId : key, nowISO(), text);
     return { ok: true };
@@ -383,7 +383,7 @@ function openStore(dataDir) {
     const left = db.prepare("SELECT id FROM runs WHERE status = 'running'").pluck().all();
     db.transaction(() => {
       for (const id of left) {
-        const exit = { type: 'exit', status: 'interrupted', code: null, isError: true, result: '', costUsd: null, durationMs: null, numTurns: null, sessionId: null, error: 'O bridge foi encerrado durante a execução.' };
+        const exit = { type: 'exit', status: 'interrupted', code: null, isError: true, result: '', costUsd: null, durationMs: null, numTurns: null, sessionId: null, error: 'The bridge was closed during execution.' };
         const seq = q.runLastSeq.get(id) + 1;
         q.runEvent.run(id, seq, 'exit', JSON.stringify(exit)); q.runCount.run(seq, id);
         q.runFinish.run({ id, status: 'interrupted', endedAt: nowISO(), result: JSON.stringify(exit), costUsd: null, durationMs: null, sessionId: null });

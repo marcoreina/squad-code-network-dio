@@ -119,7 +119,7 @@ test('project runs get their own folder under the projects root, without the app
   // Neither a project nor a folder: refused, never run in the bridge's own folder.
   const none = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'x', options: {} }) });
   assert.equal(none.status, 400);
-  assert.match((await none.json()).error, /pasta de projeto/);
+  assert.match((await none.json()).error, /project folder/i);
 });
 
 test('squad colleagues go to claude as an --agents file, with forwarded subagent text on request', async () => {
@@ -229,10 +229,10 @@ test('cancel kills a running process without waiting 60s', async () => {
 test('rejects invalid options', async () => {
   const res = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'x', options: { cwd: workdir, permissionMode: 'yolo' } }) });
   assert.equal(res.status, 400);
-  assert.match((await res.json()).error, /permissão/);
+  assert.match((await res.json()).error, /permission/i);
   const res2 = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'x', options: { cwd: workdir, allowedTools: ['Bash; rm -rf /'] } }) });
   assert.equal(res2.status, 400);
-  assert.match((await res2.json()).error, /Ferramenta/);
+  assert.match((await res2.json()).error, /tool/i);
 
   const resBadResume = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'x', options: { cwd: workdir, resume: 'bad;session' } }) });
   assert.equal(resBadResume.status, 400);
@@ -279,7 +279,7 @@ test('settings.json read/write with backup (user and project scope)', async () =
   for (const scope of ['project', 'local']) {
     const getMissing = await api(`/api/claude/settings?scope=${scope}`);
     assert.equal(getMissing.status, 400);
-    assert.match((await getMissing.json()).error, /project ou cwd/i);
+    assert.match((await getMissing.json()).error, /project or cwd/i);
     assert.equal((await api(`/api/claude/settings?scope=${scope}&cwd=%20%20`)).status, 400);
     assert.equal((await api(`/api/claude/settings?scope=${scope}&cwd=.`)).status, 400);
     assert.equal((await api(`/api/claude/settings?scope=${scope}&cwd=..`)).status, 400);
