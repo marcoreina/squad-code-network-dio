@@ -331,7 +331,7 @@ Resume; `launchNext`/`scheduleStep` only move in `running`):
 - Individual spawn (`spawnAgent`, `kind:'spawn'`) skips the commander but runs in the room too.
 "Distribute features" (`openDistribution`, deterministic `routeFor` plan, `applyPlan`) still exists for planning by hand, and
 `launchNext` only picks features of `runner.sprintId`. The export orders features sprint by sprint,
-adds `sprint:` to each `spec.md`, a Sprints section to `scope.md` and `/run-sprint` (`/executar-sprint` in `pt-BR`).
+adds `sprint:` to each `spec.md`, a Sprints section to `scope.md` and `/run-sprint`.
 
 **`src/city.js` (`MapNetwork`).** Three.js scene with two views sharing the same agents: a hexagonal
 city (perspective camera) and an isometric office with desks (orthographic). HTML markers/cards are

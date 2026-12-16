@@ -51,7 +51,6 @@ export function projectExportFiles(p){
  const r=runtime(),cell=s=>String(s??'').replace(/\|/g,'\\|').replace(/\s+/g,' ').trim(),clip=(s,n)=>s.length>n?s.slice(0,n)+'\n[...]':s,lines=s=>String(s||'').split('\n').map(x=>x.trim()).filter(Boolean),yq=v=>JSON.stringify(String(v??''));
  const POS={commander:t('export.pos.commander'),adr:t('export.pos.adr'),prd:t('export.pos.prd'),op:t('export.pos.op')},LAYER={commander:t('export.layer.commander'),adr:t('export.layer.adr'),prd:t('export.layer.prd'),op:t('export.layer.op')};
  const today=new Date().toISOString().slice(0,10),opTitle=`${p.code} — ${p.name}`,todo=hint=>t('export.todo',{hint});
- const planCmd=t('export.cmd.plan.file'),featureCmd=t('export.cmd.feature.file'),sprintCmd=t('export.cmd.sprint.file');
  // Members in chain-of-command order; an agent holding two positions gets one file.
  const byId=new Map();for(const [slot,aid] of [['commander',q.commanderId],['adr',q.adrId],['prd',q.prdId],...(q.operatorIds||[]).map(x=>['op',x])]){const a=agentById(aid);if(!a)continue;if(byId.has(a.id))byId.get(a.id).slots.push(slot);else byId.set(a.id,{a,slots:[slot]});}
  const list=[...byId.values()],used=new Set();for(const m of list){const base=agentSlug(m.a);let s=base,n=2;while(used.has(s))s=`${base}-${n++}`;used.add(s);m.slug=s;}
@@ -97,7 +96,7 @@ export function projectExportFiles(p){
  const projectFiles=[
   {name:'docs/project/briefing.md',data:[`# ${opTitle}`,'',t('export.briefing.meta',{squad:q.name,today}),'','## Briefing','',p.briefing?.trim()||t('prompt.step.noBriefing'),'',t('export.briefing.docsHead'),'',t('export.briefing.docVision'),t('export.briefing.docScope'),t('export.briefing.docGlossary'),t('export.briefing.docArch'),''].join('\n')},
   {name:'docs/project/product-vision.md',data:[t('export.vision.title',{opTitle}),'',p.vision?.trim()||todo(t('export.vision.hint')),''].join('\n')},
-  {name:'docs/project/scope.md',data:[t('export.scope.title',{opTitle}),'',t('export.scope.inHead'),'',...bullets(p.scopeIn,t('export.scope.inHint')),'',t('export.scope.outHead'),'',...bullets(p.scopeOut,t('export.scope.outHint')),'','## Features','',...featureTable('../features/'),'',...(p.features.length?['## Sprints','',t('export.scope.sprintsIntro',{cmd:sprintCmd}),'',...p.sprints.flatMap((sp,i)=>{const fs=order.filter(f=>sprintOf(f,p)===sp),dn=fs.filter(f=>specStatus(f)==='done').length;return[`### S${String(i+1).padStart(2,'0')} · ${sp.name}`,'',...(sp.goal?[t('export.scope.sprintGoal',{goal:sp.goal}),'']:[]),t('export.scope.sprintProgress',{done:dn,total:fs.length}),'',...(fs.length?fs.map((f,j)=>`${j+1}. [${f.key} — ${f.title}](${featLink(f,'../features/')}) · ${featStatus(f)}`):[t('export.scope.noFeatures')]),''];})]:[]),...(order.length?[t('export.scope.orderHead'),'',t('export.scope.orderIntro'),'',...order.map((f,i)=>`${i+1}. [${f.key} — ${f.title}](${featLink(f,'../features/')})`),'']:[]),t('export.scope.statusHead'),'',t('export.scope.statusIntro'),'',t('export.scope.statusTable'),''].join('\n')},
+  {name:'docs/project/scope.md',data:[t('export.scope.title',{opTitle}),'',t('export.scope.inHead'),'',...bullets(p.scopeIn,t('export.scope.inHint')),'',t('export.scope.outHead'),'',...bullets(p.scopeOut,t('export.scope.outHint')),'','## Features','',...featureTable('../features/'),'',...(p.features.length?['## Sprints','',t('export.scope.sprintsIntro'),'',...p.sprints.flatMap((sp,i)=>{const fs=order.filter(f=>sprintOf(f,p)===sp),dn=fs.filter(f=>specStatus(f)==='done').length;return[`### S${String(i+1).padStart(2,'0')} · ${sp.name}`,'',...(sp.goal?[t('export.scope.sprintGoal',{goal:sp.goal}),'']:[]),t('export.scope.sprintProgress',{done:dn,total:fs.length}),'',...(fs.length?fs.map((f,j)=>`${j+1}. [${f.key} — ${f.title}](${featLink(f,'../features/')}) · ${featStatus(f)}`):[t('export.scope.noFeatures')]),''];})]:[]),...(order.length?[t('export.scope.orderHead'),'',t('export.scope.orderIntro'),'',...order.map((f,i)=>`${i+1}. [${f.key} — ${f.title}](${featLink(f,'../features/')})`),'']:[]),t('export.scope.statusHead'),'',t('export.scope.statusIntro'),'',t('export.scope.statusTable'),''].join('\n')},
   {name:'docs/project/glossary.md',data:[t('export.glossary.title',{opTitle}),'',...(glossary.length?[t('export.glossary.tableHead'),'|---|---|',...glossary.map(([term,def])=>`| ${cell(term)} | ${cell(def)||'—'} |`)]:[todo(t('export.glossary.hint',{prdRef}))]),''].join('\n')}
  ];
  // docs/architecture
@@ -132,9 +131,9 @@ export function projectExportFiles(p){
   return{name:`.claude/agents/${m.slug}.md`,data:modernDocPaths(agentMarkdown(a,{slug:m.slug,description,tools,color:agentColor(a,main),extra:[...position,...(WHERE[main]||[]),...orchestration,...handoff].join('\n')}),fam==='adr')};});
  // Slash commands: the orchestration the SQUAD/CODE runner does, for the terminal (review -> human approval -> done).
  const commandFiles=[
-  {name:`.claude/commands/${planCmd}.md`,data:['---',`description: ${yq(t('export.cmd.plan.desc',{opTitle}))}`,'---','',t('export.cmd.plan.body',{squad:q.name,opTitle,cmdRef}),''].join('\n')},
-  {name:`.claude/commands/${featureCmd}.md`,data:['---',`description: ${yq(t('export.cmd.feature.desc',{opTitle}))}`,`argument-hint: ${yq(t('export.cmd.feature.argHint'))}`,'---','',t('export.cmd.feature.body',{opTitle,squad:q.name}),''].join('\n')},
-  {name:`.claude/commands/${sprintCmd}.md`,data:['---',`description: ${yq(t('export.cmd.sprint.desc',{opTitle}))}`,`argument-hint: ${yq(t('export.cmd.sprint.argHint'))}`,'---','',t('export.cmd.sprint.body',{opTitle,squad:q.name,featureCmd}),''].join('\n')}
+  {name:'.claude/commands/plan-operation.md',data:['---',`description: ${yq(t('export.cmd.plan.desc',{opTitle}))}`,'---','',t('export.cmd.plan.body',{squad:q.name,opTitle,cmdRef}),''].join('\n')},
+  {name:'.claude/commands/run-feature.md',data:['---',`description: ${yq(t('export.cmd.feature.desc',{opTitle}))}`,`argument-hint: ${yq(t('export.cmd.feature.argHint'))}`,'---','',t('export.cmd.feature.body',{opTitle,squad:q.name}),''].join('\n')},
+  {name:'.claude/commands/run-sprint.md',data:['---',`description: ${yq(t('export.cmd.sprint.desc',{opTitle}))}`,`argument-hint: ${yq(t('export.cmd.sprint.argHint'))}`,'---','',t('export.cmd.sprint.body',{opTitle,squad:q.name}),''].join('\n')}
  ];
  const routes=[],gaps=[];for(const scope of Object.keys(SCOPES)){const label=scopeLabel(scope),sr=scopeRoute(scope);if(sr.missing.length)gaps.push(label);else routes.push(`| ${label} | ${routeText(sr.route)} |`);}
  const bypass=r.permissionMode==='bypassPermissions';
@@ -142,12 +141,12 @@ export function projectExportFiles(p){
  const nextFeat=order.find(f=>specStatus(f)!=='done')?.key||p.features[0]?.key||'F01',nextSprint=(()=>{const f=order.find(x=>specStatus(x)!=='done');return f?sprintCode(sprintOf(f,p),p):'S01';})(),firstOp=list.find(m=>m.slots.includes('op'));
  const claudeMd=[
   '# CLAUDE.md','',t('export.claude.intro',{opTitle,squad:q.name,today}),'',
-  t('export.claude.mapHead'),'',t('export.claude.mapTable',{planCmd,sprintCmd,featureCmd}),'',
+  t('export.claude.mapHead'),'',t('export.claude.mapTable'),'',
   t('export.claude.mapOverride'),'',
   t('export.claude.chainHead'),'',t('export.claude.chainTableHead'),'|---|---|---|---|---|---|---|',...list.flatMap(m=>m.slots.map(s=>`| ${LAYER[s]} | ${POS[s]} | ${cell(m.a.name)} | ${cell(roleLabel(m.a))} | \`${m.a.model}\` | ${m.a.effort&&modelEffortSupport(m.a.model)?`\`${m.a.effort}\``:t('export.claude.effortDefault')} | \`${m.slug}\` |`)),'',
   t('export.claude.howHead'),'',t('export.claude.howBody',{cmdRef,prdRef,adrRef}),'',
   '## Features','',...(p.features.length?[t('export.claude.featuresTableHead'),'|---|---|---|---|---|',...order.map(f=>`| [${cell(f.key)} — ${cell(f.title)}](${featLink(f,'docs/features/')}) | ${cell(sprintName(f))} | ${cell(scopeLabel(f.scope))} | ${f.priority} | ${cell(featStatus(f))} |`),'',t('export.claude.featuresFoot')]:[t('export.claude.featuresEmpty')]),'',
-  t('export.claude.cliHead'),'',t('export.claude.cliBody',{planCmd,sprintCmd,nextSprint,featureCmd,nextFeat,firstOp:firstOp?`\`${firstOp.slug}\``:t('export.claude.opPlaceholder'),cmdSlug:cmd?.slug||t('export.claude.cmdPlaceholder'),flags}),'',
+  t('export.claude.cliHead'),'',t('export.claude.cliBody',{nextSprint,nextFeat,firstOp:firstOp?`\`${firstOp.slug}\``:t('export.claude.opPlaceholder'),cmdSlug:cmd?.slug||t('export.claude.cmdPlaceholder'),flags}),'',
   t('export.claude.routesHead'),'',t('export.claude.routesIntro'),'',t('export.claude.routesTableHead'),'|---|---|',...routes,...(gaps.length?['',t('export.claude.routesGaps',{gaps:gaps.join(', ')})]:[]),'',
   t('export.claude.headlessHead'),'',t('export.claude.headlessBody',{budget:r.maxBudgetUsd?`US$ ${Number(r.maxBudgetUsd)}`:t('export.claude.noBudget'),timeout:r.timeoutSec,conc:r.concurrency}),
   ...(bypass?['',t('export.claude.bypassNote')]:[]),''

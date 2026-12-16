@@ -226,8 +226,9 @@ test('exportProject toast reports the exact number of exported slash commands in
   assert.equal(cmdFilesPt.length, 3);
   assert.deepEqual(
     Array.from(cmdFilesPt, f => f.name).sort(),
-    ['.claude/commands/executar-feature.md', '.claude/commands/executar-sprint.md', '.claude/commands/planejar-operacao.md'],
+    ['.claude/commands/plan-operation.md', '.claude/commands/run-feature.md', '.claude/commands/run-sprint.md'],
   );
+  assert.match(cmdFilesPt.find(f => f.name.endsWith('plan-operation.md')).data, /plano de distribuição/);
   app.exportProject(project.id);
   messages = app.toasts();
   assert.match(messages.at(-1), /\b3 comandos\b/);
@@ -734,7 +735,7 @@ test('prompts, project exports, and ADR status normalization follow active langu
   const claudePt = filesPt.find(f => f.name === 'CLAUDE.md').data;
   const agentPt = filesPt.find(f => f.name.startsWith('.claude/agents/')).data;
   assert.match(claudePt, /## Cadeia de comando/);
-  assert.match(claudePt, /`\/planejar-operacao`, `\/executar-sprint` e `\/executar-feature`/);
+  assert.match(claudePt, /`\/plan-operation`, `\/run-sprint` e `\/run-feature`/);
   assert.match(claudePt, /Responda em português do Brasil\./);
   assert.match(agentPt, /## Handoff[\s\S]*Responda em português do Brasil\./);
 
@@ -758,6 +759,77 @@ test('prompts, project exports, and ADR status normalization follow active langu
     changes[0].value.map(x => x.status),
     ['Aceito', 'Descartado', 'Proposto', 'Substituído'],
   );
+  app.setLang('en');
+});
+
+test('normalizeWorkspace throws localized import validation errors in en and pt-BR', () => {
+  const app = loadApp();
+  const base = () => JSON.parse(JSON.stringify(app.getState()));
+
+  const cases = [
+    {
+      make: () => ({ version: 1 }),
+      en: /Invalid format\. Use a SQUAD CODE Network v2 backup\./,
+      pt: /Formato inválido\. Use um backup SQUAD CODE Network v2\./,
+    },
+    {
+      make: () => {
+        const w = base();
+        w.agents[1].id = w.agents[0].id;
+        return w;
+      },
+      en: /Invalid or duplicate identifier\./,
+      pt: /Identificador inválido ou duplicado\./,
+    },
+    {
+      make: () => {
+        const w = base();
+        w.agents[0].role = 'nonexistent-role';
+        return w;
+      },
+      en: /Invalid agent specialty\./,
+      pt: /Especialidade de agente inválida\./,
+    },
+    {
+      make: () => {
+        const w = base();
+        w.projects[0].features = null;
+        return w;
+      },
+      en: /Invalid project or feature count\./,
+      pt: /Projeto ou quantidade de features inválidos\./,
+    },
+    {
+      make: () => {
+        const w = base();
+        w.projects[0].features[0] = null;
+        return w;
+      },
+      en: /Invalid feature\./,
+      pt: /Feature inválida\./,
+    },
+    {
+      make: () => {
+        const w = base();
+        const [f0, f1] = w.projects[0].features;
+        f0.dependencies = [f1.id];
+        f1.dependencies = [f0.id];
+        return w;
+      },
+      en: /Backup dependencies form a cycle\./,
+      pt: /As dependências do backup formam um ciclo\./,
+    },
+  ];
+
+  app.setLang('en');
+  for (const c of cases) {
+    assert.throws(() => app.normalizeWorkspace(c.make()), c.en);
+  }
+
+  app.setLang('pt-BR');
+  for (const c of cases) {
+    assert.throws(() => app.normalizeWorkspace(c.make()), c.pt);
+  }
   app.setLang('en');
 });
 
