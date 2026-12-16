@@ -155,6 +155,7 @@ function openStore(dataDir) {
     db.transaction(() => { db.exec(schema()); db.pragma('user_version = 2'); })();
   } else if (ver < 2) {
     const adrMap = { Proposto: 'Proposed', Aceito: 'Accepted', Rejeitado: 'Rejected', Depreciado: 'Deprecated', Descartado: 'Deprecated', 'Substituído': 'Superseded' };
+    let skippedAdrs = 0;
     db.transaction(() => {
       db.prepare("UPDATE snapshots SET origin = 'disk' WHERE origin = 'disco'").run();
       db.prepare("UPDATE snapshots SET origin = 'browser' WHERE origin = 'navegador'").run();
@@ -168,10 +169,11 @@ function openStore(dataDir) {
             const next = JSON.stringify(obj);
             updAdr.run(hash(next), next, row.rid);
           }
-        } catch {}
+        } catch { skippedAdrs++; }
       }
       db.pragma('user_version = 2');
     })();
+    if (skippedAdrs) console.warn(`  SQLite v2 migration: skipped ${skippedAdrs} unparseable ADR row(s)`);
   }
 
   const q = {

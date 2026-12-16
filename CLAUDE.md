@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SQUAD/CODE is a single-page web app for organizing a squad of software-development
 agents (commander, ADR/PRD scouts, operators) that execute features through headless Claude
-Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, and Markdown/ZIP exports are localized via `src/app/i18n.js` (`settings.lang`, supporting `en` and `pt-BR`; defaults to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`), while bridge/SQLite errors, embedded catalogs (`catalog.js`, `souls.js`, `conventions.js`), seed workspace, assets, and canonical stored enums (`ADR_STATUS`, snapshot origins via SQLite `user_version = 2` migration) are in English with backward-compatible migrations for legacy workspaces. Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, Markdown/ZIP exports, and editable catalog texts (`catalog.js` role/preset prompts & `SETUP_FEATURE`, `souls.js` souls & greetings, `conventions.js` families/templates/groups/subsets, and `seedWorkspace`) exist in both `en` (base) and `pt-BR` (`settings.lang`, defaulting to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`; catalog texts are picked from `settings.lang` when an agent or operation is created without rewriting existing agents), while bridge/SQLite errors, codenames, template/subset keys, assets, and canonical stored enums (`ADR_STATUS`, snapshot origins via SQLite `user_version = 2` migration) are in English with backward-compatible migrations for legacy workspaces. Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
 
 ## Commands
 
@@ -257,13 +257,12 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   any id valid for the bridge survives import) and `effort` (`EFFORTS`, `''` = model default; none for Haiku,
   `modelEffortSupport`). The global runtime model/effort override the agent's (`runOptionsFor` → `agentEffort`); both go
   to the exported `.claude/agents/*.md` frontmatter (`agentMarkdown`) and to the CLAUDE.md command-chain table.
-- SOUL: `src/souls.js` (`AGENT_SOULS` per catalog codename + `GENERIC_SOUL`) gives each agent `soul`/`hellos` (greeting variations, one picked at random per chat)
+- SOUL: `src/souls.js` (`AGENT_SOULS` / `GENERIC_SOUL` in English + `AGENT_SOULS_PT` / `GENERIC_SOUL_PT` via `SOULS_BY_LANG` / `soulsFor(lang)`) gives each agent `soul`/`hellos` (greeting variations, one picked at random per chat)
   (`defaultSoul`); it shapes the chat tone and greeting (`soulBlock`, `feGreeting`) and is exported (`soulMarkdown`).
   Tone rules for every agent chat: human, no catchphrases, no dashes (`soulBlock`, `agentChatSystem()`, `coWriteSystem()`), and
   `chatClean` strips dashes from reply bubbles. Changing a catalog soul/greeting list: keep the earlier version's `soulHash` /
-  `helloPrint` fingerprint in `SOUL_PREV` / `SOUL_HELLOS_PREV` so unedited agents migrate (`normalizeSoul`, `normalizeHellos`).
-- Guidelines (conventions): catalog in `src/conventions.js` (`CONVENTION_FAMILIES` with ≥4 base
-  templates per agent type, `CONVENTION_SUBSETS` grouped by `CONVENTION_GROUPS`); each agent stores
+  `helloPrint` fingerprint in `SOUL_PREV` / `SOUL_HELLOS_PREV` so unedited legacy agents migrate (`normalizeSoul`, `normalizeHellos`).
+- Guidelines (conventions): bilingual catalog in `src/conventions.js` (`CONVENTION_FAMILIES`, `CONVENTION_GROUPS`, `CONVENTION_SUBSETS` in English + `pt-BR` variants in `CONVENTIONS_BY_LANG` / `conventionsFor(lang)`, with identical template/group/subset keys); each agent stores
   `conventions = {family, template, base, subsets[]}`; `conventionFamilyOf(agent)` ties the guide to
   the agent's role/specialty.
 - Coding style lives in Guidelines, never in a system prompt: group `style` ("Coding style") holds one `style-<lang>`
@@ -271,11 +270,10 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   `CONV_STYLE_SUGGEST` (conventions.js) maps family → style subsets (shown first in the picker); `codeStyleKeys(a)` refines it
   by specialty, and `defaultConventions` gives them to every catalog/new agent (plus the preset's own `conv.subsets`).
   `docs/standards/coding-style.md` exports the `style` group.
-- Catalog prompts (`ROLES[*].prompt`, preset `style`, the `presetPrompt` specialty suffix) are English and describe the role
-  only. `migrateCatalogAgents` (a top-level call after the catalog, since `normalizeWorkspace` runs before `AGENT_PRESETS` exists;
+- Catalog prompts (`ROLES[*].prompt` + `ROLES_PT`, preset `style`/`specialty` + `PRESETS_PT`, and `presetPrompt`) exist in both `en` (base) and `pt-BR`, picked from `settings.lang` when an agent is created (existing agents are never rewritten on language switch). `migrateCatalogAgents` (a top-level call after the catalog, since `normalizeWorkspace` runs before `AGENT_PRESETS` exists;
   also on import) moves prompts still equal to an earlier catalog version (`PROMPT_PREV`: `soulHash` → `role:`/`preset:`) to the
-  current text, and once per workspace (`settings.catalogVersion` < 2, persisted) adds the stack's style subsets to unedited
-  Guidelines (catalog base guide + only the preset's own subsets). Changing a catalog prompt: add its previous fingerprints to
+  current text for the workspace language (skipping current `pt-BR` prompts in `catalogVersion >= 3` workspaces so `pt-BR` agents stay untouched across reloads), once per workspace (`settings.catalogVersion` < 2) adds the stack's style subsets to unedited
+  Guidelines, and bumps `settings.catalogVersion` to `3`. Changing a catalog prompt: add its previous fingerprints to
   `PROMPT_PREV`; a new one-time migration bumps `catalogVersion`.
 
 **Execution path.** `startRun` → `launchNext` → `simulationStep` (demo) or `liveStep` →

@@ -1,5 +1,5 @@
 import { BRIDGE_TOKEN, bridgeFetch, checkBridge, commandPreviewHTML, liveMode, loadClaudeModels, refreshCommandPreview, runTag, runtime } from './bridge.js';
-import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, migrateCatalogAgents, normalizeAdrStatus, presetByName, roleLabel, roleOf, roleOptions, roleShort, templatePortrait } from './catalog.js';
+import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, migrateCatalogAgents, normalizeAdrStatus, presetByName, roleLabel, roleOf, roleOptions, roleShort, roleText, templatePortrait } from './catalog.js';
 import { FE_MD, agentChatStop, chatFamily, docAgentButton, docAgents, docChatStop, featureChatStop, openAgentTeams, openFeatureEditor, teamsCtaHTML, teamsPowerOff } from './chat.js';
 import { conventionFamilyOf, conventionsPaneHTML, defaultConventions, refreshConvTemplates, updateConvPreview } from './conventions-ui.js';
 import { $, $$, E, clock, clone, download, flashTransmission, id, money, nowISO, pad, toast } from './dom.js';
@@ -75,14 +75,14 @@ export function confirmAction(title,message,fn,label=t('common.confirm'),danger=
 export function emptyPanel(title,message,action='',label=''){return`<div class="empty-panel">${icon('radio')}<h3>${E(title)}</h3><p>${E(message)}</p>${action?`<button class="btn primary" data-action="${action}">${E(label)}</button>`:''}</div>`;}
 
 // A custom agent's untouched generic greetings follow its specialty/title while it is being edited.
-export function syncGenericHellos(){const d=ui.draft;if(d?.kind!=='agent'||agentTemplateOf(d.agent))return;const role=$('#agentRole')?.value||d.agent.role,spec=$('#agentSpecialty')?.value||'',prev=d.helloBase||{role:d.agent.role,specialty:d.agent.specialty||''},inputs=$$('#helloList input'),old=genericHellos(prev.role,prev.specialty);if(inputs.length===old.length&&inputs.every((inp,i)=>inp.value.trim()===old[i])){const next=genericHellos(role,spec);inputs.forEach((inp,i)=>{inp.value=next[i]||inp.value;});}d.helloBase={role,specialty:spec};}
+export function syncGenericHellos(){const d=ui.draft;if(d?.kind!=='agent'||agentTemplateOf(d.agent))return;const role=$('#agentRole')?.value||d.agent.role,spec=$('#agentSpecialty')?.value||'',prev=d.helloBase||{role:d.agent.role,specialty:d.agent.specialty||''},inputs=$$('#helloList input'),untouched=['en','pt-BR'].some(l=>{const old=genericHellos(prev.role,prev.specialty,l);return inputs.length===old.length&&inputs.every((inp,i)=>inp.value.trim()===old[i]);});if(untouched){const next=genericHellos(role,spec,lang());inputs.forEach((inp,i)=>{inp.value=next[i]||inp.value;});}d.helloBase={role,specialty:spec};}
 export function helloRowHTML(h,i){return`<div class="hello-row"><span class="hello-num">${i+1}</span><input name="hello" maxlength="300" value="${E(h)}" placeholder="${E(t('agent.helloPlaceholder'))}" autocomplete="off" aria-label="${E(t('agent.helloAria',{num:i+1}))}"><button type="button" class="icon-button small" data-action="hello-remove" aria-label="${E(t('agent.helloRemove'))}" title="${E(t('agent.helloRemove'))}">${icon('trash')}</button></div>`;}
 export function renumberHellos(){const rows=$$('#helloList .hello-row');rows.forEach((r,i)=>{r.querySelector('.hello-num').textContent=i+1;r.querySelector('input').setAttribute('aria-label',t('agent.helloAria',{num:i+1}));});const add=$('[data-action="hello-add"]');if(add)add.disabled=rows.length>=8;}
 export function openAgentEditor(agentId,opts={}){
  if(!guardMutation())return;
  const existing=agentById(agentId);
  if(!existing&&state.agents.length>=80)return toast(t('agent.limitReached'),'error');
- const role=ROLES[opts.role]?opts.role:'backend',r=ROLES[role];
+ const role=ROLES[opts.role]?opts.role:'backend',r=roleText(role);
  const a=opts.draft?clone(opts.draft):existing?clone(existing):{id:id('agent'),name:codenameTaken(r.name)?'':r.name,role,specialty:'',icon:'',model:r.model,effort:'',description:r.description,prompt:r.prompt,tools:['Read','Glob','Grep','Edit','Write'],image:'',nextId:'',productionStage:'discovery',hex:validHex(opts.hex)?{q:opts.hex.q,r:opts.hex.r}:null,linkId:'',desk:validDesk(opts.desk)?opts.desk:'',...defaultSoul({name:codenameTaken(r.name)?'':r.name,role})};
  if(!a.conventions)a.conventions=defaultConventions(a);
  const tpl=existing?agentTemplateOf(a):null;
