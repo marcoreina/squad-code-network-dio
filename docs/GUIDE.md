@@ -211,7 +211,7 @@ docs/
 └── features/       NNN-<feature>/spec.md · acceptance-criteria.md · tasks.md
 .claude/
 ├── agents/         one subagent definition per squad member
-├── commands/       planejar-operacao.md · executar-sprint.md · executar-feature.md
+├── commands/       plan-operation.md · run-sprint.md · run-feature.md (or pt-BR equivalents when language is pt-BR)
 └── settings.json
 ```
 

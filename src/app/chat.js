@@ -1,5 +1,5 @@
 import { BRIDGE_TOKEN, bridgeFetch, liveMode, runMeta, runOptionsFor, runtime, streamRun } from './bridge.js';
-import { ADR_STATUS, SCOPES, STATUS, roleLabel } from './catalog.js';
+import { ADR_STATUS, SCOPES, roleLabel } from './catalog.js';
 import { agentSystemPrompt } from './conventions-ui.js';
 import { $, $$, E, clock, clone, id, renderMarkdown, toast } from './dom.js';
 import { icon } from './icons.js';
@@ -12,8 +12,8 @@ import { DOC_MD, DOC_ROWS, PRIORITIES, PROJECT_DOCS, TEAMS_AGENDA, adrBlockHTML,
 
 /* Feature editor (modal) with co-writing by the squad's PRD scout: the person talks in natural language, the agent
    fills Scope, Criteria, and Tasks through the bridge (claude -p, no tools) and every change can be undone. */
-export const FE_FIELD_ID={title:'featureTitle',description:'featureDescription',criteria:'featureCriteria',tasks:'featureTasks',briefing:'docBriefing',vision:'docVision',scopeIn:'docScopeIn',scopeOut:'docScopeOut',glossary:'docGlossary',architecture:'docArchitecture',adrs:'docAdrList'},FE_FIELD_LABEL={title:'Título',description:'Escopo',criteria:'Critérios',tasks:'Tarefas',briefing:'Briefing',vision:'Visão do produto',scopeIn:'Dentro do escopo',scopeOut:'Fora do escopo',glossary:'Glossário',architecture:'Visão geral',adrs:'ADRs'};
-export const COWRITE_SYSTEM=['# Modo co-escrita de feature (SQUAD/CODE)','Você está co-escrevendo UMA feature com a pessoa, dentro do editor do SQUAD/CODE. Não execute nada, não use ferramentas e não escreva código.','- Responda em português do Brasil, com mensagens curtas de chat (até 5 frases), no jeito da sua SOUL. Se faltar informação importante, faça no máximo 2 perguntas.','- A mensagem é conversa: texto corrido, sem travessões, sem listas e sem negrito. Markdown, listas e subtítulos ficam só dentro dos campos do JSON, sempre sem emojis.','- Se houver o que atualizar ou uma pergunta com opções, termine com UM bloco ```json contendo só as chaves necessárias:','  - "ask": {"question": "pergunta curta", "options": ["opção 1", "opção 2"]} para perguntar com 2 a 4 opções curtas de escolha única. As opções viram botões e a pessoa também pode responder escrevendo. Use quando uma escolha ajudar a decidir; a pergunta vai só aí, não a repita no texto;','  - "scope": escopo em Markdown (o que deve ser entregue, comportamento esperado e limites; parágrafos curtos, listas e subtítulos ### quando ajudarem);','  - "criteria": lista de critérios de aceitação verificáveis, um por item;','  - "tasks": lista de tarefas técnicas pequenas e ordenadas, uma por item;','  - "title": só se o título estiver vazio ou se a pessoa pedir.','- Os campos são Markdown. Nos itens de "criteria" e "tasks", escreva só o texto de cada item, sem marcadores.','- Parta do conteúdo atual do formulário: preserve o que a pessoa escreveu e mude só o necessário. Cada valor do JSON substitui o campo inteiro.','- Siga as suas diretrizes de PRD no formato dos critérios e das histórias.'].join('\n');
+export const FE_FIELD_ID={title:'featureTitle',description:'featureDescription',criteria:'featureCriteria',tasks:'featureTasks',briefing:'docBriefing',vision:'docVision',scopeIn:'docScopeIn',scopeOut:'docScopeOut',glossary:'docGlossary',architecture:'docArchitecture',adrs:'docAdrList'};
+export function coWriteSystem(){return t('prompt.cowrite.system');}
 // Bridge options of every chat turn (co-writing and agent chat), over runOptionsFor: text only, streamed (partial).
 export const CHAT_RUN={tools:[],allowedTools:[],permissionMode:'dontAsk',partial:true,timeoutSec:180};
 export function coWriterAgent(){const p=project(),q=squadById(p.squadId);return agentById(q?.prdId)||agentById(q?.commanderId)||agentById(p.commanderId)||null;}
@@ -80,7 +80,7 @@ export function newFeatureChat(featureId){const saved=ui.featureChats?.[featureI
 export function feClock(ts){const d=new Date(ts),today=d.toDateString()===new Date().toDateString();return`${today?t('chat.today'):d.toLocaleDateString(lang(),{day:'2-digit',month:'short'})} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
 // SOUL in the conversation: tone, rhythm and greeting of the agent (never the rules, the technical content or the JSON).
 export function feGreeting(a,fallback){const list=(a?.hellos||[]).map(h=>String(h).trim()).filter(Boolean);return list.length?list[Math.floor(Math.random()*list.length)]:fallback||t('chat.defaultGreeting');}
-export function soulBlock(a,greeting){const soul=String(a?.soul||'').trim(),hello=String(greeting||'').trim();if(!soul&&!hello)return'';return['## SOUL: como você conversa',soul,'- A SOUL é o seu temperamento, não um personagem. Converse como uma pessoa de verdade mandando mensagem para um colega de trabalho: primeira pessoa, frases naturais e variadas, no seu ritmo e com o seu humor.','- Nada de bordões, trocadilhos repetidos ou metáforas temáticas forçadas. Se uma comparação vier natural, uma basta.','- Nunca use travessão (— ou –) nem hífen como pontuação. Use vírgula, ponto ou dois-pontos.','- Fuja do jeito de texto de IA: não abra com "Claro!", "Boa pergunta" ou "Ótima pergunta!", não feche com "Espero ter ajudado" ou "Em resumo", não use títulos, negrito ou listas com marcadores na mensagem, não enfileire adjetivos nem itens de três em três e não termine toda mensagem com uma pergunta genérica.','- Você está sempre de prontidão: responde na hora, pronto para agir.','- A SOUL muda só o tom da conversa: não muda as regras, o conteúdo técnico nem o formato do JSON dos campos.',hello?`- Você abriu esta conversa dizendo: "${hello}". Não repita o cumprimento.`:''].filter(Boolean).join('\n');}
+export function soulBlock(a,greeting){const soul=String(a?.soul||'').trim(),hello=String(greeting||'').trim();if(!soul&&!hello)return'';return[t('prompt.soul.head'),soul,t('prompt.soul.rules'),hello?t('prompt.soul.opened',{hello}):''].filter(Boolean).join('\n');}
 export function coWriteRoleTag(a){return a?.role==='po'?t('slot.prd'):a?.role==='architect'?t('slot.adr'):a?roleLabel(a).toUpperCase():'';}
 export function feChatHTML(a,model,live,opts={}){
  const rawName=a?.name||opts.none||t('chat.noPrd'),name=E(rawName),send='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>';
@@ -164,11 +164,12 @@ export function feSendState(){const i=$('#feChatInput'),b=$('.fe-send');if(i&&b)
 export function coWritePrompt(a,msgs){
  const p=project(),f=ui.opsFeatureDraft?.feature,val=id=>(document.getElementById(id)?.value||'').trim(),clip=(s,n)=>s.length>n?s.slice(0,n)+' […]':s,c=ui.featureChat,fresh=new Set(msgs.map(m=>m.id));
  const deps=[...document.querySelectorAll('#featureForm [name=dependencies]:checked')].map(x=>featureById(x.value)?.key).filter(Boolean);
- const others=p.features.filter(x=>x.id!==f?.id).map(x=>`- ${x.key}: ${x.title} (${SCOPES[x.scope]||x.scope}, ${x.priority})`).join('\n');
- const history=[`${a.name}: ${c.greeting||feGreeting(a)}`,...c.messages.filter(m=>!fresh.has(m.id)&&m.role!=='system').slice(-12).map(m=>`${m.role==='user'?'Pessoa':a.name}: ${m.text}`)].join('\n\n');
- return[`# Co-escrita da feature ${f?.key||''} · ${p.code} ${p.name}`,`## Projeto\n${clip(p.briefing||'(sem briefing)',3000)}`,p.scopeIn?.trim()?`Dentro do escopo:\n${clip(p.scopeIn,1500)}`:'',p.scopeOut?.trim()?`Fora do escopo:\n${clip(p.scopeOut,1500)}`:'',others?`## Outras features do projeto\n${others}`:'',
-  `## Formulário agora (a pessoa pode ter editado)\nTítulo: ${val('featureTitle')||'(vazio)'}\nÁrea: ${SCOPES[val('featureScope')]||''} · Prioridade: ${val('featurePriority')}${deps.length?` · Depende de: ${deps.join(', ')}`:''}\n\n### Escopo\n${val('featureDescription')||'(vazio)'}\n\n### Critérios de aceitação\n${val('featureCriteria')||'(vazio)'}\n\n### Tarefas\n${val('featureTasks')||'(vazio)'}`,
-  history?`## Conversa até aqui\n${history}`:'',`## ${msgs.length>1?'Novas mensagens':'Nova mensagem'} da pessoa\n${msgs.map(m=>m.text).join('\n\n')}`].filter(Boolean).join('\n\n');
+ const others=p.features.filter(x=>x.id!==f?.id).map(x=>`- ${x.key}: ${x.title} (${scopeLabel(x.scope)}, ${x.priority})`).join('\n');
+ const history=[`${a.name}: ${c.greeting||feGreeting(a)}`,...c.messages.filter(m=>!fresh.has(m.id)&&m.role!=='system').slice(-12).map(m=>`${m.role==='user'?t('prompt.cowrite.person'):a.name}: ${m.text}`)].join('\n\n');
+ const empty=t('prompt.cowrite.empty');
+ return[t('prompt.cowrite.title',{key:f?.key||'',code:p.code,name:p.name}),`${t('prompt.cowrite.projectHead')}\n${clip(p.briefing||t('prompt.step.noBriefing'),3000)}`,p.scopeIn?.trim()?t('prompt.cowrite.scopeIn',{text:clip(p.scopeIn,1500)}):'',p.scopeOut?.trim()?t('prompt.cowrite.scopeOut',{text:clip(p.scopeOut,1500)}):'',others?`${t('prompt.cowrite.othersHead')}\n${others}`:'',
+  `${t('prompt.cowrite.formHead')}\n${t('prompt.cowrite.formMeta',{title:val('featureTitle')||empty,scope:val('featureScope')?scopeLabel(val('featureScope')):'',priority:val('featurePriority'),deps:deps.length?t('prompt.cowrite.deps',{deps:deps.join(', ')}):''})}\n\n${t('prompt.cowrite.scopeSec')}\n${val('featureDescription')||empty}\n\n${t('prompt.cowrite.criteriaSec')}\n${val('featureCriteria')||empty}\n\n${t('prompt.cowrite.tasksSec')}\n${val('featureTasks')||empty}`,
+  history?`${t('prompt.cowrite.historyHead')}\n${history}`:'',`${t(msgs.length>1?'prompt.cowrite.newMsgMany':'prompt.cowrite.newMsgOne')}\n${msgs.map(m=>m.text).join('\n\n')}`].filter(Boolean).join('\n\n');
 }
 // Chat bubbles never show a dash used as punctuation (em/en dash, or a hyphen between spaces). Code and numeric ranges stay.
 export function chatClean(str){return String(str||'').split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part,i)=>i%2?part:part.replace(/^([ \t]*)[—–][ \t]*/gm,'$1').replace(/[ \t]*[—–][ \t]*$/gm,'').replace(/(\S)([ \t]*)[—–]([ \t]*)(?=(\S))/g,(m,a,s1,s2,b)=>!s1&&!s2&&/\d/.test(a)&&/\d/.test(b)?m:a+', ').replace(/(\S)[ \t]+-[ \t]+(?=\S)/g,'$1, ').replace(/,[ \t]*([,.;:!?])/g,'$1').replace(/(\S)[ \t]{2,}/g,'$1 ')).join('').trim();}
@@ -229,7 +230,7 @@ export async function runCoWrite(msgs){
    const turn={i,crew,round};
    try{
     // Chat runs: no tools and no plan mode (its planning flow slowed replies and made the model fake tool calls); text streams live.
-    const started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt:doc?docCoWritePrompt(a,c,msgs,turn):coWritePrompt(a,msgs),systemPrompt:agentSystemPrompt(a)+'\n\n'+[soulBlock(a,chatGreeting(c,a)),doc?docCoWriteSystem(doc,a,c,turn):COWRITE_SYSTEM].filter(Boolean).join('\n\n'),label:doc?`${a.name} / co-escrita ${doc.title.toLowerCase()}`:`${a.name} / co-escrita ${ui.opsFeatureDraft?.feature.key||''}`,meta:runMeta(doc&&ui.opsNew?null:project(),a,doc?null:ui.opsFeatureDraft?.feature,doc?'doc':'cowrite'),options:{...runOptionsFor(a,runtime(),doc&&ui.opsNew?null:project()),...CHAT_RUN}})});
+    const started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt:doc?docCoWritePrompt(a,c,msgs,turn):coWritePrompt(a,msgs),systemPrompt:agentSystemPrompt(a)+'\n\n'+[soulBlock(a,chatGreeting(c,a)),doc?docCoWriteSystem(doc,a,c,turn):coWriteSystem()].filter(Boolean).join('\n\n'),label:t('run.label.cowrite',{name:a.name,target:doc?doc.title.toLowerCase():(ui.opsFeatureDraft?.feature.key||'')}),meta:runMeta(doc&&ui.opsNew?null:project(),a,doc?null:ui.opsFeatureDraft?.feature,doc?'doc':'cowrite'),options:{...runOptionsFor(a,runtime(),doc&&ui.opsNew?null:project()),...CHAT_RUN}})});
     if(!mine()){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return;}
     c.runId=started.runId;c.read=true;chatReceipt();chatTyping(true);
     // The tile goes from "thinking" to "speaking" with the first words; a screen still shared by a colleague goes back to the gallery.
@@ -299,7 +300,7 @@ export function featureChatStop(discard=false){
    with the squad's commander, PRD and ADR reconhecedores, the chat beside it and a Documentos tab. The conversation is a group chat
    of the co-writing engine (kind 'doc', ui.docChat, same DOM ids) shown in the modal kind 'teams'. The commander conducts: a round
    starts with whoever docTurnCrew picks and an agent can pass the word to a colleague ("next"). It starts from the page form, the
-   person's unsaved edits included, and "Salvar no projeto" writes back into the form and saves the project (a new operation only
+   person's unsaved edits included, and "Save to project" writes back into the form and saves the project (a new operation only
    fills it). It only opens with the bridge: there is no demo of it. */
 export function docSquad(){const sid=$('#projectForm [name=squadId]:checked')?.value;return squadById(sid)||squadById((ui.opsNew||project()).squadId);}
 // Agents of a document (or of a page row), in the order they answer; an empty seat falls back to the commander.
@@ -336,56 +337,52 @@ export function teamsGuestOut(c,id,quiet=false){
 // Who writes a field in the meetup: its owner, or the commander when that seat is empty.
 export function docOwner(f,c){const fams=(c?.group||[c?.agentId]).map(agentById).filter(Boolean).map(chatFamily);return fams.includes(f.owner)?f.owner:'commander';}
 export function docCoWriteSystem(def,a,c,turn){
- const keys={briefing:'  - "briefing": o briefing do projeto em Markdown (objetivo, usuários, restrições, prioridades e definição de pronto; parágrafos curtos e subtítulos ### quando ajudarem);',vision:'  - "vision": a visão do produto em Markdown (para quem é, problema que resolve, proposta de valor, diferenciais e metas; parágrafos curtos e subtítulos ### quando ajudarem);',scopeIn:'  - "scopeIn": lista do que fica dentro do escopo, um item curto por entrada;',scopeOut:'  - "scopeOut": lista do que fica fora do escopo, um item curto por entrada;',glossary:'  - "glossary": lista de termos do domínio, cada entrada no formato "Termo: definição curta";',architecture:'  - "architecture": a visão geral da arquitetura em Markdown (componentes, integrações, dados, ambientes e restrições técnicas; subtítulos ### quando ajudarem);'};
  // In the meetup each agent writes only the fields it owns; the colleagues' fields go through "next".
- const group=c?.group?c.group.map(agentById).filter(Boolean):[],mates=group.filter(x=>x.id!==a?.id),fam=chatFamily(a),names=l=>teamsNames(l.map(x=>x.name)),label=f=>FE_FIELD_LABEL[f.field].toLowerCase();
+ const group=c?.group?c.group.map(agentById).filter(Boolean):[],mates=group.filter(x=>x.id!==a?.id),fam=chatFamily(a),names=l=>teamsNames(l.map(x=>x.name)),label=f=>feFieldLabel(f.field).toLowerCase();
  const mine=f=>!group.length||docOwner(f,c)===fam,fields=def.fields.filter(mine),adrs=def.adrs&&(!group.length||docOwner({owner:'adr'},c)===fam),rest=def.fields.filter(f=>!mine(f));
- const parts=x=>{const fx=chatFamily(x),fs=def.fields.filter(f=>docOwner(f,c)===fx).map(label);if(def.adrs&&docOwner({owner:'adr'},c)===fx)fs.push('os ADRs');return fs.length?`${x.name} (${roleLabel(x)}) escreve ${teamsNames(fs)}`:'';};
- const role={commander:'Você é o comandante e organizador da reunião: conduz a pauta (briefing, visão do produto, escopo, glossário e arquitetura com ADRs) e escreve o briefing (objetivo, usuários, restrições, prioridades e definição de pronto).',prd:'Você é o reconhecedor PRD: escreve a visão do produto, o escopo (dentro e fora) e o glossário, sempre coerentes com o briefing.',adr:'Você é o reconhecedor ADR: escreve a visão geral da arquitetura e registra as decisões em ADRs, com ao menos um ADR completo (contexto, decisão e consequências).'}[fam];
+ const parts=x=>{const fx=chatFamily(x),fs=def.fields.filter(f=>docOwner(f,c)===fx).map(label);if(def.adrs&&docOwner({owner:'adr'},c)===fx)fs.push(t('prompt.teams.theAdrs'));return fs.length?t('prompt.teams.writes',{name:x.name,role:roleLabel(x),fields:teamsNames(fs)}):'';};
+ const role=fam==='commander'||fam==='prd'||fam==='adr'?t(`prompt.teams.role.${fam}`):'';
  const prev=turn?.i>0?turn.crew.slice(0,turn.i):[];
  // Guests (called in for a demand) only answer it; the hosts can call squad members outside the meeting ("invite").
  const guest=c?.guests?.get(a?.id),hosts=mates.filter(x=>!c?.guests?.has(x.id)),pool=group.length&&!guest?teamsPool(c):[];
  const guestByPerson=guest&&(guest.by==='Você'||guest.by===t('common.you'));
- if(guest)return['# Agent Teams: convidado numa reunião de kickoff (SQUAD/CODE)',`Você (${a.name}, ${roleLabel(a)}) foi chamado para uma reunião online da sua squad por ${guestByPerson?'a pessoa':guest.by}. A demanda: ${guest.reason||'contribuir com a sua especialidade para os primeiros documentos da operação'}. Não execute nada, não use ferramentas e não escreva código.`,
-  `- Na reunião, ${hosts.map(parts).filter(Boolean).join('; ')}. Os documentos são deles: você não escreve campos, diz o que eles precisam levar em conta, citando-os com @CODINOME.`,
-  '- Responda a demanda com a sua especialidade, direto ao ponto (até 4 frases), falando com a pessoa como numa chamada. Depois de responder, você sai da chamada.',
-  '- Se precisar de uma decisão da pessoa antes, termine com UM bloco ```json {"ask": {"question": "pergunta curta", "options": ["opção 1", "opção 2"]}} com 2 a 4 opções curtas; você responde quando ela escolher e então sai.',
-  '- A mensagem é conversa: texto corrido em português do Brasil, no jeito da sua SOUL, sem travessões, sem listas, sem negrito e sem emojis.'].join('\n');
- const head=group.length?['# Agent Teams: reunião de kickoff (SQUAD/CODE)',`Você está numa reunião online com a pessoa e com ${names(mates)}, da sua squad, para co-escrever os primeiros documentos de uma operação. A conversa é consultiva: vocês entendem o que a pessoa quer, propõem caminhos e escrevem juntos. Não execute nada, não use ferramentas e não escreva código.`,role?`- ${role}`:'',
-  `- Na reunião, ${mates.map(parts).filter(Boolean).join('; ')}.`,
-  fam==='commander'?'- Você conduz: siga a pauta pelo que ainda falta (veja "## Pauta"), faça uma ou duas perguntas por vez, resuma o que ficou decidido e escreva o briefing assim que ele estiver claro. Quando o assunto for de um colega, passe a palavra a ele com "next" em vez de responder ou escrever no lugar dele.':'- O comandante conduz a reunião. Responda à sua parte, escreva os seus campos e, se precisar de uma decisão, pergunte à pessoa. A próxima mensagem da pessoa volta sozinha para o comandante: não devolva a palavra só por devolver.',
-  prev.length?`- ${names(prev)} já falou nesta rodada (veja "## Nesta rodada"): não repita o que foi dito, complemente com a sua parte.`:'',
-  '- Fale com a pessoa, como numa chamada, sem conversar só entre vocês. Cite os colegas sempre com @CODINOME (ex.: @'+(mates[0]?.name||'ECHO')+'), como no Teams. Para passar a palavra, escreva @CODINOME no texto e mande "next".',
-  '- A pessoa direciona perguntas com @: quando ela marcar você, responda direto a ela.',
-  pool.length?`- Colegas da squad fora da reunião: ${pool.map(x=>`${x.name} (${roleLabel(x)})`).join(', ')}. Se uma demanda precisar da especialidade de um deles, chame-o com "invite": ele entra na chamada, responde a demanda e sai.`:'']
-  :['# Modo co-escrita de documento do projeto (SQUAD/CODE)',`Você está co-escrevendo com a pessoa os documentos de uma operação, dentro do SQUAD/CODE. Não execute nada, não use ferramentas e não escreva código.`];
- return[...head,`- Responda em português do Brasil, com mensagens curtas de chat (até ${group.length?4:5} frases), no jeito da sua SOUL. Se faltar informação importante, faça no máximo 2 perguntas.`,'- A mensagem é conversa: texto corrido, sem travessões, sem listas e sem negrito. Markdown, listas e subtítulos ficam só dentro dos campos do JSON, sempre sem emojis.','- Se houver o que atualizar, uma pergunta com opções ou um colega para chamar, termine com UM bloco ```json contendo só as chaves necessárias:','  - "ask": {"question": "pergunta curta", "options": ["opção 1", "opção 2"]} para perguntar com 2 a 4 opções curtas de escolha única. As opções viram botões e a pessoa também pode responder escrevendo. Use quando uma escolha ajudar a decidir; a pergunta vai só aí, não a repita no texto;',...fields.map(f=>keys[f.field]),
-  adrs?`  - "adrs": lista só com os ADRs que você registra ou revisa, cada um {"ref": "ADR-002", "title": "título curto da decisão", "status": "Proposto", "content": "## Contexto\\n...\\n\\n## Decisão\\n...\\n\\n## Consequências\\n..."}. Use "ref" apenas para revisar um ADR que já existe (mande o ADR inteiro); sem "ref" o ADR é novo. Status: ${ADR_STATUS.join(', ')}.`:'',
-  mates.length?`  - "next": o codinome de um colega (${names(mates)}) para falar logo depois de você, quando a parte dele for necessária agora; cite-o com @ no texto. No máximo um.`:'',
-  pool.length?'  - "invite": [{"agent": "CODINOME", "reason": "o que ele precisa resolver"}] para chamar colegas da squad que não estão na reunião (no máximo dois); cite-os com @ no texto. Eles falam logo depois de você;':'',
-  rest.length||(def.adrs&&!adrs)?`- ${teamsNames([...rest.map(label),...(def.adrs&&!adrs?['os ADRs']:[])])} são dos colegas: não mande essas chaves; se precisar deles agora, use "next".`:'',
-  '- Nas listas, escreva só o texto de cada item, sem marcadores.','- Parta do conteúdo atual dos documentos: preserve o que a pessoa escreveu e mude só o necessário. Cada valor do JSON substitui o campo inteiro.','- Use o briefing, as features e os outros documentos do projeto como contexto, sem contradizê-los.',`- Siga as suas diretrizes de ${fam==='adr'?'ADR e arquitetura':fam==='commander'?'comando':'PRD'}.`].filter(Boolean).join('\n');
+ if(guest)return[t('prompt.teams.guestHead'),t('prompt.teams.guestIntro',{name:a.name,role:roleLabel(a),by:guestByPerson?t('prompt.teams.thePerson'):guest.by,reason:guest.reason||t('prompt.teams.guestDefaultReason')}),t('prompt.teams.guestRules',{parts:hosts.map(parts).filter(Boolean).join('; ')})].join('\n');
+ const head=group.length?[t('prompt.teams.groupHead'),t('prompt.teams.groupIntro',{mates:names(mates)}),role?`- ${role}`:'',
+  t('prompt.teams.inMeeting',{parts:mates.map(parts).filter(Boolean).join('; ')}),
+  t(fam==='commander'?'prompt.teams.cmdLead':'prompt.teams.nonCmdLead'),
+  prev.length?t('prompt.teams.prevSpoke',{names:names(prev)}):'',
+  t('prompt.teams.talkRule',{example:mates[0]?.name||'ECHO'}),
+  t('prompt.teams.mentionRule'),
+  pool.length?t('prompt.teams.poolRule',{pool:pool.map(x=>`${x.name} (${roleLabel(x)})`).join(', ')}):'']
+  :[t('prompt.teams.soloHead'),t('prompt.teams.soloIntro')];
+ const area=t(`prompt.teams.area.${fam==='adr'?'adr':fam==='commander'?'commander':'prd'}`);
+ return[...head,t('prompt.teams.replyStyle',{max:group.length?4:5}),t('prompt.teams.proseRule'),t('prompt.teams.jsonIntro'),t('prompt.teams.jsonAsk'),...fields.map(f=>t(`prompt.teams.key.${f.field}`)),
+  adrs?t('prompt.teams.jsonAdrs',{statuses:ADR_STATUS.map(adrStatusLabel).join(', ')}):'',
+  mates.length?t('prompt.teams.jsonNext',{mates:names(mates)}):'',
+  pool.length?t('prompt.teams.jsonInvite'):'',
+  rest.length||(def.adrs&&!adrs)?t('prompt.teams.nonOwnerRule',{fields:teamsNames([...rest.map(label),...(def.adrs&&!adrs?[t('prompt.teams.theAdrs')]:[])])}):'',
+  t('prompt.teams.tailRules'),t('prompt.teams.guideRule',{area})].filter(Boolean).join('\n');
 }
-// Agenda of the meetup from the Documents tab (filled like projectGaps checks it): top bar chips and "## Pauta" of the prompt.
+// Agenda of the meetup from the Documents tab (filled like projectGaps checks it): top bar chips and "## Agenda" / "## Pauta" of the prompt.
 export function teamsValue(field){return String(document.getElementById(FE_FIELD_ID[field])?.value||'').trim();}
 export function teamsAgenda(){const adrs=adrValues($('#docAdrList')),okAdrs=adrs.length&&adrs.every(x=>x.title.trim()&&x.content.trim());return TEAMS_AGENDA.map(([key,labelKey,fields,withAdrs])=>{const label=t(labelKey),filled=fields.every(f=>teamsValue(f));let detail=fields.map(f=>feCount(f,teamsValue(f))).join(' / ');if(withAdrs)detail+=` · ${adrs.length?`${adrs.length} ADR${adrs.length>1?'s':''}${okAdrs?'':t('teams.agendaIncomplete')}`:t('teams.agendaNoAdr')}`;return{key,label,field:fields[0],done:filled&&(!withAdrs||okAdrs),detail};});}
 export function docCoWritePrompt(a,c,msgs,turn){
  const def=PROJECT_DOCS[c.doc],pf=$('#projectForm'),cur=ui.opsNew||project(),q=docSquad(),fv=k=>String(pf?.elements.namedItem(k)?.value??cur[k]??'').trim(),mv=el=>(document.getElementById(el)?.value||'').trim(),num=i=>'ADR-'+String(i+1).padStart(3,'0');
  // This round's replies go in their own section below, after the person's new messages.
- const round=turn?.round||[],skip=new Set([...msgs.map(m=>m.id),...round.map(r=>r.mid).filter(Boolean)]),who=m=>m.role==='user'?'Pessoa':agentById(m.agentId)?.name||a.name;
- const team=(q?.agentIds||[]).map(agentById).filter(Boolean).map(x=>`- ${x.name}: ${roleLabel(x)}${x.id===a.id?' (você)':c.group?.includes(x.id)?' (na reunião)':''}`).join('\n');
- const feats=ui.opsNew?fv('features').split('\n').map(s=>s.trim()).filter(Boolean).map(s=>`- ${s}`).join('\n'):cur.sprints.map(s=>{const fs=sprintFeatures(s,cur);return fs.length?`### ${s.name}${s.goal?`: ${s.goal}`:''}\n${fs.map(f=>`- ${f.key}: ${f.title} (${SCOPES[f.scope]||f.scope}, ${f.priority})`).join('\n')}`:'';}).filter(Boolean).join('\n');
- const guests=[...(c.guests||[])].map(([id,g])=>`- ${agentById(id)?.name||id}: chamado por ${g.by}${g.reason?`, para: ${g.reason}`:''}`).join('\n'),called=c.guests?.get(a.id);
+ const round=turn?.round||[],skip=new Set([...msgs.map(m=>m.id),...round.map(r=>r.mid).filter(Boolean)]),who=m=>m.role==='user'?t('prompt.cowrite.person'):agentById(m.agentId)?.name||a.name;
+ const team=(q?.agentIds||[]).map(agentById).filter(Boolean).map(x=>`- ${x.name}: ${roleLabel(x)}${x.id===a.id?t('prompt.teams.youTag'):c.group?.includes(x.id)?t('prompt.teams.inMeetingTag'):''}`).join('\n');
+ const feats=ui.opsNew?fv('features').split('\n').map(s=>s.trim()).filter(Boolean).map(s=>`- ${s}`).join('\n'):cur.sprints.map(s=>{const fs=sprintFeatures(s,cur);return fs.length?`### ${s.name}${s.goal?`: ${s.goal}`:''}\n${fs.map(f=>`- ${f.key}: ${f.title} (${scopeLabel(f.scope)}, ${f.priority})`).join('\n')}`:'';}).filter(Boolean).join('\n');
+ const guests=[...(c.guests||[])].map(([id,g])=>t('prompt.teams.guestRow',{name:agentById(id)?.name||id,by:g.by,reason:g.reason?t('prompt.teams.guestReason',{reason:g.reason}):''})).join('\n'),called=c.guests?.get(a.id);
  const calledByPerson=called&&(called.by==='Você'||called.by===t('common.you'));
- const adrs=def.adrs?adrValues($('#docAdrList')).map((x,i)=>`#### ${num(i)}: ${x.title.trim()||'(sem título)'} (${x.status})\n${acClip(x.content,1200)||'(sem conteúdo)'}`).join('\n\n'):'';
- const now=def.fields.map(f=>`### ${FE_FIELD_LABEL[f.field]}\n${mv(f.id)||'(vazio)'}`).join('\n\n')+(def.adrs?`\n\n### ADRs\n${adrs||'(nenhum registrado)'}`:'');
- const agenda=teamsAgenda().map(x=>`- ${x.label}: ${x.done?'ok':'falta'} (${x.detail})`).join('\n');
+ const adrs=def.adrs?adrValues($('#docAdrList')).map((x,i)=>`#### ${num(i)}: ${x.title.trim()||t('prompt.teams.untitled')} (${adrStatusLabel(x.status)})\n${acClip(x.content,1200)||t('prompt.teams.noContent')}`).join('\n\n'):'';
+ const now=def.fields.map(f=>`### ${feFieldLabel(f.field)}\n${mv(f.id)||t('prompt.cowrite.empty')}`).join('\n\n')+(def.adrs?`\n\n### ADRs\n${adrs||t('prompt.teams.noneRecorded')}`:'');
+ const agenda=teamsAgenda().map(x=>`- ${x.label}: ${x.done?'ok':t('prompt.teams.agendaMissing')} (${x.detail})`).join('\n');
  const hellos=(c.group||[c.agentId]).map(id=>[agentById(id)?.name||a.name,chatGreeting(c,agentById(id))]).filter(([,s])=>s).map(([n,s])=>`${n}: ${s}`);
  const history=[...hellos,...c.messages.filter(m=>!skip.has(m.id)&&m.role!=='system').slice(-14).map(m=>`${who(m)}: ${m.text}`)].join('\n\n');
  const tagged=c.group?teamsMentions(c,msgs.map(m=>m.text).join('\n')):[];
- const said=round.map(r=>`${r.agent.name}: ${r.text}${r.updated.length?`\n(atualizou: ${r.updated.map(k=>FE_FIELD_LABEL[k]).join(', ')})`:''}`).join('\n\n');
- return[`# Agent Teams · kickoff de ${cur.code} ${fv('name')||cur.name||'Nova operação'}`,team?`## Squad ${q.name}\n${team}`:'',guests?`## Convidados na reunião\n${guests}`:'',called?`## Por que você está aqui\n${calledByPerson?'A pessoa':called.by} chamou você para: ${called.reason||'contribuir com a sua especialidade'}. Responda essa demanda; depois você sai da chamada.`:'',feats?`## Features\n${feats}`:'',`## Pauta\n${agenda}`,
-  `## Documentos agora (a pessoa pode ter editado)\n${now}`,`## Conversa até aqui\n${history}`,`## ${msgs.length>1?'Novas mensagens':'Nova mensagem'} da pessoa${tagged.length?` (marcou ${tagged.map(x=>'@'+x.name).join(', ')})`:''}\n${msgs.map(m=>m.text).join('\n\n')}`,said?`## Nesta rodada\n${said}\n\nAgora é a sua vez, ${a.name}.`:''].filter(Boolean).join('\n\n');
+ const said=round.map(r=>`${r.agent.name}: ${r.text}${r.updated.length?`\n${t('prompt.teams.updatedNote',{fields:r.updated.map(k=>feFieldLabel(k)).join(', ')})}`:''}`).join('\n\n');
+ return[t('prompt.teams.title',{code:cur.code,name:fv('name')||cur.name||t('ops.newOpDefaultName')}),team?`## Squad ${q.name}\n${team}`:'',guests?`${t('prompt.teams.guestsHead')}\n${guests}`:'',called?`${t('prompt.teams.whyHereHead')}\n${t('prompt.teams.whyHereBody',{who:calledByPerson?t('prompt.teams.thePersonCap'):called.by,reason:called.reason||t('prompt.teams.whyHereDefault')})}`:'',feats?`## Features\n${feats}`:'',`${t('prompt.teams.agendaHead')}\n${agenda}`,
+  `${t('prompt.teams.docsNowHead')}\n${now}`,`${t('prompt.cowrite.historyHead')}\n${history}`,`${t(msgs.length>1?'prompt.cowrite.newMsgMany':'prompt.cowrite.newMsgOne')}${tagged.length?t('prompt.teams.taggedNote',{tags:tagged.map(x=>'@'+x.name).join(', ')}):''}\n${msgs.map(m=>m.text).join('\n\n')}`,said?`${t('prompt.teams.roundHead')}\n${said}\n\n${t('prompt.teams.yourTurn',{name:a.name})}`:''].filter(Boolean).join('\n\n');
 }
 /* Meetup screen: top bar (clock, agenda, tabs, save, leave), stage (agent tiles in a gallery or a shared screen while an agent writes)
    and the side panel (chat and Documents). The tiles follow the chat state (c.speakerId + c.phase: thinking, speaking, sharing). */
@@ -513,7 +510,8 @@ export function docWriteChanges(c,def,data,meta={}){
   const raw=data[f.field],v=f.list?lines(raw):typeof raw==='string'?raw.trim():null,el=document.getElementById(f.id);if(v===null||!el||el.value.trim()===v)continue;changes.push({field:f.field,value:v.slice(0,f.max||8000)});
  }
  if(def.adrs&&Array.isArray(data.adrs)){
-  const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:ADR_STATUS.includes(x.status)?x.status:'',content:String(x.content||'').trim().slice(0,12000)}));
+  const adrNorm=s=>{const x=String(s||'').trim();if(ADR_STATUS.includes(x))return x;return({proposto:'Proposto',proposed:'Proposto',aceito:'Aceito',accepted:'Aceito',substituido:'Substituído','substituído':'Substituído',superseded:'Substituído',descartado:'Descartado',deprecated:'Descartado'})[x.toLowerCase()]||'';};
+  const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:adrNorm(x.status),content:String(x.content||'').trim().slice(0,12000)}));
   if(v.length){
    if(owns({owner:'adr'}))changes.push({field:'adrs',value:v});
    else if(Array.isArray(meta.rejected))meta.rejected.push({field:'adrs',owner:docOwner({owner:'adr'},c)});
@@ -574,7 +572,7 @@ export function saveProjectDoc(form){
 /* Agent chat: in the Squad view, clicking an agent opens a phone (iMessage) with it. The agent greets (SOUL), offers the options
    of its function (AGENT_CHAT_MENUS) and, with the bridge, talks freely (claude -p, no tools). It shares the chat engine and the
    DOM of the co-writing chat (chatNow): only one modal is open at a time. The conversation lives in memory per agent, for the session. */
-export const AGENT_CHAT_SYSTEM=['# Modo conversa no celular (SQUAD/CODE)','Você está trocando mensagens com a pessoa pelo celular do SQUAD/CODE, no seu papel na squad. Aqui é só conversa: não execute nada, não use ferramentas e não altere arquivos.','- Escreva como no WhatsApp ou no iMessage: mensagens curtas, normalmente de 1 a 3 frases. Vá além disso só se a pessoa pedir detalhes.','- Texto corrido, sem títulos, sem negrito e sem listas com marcadores. Se precisar citar vários itens, use uma frase ou linhas curtas sem marcador.','- Nunca use travessão (— ou –) nem hífen como pontuação.','- Emojis são bem-vindos quando combinarem com a sua SOUL e com o momento: no máximo um ou dois, nunca em toda mensagem e nunca vários seguidos.','- Use o contexto do projeto, da squad e das features abaixo. Se faltar informação, diga o que falta e, se fizer sentido, indique quem da squad pode ajudar.','- Não invente status de execução, entregas ou resultados de testes.','- Você não altera features, ADRs nem o plano por aqui: para isso, indique as opções do chat ou as telas do SQUAD/CODE.','- Responda sempre por texto. Para perguntar algo com opções, termine com UM bloco ```json {"ask": {"question": "pergunta curta", "options": ["opção 1", "opção 2"]}} com 2 a 4 opções curtas de escolha única: elas viram botões e a pessoa também pode responder escrevendo. Use só quando uma escolha ajudar; a pergunta vai só no bloco, não a repita no texto.'].join('\n');
+export function agentChatSystem(){return t('prompt.agentChat.system');}
 // Options by function: [id, labelKey, needs the bridge]. Without the bridge the free-talk options are hidden; the others work in demo mode.
 export const AGENT_CHAT_MENUS={
  prd:[['ask','ac.menu.ask',1],['edit','ac.menu.edit'],['create','ac.menu.create'],['free','ac.menu.free',1]],
@@ -669,7 +667,7 @@ export async function agentChatAct(c,a,opt,arg){
   case 'adr-open':return go(t('ac.adrOpening'),()=>openProjectAdrs(false));
   case 'adr-new':return go(t('ac.adrNewOpening'),()=>openProjectAdrs(true));
   case 'review':{const l=p.features.filter(x=>x.status!=='done');return l.length?say(t('ac.reviewWhich'),{list:l.map(x=>({...acFeatureRow(x,'review-pick'),say:t('ac.reviewSay',{key:x.key,title:x.title})}))}):say(t('ac.reviewNone'));}
-  case 'review-pick':if(!f)return missing();c.focus={feature:f.id};return runAgentChat([c.messages.at(-1)],`Revise a arquitetura da feature ${f.key}: riscos, contratos de API, modelo de dados, integrações e ADRs relacionados. Diga o que precisa ser decidido antes de implementar.`);
+  case 'review-pick':if(!f)return missing();c.focus={feature:f.id};return runAgentChat([c.messages.at(-1)],t('prompt.agentChat.reviewArch',{key:f.key}));
   // Commander
   case 'status':return say(operationStatusMD(p),{options:[{id:'distribute',label:t('ac.menu.distribute')},{id:'run',label:t('ac.statusRunSprint')},p.features.some(x=>x.status==='review')&&{id:'reviews',label:t('ac.menu.reviews')}]});
   case 'distribute':if(!p.briefing.trim())return say(t('ac.distNeedBrief'),{options:[{id:'open-briefing',label:t('ac.openBriefingOpt')}]});return go(t('ac.distOpening'),()=>openDistribution());
@@ -701,22 +699,23 @@ export function sendAgentChat(){
 }
 export function agentChatPrompt(a,c,msgs,task){
  const p=project(),q=squadById(p.squadId),clip=(s,n)=>acClip(s,n),fresh=new Set(msgs.map(m=>m.id)),names=ids=>ids.map(x=>agentById(x)?.name).filter(Boolean).join(' → ');
- const team=p.agentIds.map(agentById).filter(Boolean).map(x=>`- ${x.name}: ${roleLabel(x)}${x.id===a.id?' (você)':''}`).join('\n');
- const feats=!p.features.length?'':p.sprints.map(s=>{const fs=sprintFeatures(s,p);return`### ${s.name}${s.goal?`: ${s.goal}`:''}\n${fs.map(f=>`- ${f.key}: ${f.title} (${STATUS[f.status]||f.status}, ${f.priority}${f.route.length?`, rota: ${names(f.route)}`:''})`).join('\n')||'(sem features)'}`;}).join('\n');
+ const team=p.agentIds.map(agentById).filter(Boolean).map(x=>`- ${x.name}: ${roleLabel(x)}${x.id===a.id?t('prompt.teams.youTag'):''}`).join('\n');
+ const feats=!p.features.length?'':p.sprints.map(s=>{const fs=sprintFeatures(s,p);return`### ${s.name}${s.goal?`: ${s.goal}`:''}\n${fs.map(f=>`- ${f.key}: ${f.title} (${statusLabel(f.status)}, ${f.priority}${f.route.length?t('prompt.agentChat.routePrefix',{route:names(f.route)}):''})`).join('\n')||t('prompt.agentChat.noFeaturesSprint')}`;}).join('\n');
  const f=c.focus?.feature?featureById(c.focus.feature):null,adr=c.focus?.adr?(p.adrs||[]).find(x=>x.id===c.focus.adr):null;
- const history=[`${a.name}: ${c.greeting}`,...c.messages.filter(m=>!fresh.has(m.id)&&m.role!=='system').slice(-12).map(m=>`${m.role==='user'?'Pessoa':a.name}: ${m.text}`)].join('\n\n');
- return[`# Conversa com ${a.name} · ${p.code} ${p.name}`,`## Projeto\n${clip(p.briefing,3000)||'(sem briefing)'}`,p.scopeIn?.trim()?`Dentro do escopo:\n${clip(p.scopeIn,1500)}`:'',p.scopeOut?.trim()?`Fora do escopo:\n${clip(p.scopeOut,1500)}`:'',`## Squad ${q?.name||''}\n${team}`,`## Features\n${feats||'(nenhuma ainda)'}`,
-  a.role==='architect'&&p.architecture?.trim()?`## Visão de arquitetura\n${clip(p.architecture,2500)}`:'',a.role==='architect'&&(p.adrs||[]).length?`## ADRs\n${p.adrs.map((x,i)=>`- ADR-${String(i+1).padStart(3,'0')}: ${x.title} (${x.status})`).join('\n')}`:'',
-  f?`## Feature em foco: ${f.key}, ${f.title}\n${STATUS[f.status]||f.status} · ${f.priority} · ${SCOPES[f.scope]||f.scope}\n\n### Escopo\n${clip(f.description,2500)||'(vazio)'}\n\n### Critérios de aceitação\n${clip(f.criteria,2000)||'(vazio)'}\n\n### Tarefas\n${clip(f.tasks,2000)||'(vazio)'}`:'',
-  adr?`## ADR em foco: ${adr.title} (${adr.status})\n${clip(adr.content,4000)||'(sem conteúdo)'}`:'',
-  `## Conversa até aqui\n${history}`,`## ${msgs.length>1?'Novas mensagens':'Nova mensagem'} da pessoa\n${msgs.map(m=>m.text).join('\n\n')}`,task?`## O que fazer agora\n${task}`:'',`## Como responder\nComo mensagem de celular, no seu jeito: curta (1 a 3 frases; se precisar citar vários pontos, poucas linhas curtas), sem travessões, sem elogiar a pergunta e sem oferecer mais ajuda no final.`].filter(Boolean).join('\n\n');
+ const person=t('prompt.cowrite.person');
+ const history=[`${a.name}: ${c.greeting}`,...c.messages.filter(m=>!fresh.has(m.id)&&m.role!=='system').slice(-12).map(m=>`${m.role==='user'?person:a.name}: ${m.text}`)].join('\n\n');
+ return[t('prompt.agentChat.title',{name:a.name,code:p.code,project:p.name}),`${t('prompt.cowrite.projectHead')}\n${clip(p.briefing,3000)||t('prompt.step.noBriefing')}`,p.scopeIn?.trim()?t('prompt.cowrite.scopeIn',{text:clip(p.scopeIn,1500)}):'',p.scopeOut?.trim()?t('prompt.cowrite.scopeOut',{text:clip(p.scopeOut,1500)}):'',`## Squad ${q?.name||''}\n${team}`,`## Features\n${feats||t('prompt.agentChat.noFeaturesYet')}`,
+  a.role==='architect'&&p.architecture?.trim()?`${t('prompt.agentChat.archHead')}\n${clip(p.architecture,2500)}`:'',a.role==='architect'&&(p.adrs||[]).length?`## ADRs\n${p.adrs.map((x,i)=>`- ADR-${String(i+1).padStart(3,'0')}: ${x.title} (${adrStatusLabel(x.status)})`).join('\n')}`:'',
+  f?`${t('prompt.agentChat.focusFeatureHead',{key:f.key,title:f.title})}\n${statusLabel(f.status)} · ${f.priority} · ${scopeLabel(f.scope)}\n\n${t('prompt.cowrite.scopeSec')}\n${clip(f.description,2500)||t('prompt.cowrite.empty')}\n\n${t('prompt.cowrite.criteriaSec')}\n${clip(f.criteria,2000)||t('prompt.cowrite.empty')}\n\n${t('prompt.cowrite.tasksSec')}\n${clip(f.tasks,2000)||t('prompt.cowrite.empty')}`:'',
+  adr?`${t('prompt.agentChat.focusAdrHead',{title:adr.title,status:adrStatusLabel(adr.status)})}\n${clip(adr.content,4000)||t('prompt.teams.noContent')}`:'',
+  `${t('prompt.cowrite.historyHead')}\n${history}`,`${t(msgs.length>1?'prompt.cowrite.newMsgMany':'prompt.cowrite.newMsgOne')}\n${msgs.map(m=>m.text).join('\n\n')}`,task?`${t('prompt.agentChat.taskHead')}\n${task}`:'',t('prompt.agentChat.howToReply')].filter(Boolean).join('\n\n');
 }
 // Free conversation: one turn per block of new messages (the ones sent meanwhile wait and go together), like runCoWrite.
 export async function runAgentChat(msgs,task){
  const c=chatNow(),a=agentById(c?.agentId);if(c?.kind!=='agent'||!a||!msgs.length)return;
  const token={};c.token=token;c.busy=true;c.started=Date.now();c.read=false;const mine=()=>chatNow()===c&&c.token===token;let live=null;
  try{
-  const started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt:agentChatPrompt(a,c,msgs,task),systemPrompt:agentSystemPrompt(a)+'\n\n'+[soulBlock(a,c.greeting),AGENT_CHAT_SYSTEM].filter(Boolean).join('\n\n'),label:`${a.name} / conversa`,meta:runMeta(project(),a,null,'chat'),options:{...runOptionsFor(a),...CHAT_RUN}})});
+  const started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt:agentChatPrompt(a,c,msgs,task),systemPrompt:agentSystemPrompt(a)+'\n\n'+[soulBlock(a,c.greeting),agentChatSystem()].filter(Boolean).join('\n\n'),label:t('run.label.chat',{name:a.name}),meta:runMeta(project(),a,null,'chat'),options:{...runOptionsFor(a),...CHAT_RUN}})});
   if(!mine()){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return;}
   c.runId=started.runId;c.read=true;chatReceipt();chatTyping(true);
   live=chatStream(mine);const exit=await streamRun(started.runId,live.onEvent);

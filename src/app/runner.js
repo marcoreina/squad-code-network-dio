@@ -61,15 +61,14 @@ export function roomFlush(leaving=false){
   // A failed save goes back to the queue and leaves with the next change.
   bridgeFetch(url,{method:'POST',body,keepalive:leaving&&body.length<60000}).catch(()=>{for(const [k,m] of q.up)if(!roomSaveQ.get(pid)?.rm.has(k))roomQueue(m,pid);for(const k of q.rm)roomQueue({id:k},pid,true);clearTimeout(roomSaveTimer);roomSaveTimer=0;});}
 }
-export const COMMANDER_PLAN_SYSTEM=['# Modo planejamento de execução (SQUAD/CODE)','Você é o comandante da squad e vai montar o plano de execução que a pessoa aprova antes de a squad começar. Não execute nada, não use ferramentas e não escreva código.','- Para cada feature listada, defina a rota: a ordem dos colegas que vão trabalhar nela, do primeiro ao último, usando só os codinomes da squad. Você coordena e não entra na rota.','- A rota sugerida é um ponto de partida: mantenha, encurte ou reordene quando o escopo da feature pedir. Quando houver QA na squad, termine com quem verifica a entrega.','- Para cada colega da rota escreva uma instrução curta e concreta (1 ou 2 frases) do que ele entrega naquela feature.','- Primeiro escreva para a squad, em português do Brasil, de 2 a 4 frases no seu jeito: a estratégia e a ordem de ataque. Sem travessões e sem listas longas.','- Termine com UM bloco ```json exatamente neste formato:','{"plan":[{"feature":"F02","route":["CODINOME","CODINOME"],"briefs":{"CODINOME":"instrução"}}]}'].join('\n');
-export const CALLED_AGENT_SYSTEM=['# Chamado por um colega (SQUAD/CODE)','Um colega da squad chamou você no meio da etapa dele. Faça só o que ele pediu, dentro da sua especialidade, na pasta do projeto (o diretório de trabalho atual). Não refaça a etapa dele e não avance a rota.','Responda para ele em português do Brasil, de forma objetiva: o que você decidiu ou fez, os arquivos que alterou e o que ele precisa saber para continuar. Não declare testes ou verificações que não executou.'].join('\n');
+export function commanderPlanSystem(){return t('prompt.plan.system');}
+export function calledAgentSystem(){return t('prompt.called.system');}
 // Setup of the project (F00): each colleague prepares their part of the base, never a feature.
-export const SETUP_BRIEF={architect:'Definir a estrutura do repositório, a stack e as convenções de {f} a partir da arquitetura, das ADRs e das diretrizes, sem implementar features.',backend:'Criar a base do backend em {f}: projeto, dependências, configuração, scripts de build e teste e um endpoint de saúde.',frontend:'Criar a base do frontend em {f}: projeto, dependências, estrutura de pastas, lint e um teste de exemplo.',mobile:'Criar a base do app em {f}: projeto, dependências, estrutura de pastas, lint e um teste de exemplo.',qa:'Verificar {f}: o projeto instala, roda, passa no lint e nos testes com os comandos do README.'};
-export const ROLE_BRIEF={po:'Refinar o escopo e os critérios de aceitação de {f} e deixar o handoff claro para quem implementa.',architect:'Definir contratos, fronteiras e decisões técnicas de {f} antes da implementação.',backend:'Implementar a API, as regras de negócio e a persistência de {f}.',frontend:'Implementar a interface de {f} com os estados de carregamento, vazio e erro, integrada à API.',mobile:'Implementar as telas de {f} no app, integradas à API.',qa:'Verificar {f} contra os critérios de aceitação e reportar evidências, lacunas e riscos.'};
-export const SIM_WORK={po:['Fechei o escopo e os critérios de aceitação. O handoff já diz o que entra e o que fica de fora.',[['file','Leu docs/project/briefing.md'],['edit','Editou docs/features/{k}/acceptance-criteria.md']]],architect:['Contratos e fronteiras definidos, com a decisão registrada.',[['file','Leu docs/architecture/overview.md'],['edit','Criou docs/architecture/adr/{k}.md']]],backend:['API e validações prontas, com os totais recalculados no servidor.',[['file','Leu docs/features/{k}/spec.md'],['edit','Editou src/api/{k}.ts'],['terminal','Rodou npm test']]],frontend:['Tela pronta, com os estados de carregamento, vazio e erro.',[['file','Leu src/api/{k}.ts'],['edit','Editou src/ui/{k}.tsx'],['terminal','Rodou npm run build']]],qa:['Conferi a entrega contra os critérios e listei as evidências.',[['file','Leu docs/features/{k}/acceptance-criteria.md'],['terminal','Rodou npm test'],['check','Checklist de acessibilidade']]],default:['Minha parte está feita.',[['file','Leu docs/features/{k}/spec.md'],['edit','Editou os arquivos da feature']]]};
-export const SIM_CALL={backend:'Antes de fechar a {f}: o contrato da API segue o que ficou decidido ou mudou algo?',frontend:'Qual formato de erro a API da {f} devolve? Quero tratar isso na tela.',default:'Pode confirmar o que ficou combinado para a {f} antes de eu seguir?'};
+const SETUP_BRIEF_ROLES=new Set(['architect','backend','frontend','mobile','qa']);
+const ROLE_BRIEF_ROLES=new Set(['po','architect','backend','frontend','mobile','qa']);
+const SIM_WORK_ACTS={po:[['file','a1'],['edit','a2']],architect:[['file','a1'],['edit','a2']],backend:[['file','a1'],['edit','a2'],['terminal','a3']],frontend:[['file','a1'],['edit','a2'],['terminal','a3']],qa:[['file','a1'],['terminal','a2'],['check','a3']],default:[['file','a1'],['edit','a2']]};
 export function roleFamilyOf(a){const r=a?.role;return Object.entries(ROLE_FAMILY).find(([,list])=>list.includes(r))?.[0]||r;}
-export function defaultBrief(a,f){const tpl=(f.setup?SETUP_BRIEF:ROLE_BRIEF)[roleFamilyOf(a)];return tpl?tpl.replace('{f}',`${f.key} (${f.title})`):`Executar a parte de ${roleLabel(a)} em ${f.key} (${f.title}).`;}
+export function defaultBrief(a,f){const fam=roleFamilyOf(a),tag=`${f.key} (${f.title})`;if(f.setup&&SETUP_BRIEF_ROLES.has(fam))return t(`brief.setup.${fam}`,{f:tag});if(!f.setup&&ROLE_BRIEF_ROLES.has(fam))return t(`brief.role.${fam}`,{f:tag});return t('brief.fallback',{role:roleLabel(a),f:tag});}
 export function runControl(){if(!runner)return null;if(runner.phase==='planning')return{icon:'radio',label:t('run.planning'),busy:true};if(runner.phase==='awaiting')return{icon:'check',label:t('run.approvePlan')};return runner.paused?{icon:'play',label:t('run.resume')}:{icon:'pause',label:t('run.pause')};}
 export function roomOf(p=project()){ui.rooms??={};return ui.rooms[p.id]??=roomHydrate(p.id);}
 // A project's saved room (#squad-memory, read once): what was live when the page closed ends there (no pending plan, no open call).
@@ -222,7 +221,7 @@ export function roomStepStart(f,prevId){
 // A demo step is a list of beats (first action, a call to a colleague and its answer, the other actions, the summary). Nobody watching
 // the map: simulationStep plays them all in one tick; watched: one per scheduleStep, so the office walks and the city shows each of them.
 export function simBeats(f,a){
- const fam=roleFamilyOf(a),[say,acts]=SIM_WORK[fam]||SIM_WORK.default,k=slugOf(`${f.key} ${f.title}`).slice(0,40),chips=acts.map(([ic,txt])=>({kind:'act',icon:ic,text:txt.replace('{k}',k)}));
+ const fam=roleFamilyOf(a),key=SIM_WORK_ACTS[fam]?fam:'default',say=t(`sim.work.${key}.say`),k=slugOf(`${f.key} ${f.title}`).slice(0,40),chips=SIM_WORK_ACTS[key].map(([ic,ak])=>({kind:'act',icon:ic,text:t(`sim.work.${key}.${ak}`,{k})}));
  const p=project(),adr=agentById(squadById(p.squadId)?.adrId),prev=agentById(f.route[f.step-1]),to=['po','architect','qa','commander'].includes(fam)?null:adr&&adr.id!==a.id&&p.agentIds.includes(adr.id)?adr:prev;
  const beats=chips.slice(0,1);if(to&&to.id!==a.id)beats.push({kind:'call',to:to.id},{kind:'answer'});beats.push(...chips.slice(1),{kind:'done',text:say});
  return{fid:f.id,aid:a.id,step:f.step,fam,i:0,beats,msg:null,card:null};
@@ -230,8 +229,8 @@ export function simBeats(f,a){
 export function simBeat(s,b){
  const f=featureById(s.fid),a=agentById(s.aid);if(!f||!a||!b)return;
  if(b.kind==='act'){if(!s.msg)s.msg=roomPush({kind:'say',agentId:a.id,featureKey:f.key,text:'',activity:[]});s.msg.activity.push({icon:b.icon,text:b.text});roomUpdate(s.msg);}
- else if(b.kind==='call'){s.card=roomPush({kind:'call',from:a.id,to:b.to,featureKey:f.key,status:'open',text:(SIM_CALL[s.fam]||SIM_CALL.default).replace('{f}',f.key)});roomCalling.add(b.to);roomChrome();}
- else if(b.kind==='answer'){const c=s.card;if(!c||c.status!=='open')return;c.status='answered';c.answer=agentById(c.to)?.role==='architect'?'Segue o que ficou decidido: contrato REST, validação no servidor e erros no formato padrão. Pode seguir.':'Confirmado. Mantém o que ficou no handoff e segue.';roomCalling.delete(c.to);roomUpdate(c);roomChrome();}
+ else if(b.kind==='call'){const ck=s.fam==='backend'||s.fam==='frontend'?`sim.call.${s.fam}`:'sim.call.default';s.card=roomPush({kind:'call',from:a.id,to:b.to,featureKey:f.key,status:'open',text:t(ck,{f:f.key})});roomCalling.add(b.to);roomChrome();}
+ else if(b.kind==='answer'){const c=s.card;if(!c||c.status!=='open')return;c.status='answered';c.answer=t(agentById(c.to)?.role==='architect'?'sim.answer.architect':'sim.answer.default');roomCalling.delete(c.to);roomUpdate(c);roomChrome();}
  else if(b.kind==='done'){if(s.msg){s.msg.text=b.text;roomUpdate(s.msg);}else s.msg=roomPush({kind:'say',agentId:a.id,featureKey:f.key,text:b.text});}
 }
 // Live stream -> room: text becomes bubbles, tools become activity chips, the Agent tool becomes a call card whose subagent talks in a thread.
@@ -247,7 +246,7 @@ export function roomEvent(ctx,evt){
   const parent=evt.parent_tool_use_id||null,who=parent?ctx.calls.get(parent):ctx.agentId,thread=parent?ctx.cards.get(parent)?.id:undefined;if(!who)return;
   for(const b of evt.message?.content||[]){
    if(b.type==='text'&&b.text.trim()){const raw=b.text.trim();const m=roomPush({kind:'say',agentId:who,featureKey:ctx.key,thread,text:roomClip(raw,1600),raw:raw.slice(0,400)});ctx.last[who]=m;if(!parent)ctx.lastMain=m;}
-   else if(b.type==='tool_use'&&b.name==='Agent'&&!parent){const type=String(b.input?.subagent_type||'subagente'),target=ctx.keys[type]||null,id=target||'sub:'+type;ctx.calls.set(b.id,id);if(target)roomCalling.add(target);
+   else if(b.type==='tool_use'&&b.name==='Agent'&&!parent){const type=String(b.input?.subagent_type||t('room.subagentLower')),target=ctx.keys[type]||null,id=target||'sub:'+type;ctx.calls.set(b.id,id);if(target)roomCalling.add(target);
     ctx.cards.set(b.id,roomPush({kind:'call',from:ctx.agentId,to:target,toLabel:target?'':type,featureKey:ctx.key,text:String(b.input?.prompt||b.input?.description||''),status:'open'}));ctx.lastMain=null;roomChrome();}
    else if(b.type==='tool_use'){let m=ctx.last[who];if(!m){m=roomPush({kind:'say',agentId:who,featureKey:ctx.key,thread,text:'',activity:[]});ctx.last[who]=m;}(m.activity??=[]).push({...toolActivity(b),toolId:b.id});roomUpdate(m);if(!parent)ctx.lastMain=null;}
   }
@@ -262,8 +261,8 @@ export function roomEvent(ctx,evt){
 // Colleagues the agent may call (Claude Code subagents, --agents): each keeps its own instructions, tools, model and effort, never beyond the caller's session.
 export function squadSubagents(a,p=project(),r=runtime()){
  const defs={},keys={};
- for(const m of p.agentIds.map(agentById).filter(Boolean)){if(m.id===a.id)continue;const base=(agentSlug(m).slice(0,40).replace(/-+$/,'')||'agente');let key=base,n=2;while(keys[key])key=`${base}-${n++}`;
-  const o=runOptionsFor(m,r,p),def={description:`${m.name}, ${roleLabel(m)} da squad. ${String(m.description||'').replace(/\s+/g,' ').trim()}`.slice(0,760)+` Chame ${m.name} para uma decisão, uma revisão ou uma parte que é da especialidade dele.`,prompt:(agentSystemPrompt(m)+'\n\n'+CALLED_AGENT_SYSTEM).slice(0,58000)};
+ for(const m of p.agentIds.map(agentById).filter(Boolean)){if(m.id===a.id)continue;const base=(agentSlug(m).slice(0,40).replace(/-+$/,'')||'agent');let key=base,n=2;while(keys[key])key=`${base}-${n++}`;
+  const o=runOptionsFor(m,r,p),def={description:t('prompt.called.desc',{name:m.name,role:roleLabel(m),desc:String(m.description||'').replace(/\s+/g,' ').trim()}).slice(0,760)+t('prompt.called.descCall',{name:m.name}),prompt:(agentSystemPrompt(m)+'\n\n'+calledAgentSystem()).slice(0,58000)};
   if(o.tools)def.tools=o.tools;if(o.model)def.model=o.model;if(o.effort)def.effort=o.effort;defs[key]=def;keys[key]=m.id;}
  return{defs,keys};
 }
@@ -274,11 +273,11 @@ export function stepRunOptions(a,p=project(),r=runtime()){
 /* The commander plans the scope before anything runs: routes and one instruction per agent, approved by the person in the room. */
 export function commanderPlanPrompt(p,owner,suggest){
  const clip=(t,n)=>{t=String(t||'').trim();return t.length>n?t.slice(0,n)+' [...]':t;},sp=sprintById(owner.sprintId,p);
- return[`# Operação ${p.code}: ${p.name}`,`## Briefing\n${clip(p.briefing,4000)}`,
-  `## O que vai ser executado\n${owner.kind==='feature'?`Só a feature ${suggest[0].f.key}.`:`${sp?.name||'Sprint'}${sp?.goal?`: ${sp.goal}`:''}`}`,
-  `## Squad (codinome / papel / descrição)\n${squad().filter(a=>a.role!=='commander').map(a=>`- ${a.name} / ${roleLabel(a)} / ${clip(a.description,220)}`).join('\n')}`,
-  `## Features para planejar\n${suggest.map(({f,route,missing})=>[`### ${f.key}: ${f.title}`,`Prioridade ${f.priority} / Área: ${SCOPES[f.scope]||f.scope} / Status: ${STATUS[f.status]}${f.dependencies.length?` / Dependências: ${f.dependencies.map(id=>p.features.find(x=>x.id===id)).filter(Boolean).map(d=>`${d.key} (${STATUS[d.status]})`).join(', ')}`:''}`,f.description?`Escopo: ${clip(f.description,900)}`:'',`Critérios: ${clip(f.criteria,700)}`,f.context?`Contexto de handoff: ${clip(f.context,600)}`:'',`Rota sugerida: ${route.length?route.map(id=>agentById(id)?.name).join(' > '):'nenhuma'}${missing.length?` (faltam na squad: ${missing.join(', ')})`:''}`].filter(Boolean).join('\n')).join('\n\n')}`,
-  'Monte o plano de execução.'].join('\n\n');
+ return[t('prompt.plan.opTitle',{code:p.code,name:p.name}),`${t('prompt.plan.briefingHead')}\n${clip(p.briefing,4000)}`,
+  `${t('prompt.plan.scopeHead')}\n${owner.kind==='feature'?t('prompt.plan.onlyFeature',{key:suggest[0].f.key}):`${sp?.name||'Sprint'}${sp?.goal?`: ${sp.goal}`:''}`}`,
+  `${t('prompt.plan.squadHead')}\n${squad().filter(a=>a.role!=='commander').map(a=>`- ${a.name} / ${roleLabel(a)} / ${clip(a.description,220)}`).join('\n')}`,
+  `${t('prompt.plan.featuresHead')}\n${suggest.map(({f,route,missing})=>[`### ${f.key}: ${f.title}`,t('prompt.plan.featureMeta',{priority:f.priority,scope:scopeLabel(f.scope),status:statusLabel(f.status),deps:f.dependencies.length?t('prompt.plan.depsPrefix',{deps:f.dependencies.map(id=>p.features.find(x=>x.id===id)).filter(Boolean).map(d=>`${d.key} (${statusLabel(d.status)})`).join(', ')}):''}),f.description?t('prompt.plan.scopePrefix',{text:clip(f.description,900)}):'',t('prompt.plan.criteriaPrefix',{text:clip(f.criteria,700)}),f.context?t('prompt.plan.handoffPrefix',{text:clip(f.context,600)}):'',t('prompt.plan.suggestedRoute',{route:route.length?route.map(id=>agentById(id)?.name).join(' > '):t('prompt.plan.routeNone'),missing:missing.length?t('prompt.plan.routeMissing',{list:missing.join(', ')}):''})].filter(Boolean).join('\n')).join('\n\n')}`,
+  t('prompt.plan.cta')].join('\n\n');
 }
 export function validatePlan(data,suggest){
  const items=Array.isArray(data?.plan)?data.plan:null;if(!items)return null;
@@ -290,7 +289,7 @@ export function validatePlan(data,suggest){
  return used?plan:null;
 }
 export async function commanderPlanRun(owner,cmd,p,suggest){
- let started;try{started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt:commanderPlanPrompt(p,owner,suggest),systemPrompt:agentSystemPrompt(cmd)+'\n\n'+[soulBlock(cmd),COMMANDER_PLAN_SYSTEM].filter(Boolean).join('\n\n'),label:`${cmd.name} / plano de ${owner.label}`,meta:runMeta(p,cmd,null,'plan'),options:{...runOptionsFor(cmd,runtime(),p),...CHAT_RUN,timeoutSec:300}})});}
+ let started;try{started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt:commanderPlanPrompt(p,owner,suggest),systemPrompt:agentSystemPrompt(cmd)+'\n\n'+[soulBlock(cmd),commanderPlanSystem()].filter(Boolean).join('\n\n'),label:t('run.label.plan',{name:cmd.name,label:owner.label}),meta:runMeta(p,cmd,null,'plan'),options:{...runOptionsFor(cmd,runtime(),p),...CHAT_RUN,timeoutSec:300}})});}
  catch(error){return{error:error.message};}
  if(runner!==owner){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return{cancelled:true};}
  owner.planRunId=started.runId;const c=newConsole({runId:started.runId,agentId:cmd.id,featureId:null});let text='',bubble=null;
@@ -386,15 +385,15 @@ export function simulationStep(){
  let s=runner.sim;if(!s||s.fid!==f.id||s.aid!==a.id||s.step!==f.step)s=runner.sim=simBeats(f,a);
  while(s.i<s.beats.length-1){simBeat(s,s.beats[s.i++]);const w=officeLive();if(w)return scheduleStep(simulationStep,w==='office'?Math.max(400,state.settings.stepMs*.6):Math.max(350,state.settings.stepMs*.4));}
  runner.sim=null;
- const texts={po:'Escopo e critérios organizados para o handoff de requisitos.',architect:'Contratos e fronteiras de componentes organizados para orientar a implementação.',backend:'Plano de API, validações e persistência preparado.',frontend:'Estados de interface e pontos de integracao organizados.',qa:'Checklist de verificação preparado para revisão humana.',commander:'Briefing decomposto em responsabilidades para o squad.'};
- const text=`[SIMULAÇÃO / SEM CÓDIGO EXECUTADO]\n${texts[roleFamilyOf(a)]||texts[a.role]||'Parte da especialidade organizada para o próximo agente.'}\n\nFeature: ${f.title}\nCriterios: ${f.criteria}\n\nEste e um registro ilustrativo. Nenhum arquivo foi escrito, teste executado ou resultado real verificado.`;
+ const simRoles=new Set(['po','architect','backend','frontend','qa','commander']),fam=roleFamilyOf(a),outKey=simRoles.has(fam)?`sim.output.${fam}`:simRoles.has(a.role)?`sim.output.${a.role}`:'sim.output.fallback';
+ const text=t('sim.output.body',{summary:t(outKey),title:f.title,criteria:f.criteria});
  f.outputs.push({agentId:a.id,at:nowISO(),text,simulated:true,error:false,costUsd:null,durationMs:null,sessionId:null});if(f.outputs.length>300)f.outputs.shift();
  roomTyping(null);simBeat(s,s.beats[s.i]);
  advanceRoute(f,a,text,false);
 }
 export function advanceRoute(f,a,text,real){
  const p=project(),mark=()=>{if(real)p.logs.at(-1).simulated=false;};
- if(f.step+1<f.route.length){const next=f.route[f.step+1];recordHandoff(a.id,next,f,real?text:`${text}\n\nContexto anterior: ${f.context.slice(0,1000)}`);if(real)p.handoffs.at(-1).simulated=false;mark();f.step++;f.currentAgentId=next;log(t(real?'log.stepStartedLive':'log.stepStartedDemo',{key:f.key,step:f.step+1,total:f.route.length}),'agent',next);mark();
+ if(f.step+1<f.route.length){const next=f.route[f.step+1];recordHandoff(a.id,next,f,real?text:`${text}\n\n${t('sim.prevContext')}: ${f.context.slice(0,1000)}`);if(real)p.handoffs.at(-1).simulated=false;mark();f.step++;f.currentAgentId=next;log(t(real?'log.stepStartedLive':'log.stepStartedDemo',{key:f.key,step:f.step+1,total:f.route.length}),'agent',next);mark();
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:next,featureKey:f.key,text,simulated:!real});roomStepStart(f,a.id);save();render();refreshFeatureModal();scheduleStep(simulationStep);}
  else{f.status='review';f.currentAgentId=null;f.reworkNotes='';f.resumeSessionId=null;runner.featureId=null;log(t('log.sentForReview',{key:f.key}),'review',a.id);mark();const single=runner.single,kind=runner.kind;
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:null,featureKey:f.key,text,simulated:!real,spawn:kind==='spawn'});if(kind!=='spawn')roomPush({kind:'say',agentId:p.commanderId,featureKey:f.key,text:t('room.cmdFinishedFeature',{key:f.key})});roomPush({kind:'review',featureId:f.id,featureKey:f.key});
@@ -406,7 +405,7 @@ export async function liveStep(f,a){
  if(runner!==owner||exit.cancelled)return;
  if(exit.error||exit.isError){
   const message=exit.error||t('chat.claudeFail');
-  f.outputs.push({agentId:a.id,at:nowISO(),text:`[FALHA] ${message}`,simulated:false,error:true,costUsd:exit.costUsd??null,durationMs:null,sessionId:exit.sessionId??null});
+  f.outputs.push({agentId:a.id,at:nowISO(),text:`${t('room.failPrefix')} ${message}`,simulated:false,error:true,costUsd:exit.costUsd??null,durationMs:null,sessionId:exit.sessionId??null});
   f.status='ready';f.currentAgentId=null;f.step=0;setRunner(null);clearTimeout(timer);
   log(t('log.stepFailed',{agent:a.name,key:f.key,error:message.slice(0,400)}),'agent',a.id,p);p.logs.at(-1).simulated=false;
   roomTyping(null);roomPush({kind:'say',agentId:a.id,featureKey:f.key,text:t('room.stepFailedSay',{key:f.key,error:message.slice(0,600)}),error:true});roomPush({kind:'system',text:t('room.stepFailedSys',{key:f.key}),tone:'error'});

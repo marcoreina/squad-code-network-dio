@@ -35,8 +35,8 @@ export function defaultConventions(a,preset){
  return{family,template:tpl.key,base:tpl.content,subsets:keys.map(convSubsetOf).filter(Boolean).map(s=>({id:id('conv'),name:s.name,content:s.content,source:'builtin:'+s.key}))};
 }
 export function conventionsMarkdown(c){if(!c)return'';const parts=[];if(c.base?.trim())parts.push(c.base.trim());for(const s of c.subsets||[])if(s.content?.trim())parts.push(`## ${s.name||'Subset'}\n${s.content.trim()}`);return parts.join('\n\n');}
-export const CONV_HEADER='# Convenções e boas práticas (obrigatório)\nSiga este guia em todo código, nome, estrutura, teste e entrega desta etapa. Se o repositório já tiver um padrão diferente, siga o padrão do repositório e registre a divergência na entrega.';
-export function agentSystemPrompt(a){const g=conventionsMarkdown(a?.conventions),base=String(a?.prompt||'').trim();return(g?`${base}\n\n${CONV_HEADER}\n\n${g}`:base).slice(0,99000);}
+export function convHeader(){return t('prompt.convHeader');}
+export function agentSystemPrompt(a){const g=conventionsMarkdown(a?.conventions),base=String(a?.prompt||'').trim();return(g?`${base}\n\n${convHeader()}\n\n${g}`:base).slice(0,99000);}
 export function conventionLabel(a){
  const c=a?.conventions||defaultConventions(a);if(!c)return'';
  const lib=c.template?.startsWith('lib:')?state.conventionLibrary.templates.find(tpl=>'lib:'+tpl.id===c.template):null,tpl=lib||convTemplateOf(c.family,c.template),n=(c.subsets||[]).length;

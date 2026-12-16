@@ -204,18 +204,34 @@ function loadApp({ immediateTimers = false } = {}) {
   };
 }
 
-test('exportProject toast reports the exact number of exported slash commands (3 comandos)', () => {
+test('exportProject toast reports the exact number of exported slash commands in en and pt-BR', () => {
   const app = loadApp();
   const project = app.getState().projects[0];
-  const cmdFiles = app.projectExportFiles(project).filter(f => f.name.startsWith('.claude/commands/'));
-  assert.equal(cmdFiles.length, 3);
+  const cmdFilesEn = app.projectExportFiles(project).filter(f => f.name.startsWith('.claude/commands/'));
+  assert.equal(cmdFilesEn.length, 3);
+  assert.deepEqual(
+    Array.from(cmdFilesEn, f => f.name).sort(),
+    ['.claude/commands/plan-operation.md', '.claude/commands/run-feature.md', '.claude/commands/run-sprint.md'],
+  );
 
   app.exportProject(project.id);
   assert.equal(app.downloads.length, 1);
-  const messages = app.toasts();
+  let messages = app.toasts();
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /\b3 comandos\b/);
-  assert.doesNotMatch(messages[0], /\b2 comandos\b/);
+  assert.match(messages[0], /\b3 commands\b/);
+  assert.doesNotMatch(messages[0], /\b2 commands\b/);
+
+  app.setLang('pt-BR');
+  const cmdFilesPt = app.projectExportFiles(project).filter(f => f.name.startsWith('.claude/commands/'));
+  assert.equal(cmdFilesPt.length, 3);
+  assert.deepEqual(
+    Array.from(cmdFilesPt, f => f.name).sort(),
+    ['.claude/commands/executar-feature.md', '.claude/commands/executar-sprint.md', '.claude/commands/planejar-operacao.md'],
+  );
+  app.exportProject(project.id);
+  messages = app.toasts();
+  assert.match(messages.at(-1), /\b3 comandos\b/);
+  assert.doesNotMatch(messages.at(-1), /\b2 comandos\b/);
 });
 
 test('offline CLAUDE_MODELS fallback uses timeless aliases without hardcoded version pins', () => {
@@ -532,7 +548,7 @@ test('rework launches from resumeStep with prompt context, clears notes on revie
   assert.equal(f.runStart, 0);
 
   const prompt = app.buildStepPrompt(f, a1, project);
-  assert.match(prompt, /Ajustes solicitados pelo operador[\s\S]*Fix edge case/);
+  assert.match(prompt, /Operator-requested adjustments[\s\S]*Fix edge case/);
   assert.match(prompt, /Initial handoff context/);
   assert.match(prompt, /Step 1 output/);
 
@@ -683,3 +699,65 @@ test('i18n dictionaries have identical keys, matching placeholders, and cover ev
   }
   assert.deepEqual(missing, [], `undefined i18n keys: ${missing.join(', ')}`);
 });
+
+test('prompts, project exports, and ADR status normalization follow active language (en and pt-BR)', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const project = state.projects[0];
+  const feature = project.features.find(f => !f.setup) || project.features[0];
+  const agent = state.agents.find(a => a.role === 'backend') || state.agents[0];
+  feature.route = [agent.id];
+  feature.step = 0;
+
+  // English default
+  const promptEn = app.buildStepPrompt(feature, agent, project);
+  assert.match(promptEn, /## Project briefing/);
+  assert.match(promptEn, /## Expected delivery/);
+  assert.match(promptEn, /Respond in English\./);
+
+  const filesEn = app.projectExportFiles(project);
+  const claudeEn = filesEn.find(f => f.name === 'CLAUDE.md').data;
+  const agentEn = filesEn.find(f => f.name.startsWith('.claude/agents/')).data;
+  assert.match(claudeEn, /## Chain of command/);
+  assert.match(claudeEn, /`\/plan-operation`, `\/run-sprint`, and `\/run-feature`/);
+  assert.match(claudeEn, /Respond in English\./);
+  assert.match(agentEn, /## Handoff[\s\S]*Respond in English\./);
+
+  // Switch to pt-BR
+  app.setLang('pt-BR');
+  const promptPt = app.buildStepPrompt(feature, agent, project);
+  assert.match(promptPt, /## Briefing do projeto/);
+  assert.match(promptPt, /## Entrega esperada/);
+  assert.match(promptPt, /Responda em português do Brasil\./);
+
+  const filesPt = app.projectExportFiles(project);
+  const claudePt = filesPt.find(f => f.name === 'CLAUDE.md').data;
+  const agentPt = filesPt.find(f => f.name.startsWith('.claude/agents/')).data;
+  assert.match(claudePt, /## Cadeia de comando/);
+  assert.match(claudePt, /`\/planejar-operacao`, `\/executar-sprint` e `\/executar-feature`/);
+  assert.match(claudePt, /Responda em português do Brasil\./);
+  assert.match(agentPt, /## Handoff[\s\S]*Responda em português do Brasil\./);
+
+  // docWriteChanges normalizes English ADR status names back to canonical ADR_STATUS keys
+  const adrAgent = state.agents.find(a => a.role === 'architect');
+  const changes = app.docWriteChanges(
+    { group: [adrAgent.id] },
+    { fields: [], adrs: true },
+    {
+      adrs: [
+        { title: 'Use Postgres', status: 'Accepted', content: '## Context\nRel' },
+        { title: 'Drop Mongo', status: 'Deprecated', content: '## Context\nOld' },
+        { title: 'New Queue', status: 'Proposed', content: '## Context\nAsync' },
+        { title: 'Old Cache', status: 'Superseded', content: '## Context\nLegacy' },
+      ],
+    },
+    { agent: adrAgent },
+  );
+  assert.equal(changes.length, 1);
+  assert.deepEqual(
+    changes[0].value.map(x => x.status),
+    ['Aceito', 'Descartado', 'Proposto', 'Substituído'],
+  );
+  app.setLang('en');
+});
+

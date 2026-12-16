@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SQUAD/CODE is a single-page web app for organizing a squad of software-development
 agents (commander, ADR/PRD scouts, operators) that execute features through headless Claude
-Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). All UI text is localized via `src/app/i18n.js` (`settings.lang`, supporting `en` and `pt-BR`; defaults to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`; LLM prompts, exports, and seed catalogs remain pt-BR until `T3-3`/`T3-4`). Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, and Markdown/ZIP exports are localized via `src/app/i18n.js` (`settings.lang`, supporting `en` and `pt-BR`; defaults to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`), and bridge/SQLite errors are in English; seed data and embedded catalogs remain pt-BR until `T3-4`. Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
 
 ## Commands
 
@@ -72,7 +72,7 @@ own git repository (`ensureProjectRepo`: `git init` before a run when `.git` is 
 Windows) and the agents' git commands never reach the enclosing repository (this app's clone). The same settings file sets
 `permissions.blockReadsOutsideWorkingDirectories`, so the file tools refuse reads outside the folder (and `--add-dir`). An explicit `cwd` stays as a fallback
 (tests, direct API use); a run with neither `project` nor `cwd` is refused (never `process.cwd()`, the app folder). The step prompt
-(`buildStepPrompt`) and `CALLED_AGENT_SYSTEM` tell agents to keep every file inside the folder. The settings.json project/local scopes
+(`buildStepPrompt`) and `calledAgentSystem()` tell agents to keep every file inside the folder. The settings.json project/local scopes
 require either `project=` or an absolute `cwd=` (never `process.cwd()`).
 Data: `db.js` (`openStore(DATA_DIR)`, `SQUAD_DATA_DIR`, default `./data`, git-ignored) opens `squad.db` (WAL, foreign keys, migrations
 by `user_version`); without better-sqlite3 the bridge exits at start telling to run `npm install` (`driverError`). **The database is
@@ -159,7 +159,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   (hooked in `chatPush`/`chatSettle`/`chatFooter`, 800 ms) and `chatFlush` (beacon on `pagehide`) save it to the database.
   Every chat turn runs with `CHAT_RUN` over `runOptionsFor` (`tools:[]`, `permissionMode:'dontAsk'`, `partial:true`); never
   `plan` (its planning flow made replies slow and the model wrote fake tool calls). `claude -p` never offers AskUserQuestion, so
-  an agent asks with `"ask":{question,options}` in the reply's ```json block (`COWRITE_SYSTEM`/`AGENT_CHAT_SYSTEM`): `chatAsk`
+  an agent asks with `"ask":{question,options}` in the reply's ```json block (`coWriteSystem()`/`agentChatSystem()`): `chatAsk`
   turns it into `id:'ask'` buttons (`agentChatChoose` sends the pick back as the person's message; typing also answers).
   `chatStream` grows one live bubble from the text deltas (hidden from ```json on) and `chatSettle` fills it at the end.
   Both chat headers show the effective model (`coWriterModel`) and an effort chip (`effortChipHTML`: 5-bar meter; the model's
@@ -259,7 +259,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   to the exported `.claude/agents/*.md` frontmatter (`agentMarkdown`) and to the CLAUDE.md command-chain table.
 - SOUL: `src/souls.js` (`AGENT_SOULS` per catalog codename + `GENERIC_SOUL`) gives each agent `soul`/`hellos` (greeting variations, one picked at random per chat)
   (`defaultSoul`); it shapes the chat tone and greeting (`soulBlock`, `feGreeting`) and is exported (`soulMarkdown`).
-  Tone rules for every agent chat: human, no catchphrases, no dashes (`soulBlock`, `AGENT_CHAT_SYSTEM`, `COWRITE_SYSTEM`), and
+  Tone rules for every agent chat: human, no catchphrases, no dashes (`soulBlock`, `agentChatSystem()`, `coWriteSystem()`), and
   `chatClean` strips dashes from reply bubbles. Changing a catalog soul/greeting list: keep the earlier version's `soulHash` /
   `helloPrint` fingerprint in `SOUL_PREV` / `SOUL_HELLOS_PREV` so unedited agents migrate (`normalizeSoul`, `normalizeHellos`).
 - Guidelines (conventions): catalog in `src/conventions.js` (`CONVENTION_FAMILIES` with ≥4 base
@@ -293,7 +293,7 @@ project is complete so the demo still runs.
 goes `planning` → `awaiting` → `running` (`runControl()` gives the run buttons their label: Planning / Approve plan / Pause /
 Resume; `launchNext`/`scheduleStep` only move in `running`):
 - `beginPlan` opens the room and runs `planWithCommander` over the scope's pending features (backlog/ready/blocked). Live: one
-  `claude -p` of the commander (`CHAT_RUN`, `COMMANDER_PLAN_SYSTEM`, `commanderPlanPrompt` with `routeFor` suggestions) streams its
+  `claude -p` of the commander (`CHAT_RUN`, `commanderPlanSystem()`, `commanderPlanPrompt` with `routeFor` suggestions) streams its
   message and ends with ```json `{"plan":[{feature,route:[CODENAMES],briefs:{CODENAME:text}}]}` (a bare object is accepted too);
   `validatePlan` keeps squad members only (never the commander) and falls back to `routeFor` per feature, or wholly with a note.
   Demo: `routeFor` + `defaultBrief`.
@@ -324,14 +324,14 @@ Resume; `launchNext`/`scheduleStep` only move in `running`):
   office (`officeLive()`): `simulationStep` plays them all in one tick (same timing as before); watched: one beat per
   `scheduleStep(cb, ms)`, and in the demo `scheduleStep` also waits (at most 9 s) for `officeSettled()` so the walks complete.
 - Live steps use `stepRunOptions(a,p)` = `runOptionsFor` + `agents` from `squadSubagents` (every other squad member keyed by
-  `agentSlug`, own prompt + `CALLED_AGENT_SYSTEM`, tools, model, effort; no `Agent`, so no nesting) + `forwardSubagents`, and add
+  `agentSlug`, own prompt + `calledAgentSystem()`, tools, model, effort; no `Agent`, so no nesting) + `forwardSubagents`, and add
   `Agent` to `tools`/`allowedTools`. `buildStepPrompt` adds the commander's instruction and the colleagues list. `roomEvent` maps
   the stream: text → bubbles, tool_use → chips (`toolActivity`), `Agent` → call card (`roomCalling`), subagent messages
   (`parent_tool_use_id`) → thread, tool_result → the card's answer. Chats never get agents.
 - Individual spawn (`spawnAgent`, `kind:'spawn'`) skips the commander but runs in the room too.
 "Distribute features" (`openDistribution`, deterministic `routeFor` plan, `applyPlan`) still exists for planning by hand, and
 `launchNext` only picks features of `runner.sprintId`. The export orders features sprint by sprint,
-adds `sprint:` to each `spec.md`, a Sprints section to `scope.md` and `/executar-sprint`.
+adds `sprint:` to each `spec.md`, a Sprints section to `scope.md` and `/run-sprint` (`/executar-sprint` in `pt-BR`).
 
 **`src/city.js` (`MapNetwork`).** Three.js scene with two views sharing the same agents: a hexagonal
 city (perspective camera) and an isometric office with desks (orthographic). HTML markers/cards are
