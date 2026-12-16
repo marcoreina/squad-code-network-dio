@@ -150,7 +150,29 @@ function openStore(dataDir) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
-  if (db.pragma('user_version', { simple: true }) < 1) db.transaction(() => { db.exec(schema()); db.pragma('user_version = 1'); })();
+  const ver = db.pragma('user_version', { simple: true });
+  if (ver < 1) {
+    db.transaction(() => { db.exec(schema()); db.pragma('user_version = 2'); })();
+  } else if (ver < 2) {
+    const adrMap = { Proposto: 'Proposed', Aceito: 'Accepted', Rejeitado: 'Rejected', Depreciado: 'Deprecated', Descartado: 'Deprecated', 'Substituído': 'Superseded' };
+    db.transaction(() => {
+      db.prepare("UPDATE snapshots SET origin = 'disk' WHERE origin = 'disco'").run();
+      db.prepare("UPDATE snapshots SET origin = 'browser' WHERE origin = 'navegador'").run();
+      db.prepare("UPDATE snapshots SET origin = 'migration' WHERE origin = 'migração'").run();
+      const updAdr = db.prepare('UPDATE adrs SET h = ?, data = ? WHERE rid = ?');
+      for (const row of db.prepare('SELECT rid, data FROM adrs').all()) {
+        try {
+          const obj = JSON.parse(row.data);
+          if (obj && typeof obj === 'object' && adrMap[obj.status]) {
+            obj.status = adrMap[obj.status];
+            const next = JSON.stringify(obj);
+            updAdr.run(hash(next), next, row.rid);
+          }
+        } catch {}
+      }
+      db.pragma('user_version = 2');
+    })();
+  }
 
   const q = {
     metaGet: db.prepare('SELECT value FROM meta WHERE key = ?').pluck(),
@@ -248,7 +270,7 @@ function openStore(dataDir) {
       const stats = { changes: 0 };
       syncRoot(ws, stats);
       if (!stats.changes) return { ok: true, rev, savedAt: q.metaGet.get('savedAt') || '', path: file, changes: 0, unchanged: true };
-      if (before) { insertSnapshot(before, 'disco', rev); snapshotTaken = true; }
+      if (before) { insertSnapshot(before, 'disk', rev); snapshotTaken = true; }
       const next = crypto.randomBytes(8).toString('hex'), savedAt = nowISO();
       setMeta('rev', next); setMeta('savedAt', savedAt);
       return { ok: true, rev: next, savedAt, path: file, changes: stats.changes, unchanged: false };
@@ -261,7 +283,7 @@ function openStore(dataDir) {
     return info;
   }
   /** A browser copy that lost to the saved version (or a stale page's last state): kept as a version, never discarded. */
-  function backupWorkspace(ws) { checkWorkspace(ws); return insertSnapshot(JSON.stringify(ws), 'navegador', ''); }
+  function backupWorkspace(ws) { checkWorkspace(ws); return insertSnapshot(JSON.stringify(ws), 'browser', ''); }
   const listSnapshots = () => q.snapList.all();
   function getSnapshot(id) {
     const blob = q.snapGet.get(Number(id));
@@ -286,11 +308,11 @@ function openStore(dataDir) {
         try {
           const t = fs.readFileSync(path.join(backups, f), 'utf8'); JSON.parse(t);
           const m = f.match(/^workspace-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z(?:-(\w+))?\.json$/);
-          insertSnapshot(t, m?.[6] === 'navegador' ? 'navegador' : 'disco', '', m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z` : nowISO());
+          insertSnapshot(t, m?.[6] === 'navegador' || m?.[6] === 'browser' ? 'browser' : 'disk', '', m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z` : nowISO());
           versions++;
         } catch {}
       }
-      insertSnapshot(JSON.stringify(ws), 'migração', rev);
+      insertSnapshot(JSON.stringify(ws), 'migration', rev);
     }).immediate();
     fs.mkdirSync(legacyDir, { recursive: true });
     for (const name of ['workspace.json', 'workspace.json.bak', 'backups']) {

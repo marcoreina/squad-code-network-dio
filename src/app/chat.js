@@ -1,5 +1,5 @@
 import { BRIDGE_TOKEN, bridgeFetch, liveMode, runMeta, runOptionsFor, runtime, streamRun } from './bridge.js';
-import { ADR_STATUS, SCOPES, roleLabel } from './catalog.js';
+import { ADR_STATUS, SCOPES, normalizeAdrStatus, roleLabel } from './catalog.js';
 import { agentSystemPrompt } from './conventions-ui.js';
 import { $, $$, E, clock, clone, id, renderMarkdown, toast } from './dom.js';
 import { icon } from './icons.js';
@@ -510,8 +510,7 @@ export function docWriteChanges(c,def,data,meta={}){
   const raw=data[f.field],v=f.list?lines(raw):typeof raw==='string'?raw.trim():null,el=document.getElementById(f.id);if(v===null||!el||el.value.trim()===v)continue;changes.push({field:f.field,value:v.slice(0,f.max||8000)});
  }
  if(def.adrs&&Array.isArray(data.adrs)){
-  const adrNorm=s=>{const x=String(s||'').trim();if(ADR_STATUS.includes(x))return x;return({proposto:'Proposto',proposed:'Proposto',aceito:'Aceito',accepted:'Aceito',substituido:'Substituído','substituído':'Substituído',superseded:'Substituído',descartado:'Descartado',deprecated:'Descartado'})[x.toLowerCase()]||'';};
-  const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:adrNorm(x.status),content:String(x.content||'').trim().slice(0,12000)}));
+  const v=data.adrs.filter(x=>x&&typeof x==='object'&&String(x.title||x.ref||'').trim()).slice(0,50).map(x=>({ref:String(x.ref||'').trim(),title:String(x.title||'').trim().slice(0,120),status:normalizeAdrStatus(x.status),content:String(x.content||'').trim().slice(0,12000)}));
   if(v.length){
    if(owns({owner:'adr'}))changes.push({field:'adrs',value:v});
    else if(Array.isArray(meta.rejected))meta.rejected.push({field:'adrs',owner:docOwner({owner:'adr'},c)});
@@ -543,7 +542,7 @@ export function applyDocAdrs(items){
  const list=$('#docAdrList');if(!list)return;const hit=[];
  for(const x of items){const n=parseInt(x.ref.match(/\d+/)?.[0],10),b=n>0?list.children[n-1]:null;
   if(b){if(x.title)b.querySelector('[name=adrTitle]').value=x.title;if(x.status)b.querySelector('[name=adrStatus]').value=x.status;if(x.content)b.querySelector('[name=adrContent]').value=x.content;hit.push(b);}
-  else if(x.title&&list.children.length<50){list.insertAdjacentHTML('beforeend',adrBlockHTML({id:id('adr'),title:x.title,status:x.status||'Proposto',content:x.content||adrSkeleton()},list.children.length));hit.push(list.lastElementChild);}}
+  else if(x.title&&list.children.length<50){list.insertAdjacentHTML('beforeend',adrBlockHTML({id:id('adr'),title:x.title,status:x.status||'Proposed',content:x.content||adrSkeleton()},list.children.length));hit.push(list.lastElementChild);}}
  renumberAdrs(list);hit.forEach(b=>{b.classList.remove('fe-updated');void b.offsetWidth;b.classList.add('fe-updated');setTimeout(()=>b.classList.remove('fe-updated'),1800);});
  hit[0]?.scrollIntoView({block:'nearest',behavior:feReduced()?'auto':'smooth'});
 }

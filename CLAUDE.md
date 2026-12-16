@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SQUAD/CODE is a single-page web app for organizing a squad of software-development
 agents (commander, ADR/PRD scouts, operators) that execute features through headless Claude
-Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, and Markdown/ZIP exports are localized via `src/app/i18n.js` (`settings.lang`, supporting `en` and `pt-BR`; defaults to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`), and bridge/SQLite errors are in English; seed data and embedded catalogs remain pt-BR until `T3-4`. Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, and Markdown/ZIP exports are localized via `src/app/i18n.js` (`settings.lang`, supporting `en` and `pt-BR`; defaults to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`), while bridge/SQLite errors, embedded catalogs (`catalog.js`, `souls.js`, `conventions.js`), seed workspace, assets, and canonical stored enums (`ADR_STATUS`, snapshot origins via SQLite `user_version = 2` migration) are in English with backward-compatible migrations for legacy workspaces. Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
 
 ## Commands
 
@@ -41,7 +41,7 @@ Consequences:
   `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via setters exported from
   `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
-  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `claudeModelGroups`,
+  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `migrateCatalogAgents`, `claudeModelGroups`,
   `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`, `modelFieldHTML`,
   `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
   `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `t`, `lang`,
@@ -91,8 +91,8 @@ Contract kept from the file version: `serveIndex` injects `<script type="applica
 workspace, error, setup}`, every `<` escaped, function replacement because the text may hold `$&`); `GET /api/workspace` (`?meta=1` without
 the workspace), `PUT /api/workspace?base=<rev>` (64 MB; a stale `base` gets 409 unless `force=1`; returns `changes`/`unchanged`; `rev`
 is 16 random hex per changing write), `POST /api/workspace/backups`. **Versions** (`snapshots`, deflated JSON, newest 30): the previous
-workspace on the first changing write of each bridge start and on `force`, browser copies (`navegador`), the migration; `GET
-/api/workspace/snapshots[/:id]`. On first start a `data/workspace.json` (+ `backups/*.json`) is imported (rev = sha1-16 of the file
+workspace on the first changing write of each bridge start and on `force`, browser copies (`browser`), the migration (`migration`); `GET
+/api/workspace/snapshots[/:id]`. SQLite `user_version = 2` migrates v1 Portuguese snapshot origins (`disco`/`navegador`/`migração`) and ADR statuses (`Proposto`/`Aceito`/`Rejeitado`/`Depreciado`/`Substituído`) to canonical English keys. On first start a `data/workspace.json` (+ `backups/*.json`) is imported (rev = sha1-16 of the file
 text, so browsers still match) and the files move to `data/legacy-json/`. A second tag `#squad-memory` carries `{rooms, chats}` (last
 200 room messages per project; `sweep` first drops chats/rooms of features, agents or projects that no longer exist). `POST
 /api/rooms/:projectId` `{seq, upserts, removes}` (ids `rm<n>`, texts cut to the room's limits, 800 kept); `PUT|DELETE
@@ -238,7 +238,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   rows), which re-renders never replay. Dragging a row onto
   another sprint (`moveFeatureToSprint`) keeps route and status, the editor's SPRINT select goes through `saveFeature` (resets
   the route). `currentSprint` = first sprint with a feature not done.
-- Project setup: every operation's first feature is **F00 Setup do projeto** (`feature.setup === true`, scope `setup` → architect,
+- Project setup: every operation's first feature is **F00 Project setup** (`feature.setup === true`, scope `setup` → architect,
   backend, frontend, qa; `SETUP_FEATURE`, `SETUP_BRIEF`). `ensureSetup(p)` keeps it first in `p.features`, in the first sprint, with
   no dependencies, and puts it in every other feature's `dependencies` (ready ones become blocked until it is done), so nothing else
   runs before it is approved. It runs in `createOperation`, `saveProject`, `saveFeature` and `normalizeWorkspace` (older workspaces
@@ -271,7 +271,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   `CONV_STYLE_SUGGEST` (conventions.js) maps family → style subsets (shown first in the picker); `codeStyleKeys(a)` refines it
   by specialty, and `defaultConventions` gives them to every catalog/new agent (plus the preset's own `conv.subsets`).
   `docs/standards/coding-style.md` exports the `style` group.
-- Catalog prompts (`ROLES[*].prompt`, preset `style`, the `presetPrompt` specialty suffix) are Portuguese and describe the role
+- Catalog prompts (`ROLES[*].prompt`, preset `style`, the `presetPrompt` specialty suffix) are English and describe the role
   only. `migrateCatalogAgents` (a top-level call after the catalog, since `normalizeWorkspace` runs before `AGENT_PRESETS` exists;
   also on import) moves prompts still equal to an earlier catalog version (`PROMPT_PREV`: `soulHash` → `role:`/`preset:`) to the
   current text, and once per workspace (`settings.catalogVersion` < 2, persisted) adds the stack's style subsets to unedited

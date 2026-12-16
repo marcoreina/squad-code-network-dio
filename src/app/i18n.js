@@ -48,7 +48,11 @@ export const stageLabel = k => (k && Object.hasOwn(STRINGS.en, `stage.${k}`) ? t
 export const stageShort = k => (k && Object.hasOwn(STRINGS.en, `stage.${k}.short`) ? t(`stage.${k}.short`) : String(k || '').toUpperCase());
 export const effortLabel = e => t(`effort.${e || 'default'}`);
 export const effortDesc = e => t(`effort.${e || 'default'}.desc`);
-export const adrStatusLabel = s => (s && Object.hasOwn(STRINGS.en, `adrStatus.${s}`) ? t(`adrStatus.${s}`) : String(s || ''));
+const LEGACY_ADR_STATUS = { Proposto: 'Proposed', Aceito: 'Accepted', Rejeitado: 'Rejected', Depreciado: 'Deprecated', Descartado: 'Deprecated', Substituído: 'Superseded' };
+export const adrStatusLabel = s => {
+  const k = LEGACY_ADR_STATUS[s] || s;
+  return k && Object.hasOwn(STRINGS.en, `adrStatus.${k}`) ? t(`adrStatus.${k}`) : String(s || '');
+};
 export const slotLabel = slot => (slot && Object.hasOwn(STRINGS.en, `slot.${slot}`) ? t(`slot.${slot}`) : String(slot || ''));
 export const opCatLabel = k => (k && Object.hasOwn(STRINGS.en, `opCat.${k}`) ? t(`opCat.${k}`) : String(k || ''));
 export const opCatDesc = k => (k && Object.hasOwn(STRINGS.en, `opCat.${k}.desc`) ? t(`opCat.${k}.desc`) : '');

@@ -9,6 +9,11 @@ import { bundleApp } from '../scripts/build.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
+const EMBEDDED_PORTRAITS = (() => {
+  const ctx = { PORTRAITS: {}, AVATARS: [] };
+  vm.runInNewContext(readFileSync(path.join(ROOT, 'src/avatars.js'), 'utf8'), ctx, { filename: 'src/avatars.js' });
+  return ctx.PORTRAITS;
+})();
 
 function makeElement(tag = 'div', id = '') {
   const classes = new Set();
@@ -144,7 +149,7 @@ function loadApp({ immediateTimers = false } = {}) {
     innerWidth: 1600,
     innerHeight: 900,
     fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }),
-    PORTRAITS: { commander: 'data:image/jpeg;base64,AA==' },
+    PORTRAITS: { commander: 'data:image/jpeg;base64,AA==', ...EMBEDDED_PORTRAITS },
     AVATARS: [],
     MapNetwork,
     document,
@@ -159,7 +164,11 @@ function loadApp({ immediateTimers = false } = {}) {
   vm.runInContext(APP_BUNDLE, ctx, { filename: 'src/app/main.js (bundled)' });
   vm.runInContext(
     `globalThis.__exports = {
+      ROLES,
       CLAUDE_MODELS,
+      TEMPLATE_AVATARS,
+      PORTRAITS,
+      migrateCatalogAgents,
       claudeModelGroups: typeof claudeModelGroups === 'function' ? claudeModelGroups : null,
       setClaudeModels: typeof setClaudeModels === 'function' ? setClaudeModels : null,
       modelInfo,
@@ -662,6 +671,7 @@ test('i18n dictionaries have identical keys, matching placeholders, and cover ev
   assert.equal(i18n.scopeLabel('setup'), 'Project setup');
   assert.equal(i18n.priorityLabel('P0'), 'P0 / Essential');
   assert.equal(i18n.roleName('commander'), 'Commander');
+  assert.equal(i18n.adrStatusLabel('Proposed'), 'Proposed');
   assert.equal(i18n.adrStatusLabel('Proposto'), 'Proposed');
   assert.equal(i18n.slotLabel('prd'), 'PRD SCOUT');
   assert.equal(i18n.opCatLabel('dba'), 'Databases');
@@ -674,6 +684,7 @@ test('i18n dictionaries have identical keys, matching placeholders, and cover ev
   assert.equal(i18n.scopeLabel('setup'), 'Setup do projeto');
   assert.equal(i18n.priorityLabel('P0'), 'P0 / Essencial');
   assert.equal(i18n.roleName('commander'), 'Comandante');
+  assert.equal(i18n.adrStatusLabel('Proposed'), 'Proposto');
   assert.equal(i18n.adrStatusLabel('Proposto'), 'Proposto');
   assert.equal(i18n.slotLabel('prd'), 'RECONHECEDOR PRD');
   assert.equal(i18n.opCatLabel('dba'), 'Banco de Dados');
@@ -739,7 +750,7 @@ test('prompts, project exports, and ADR status normalization follow active langu
   assert.match(claudePt, /Responda em português do Brasil\./);
   assert.match(agentPt, /## Handoff[\s\S]*Responda em português do Brasil\./);
 
-  // docWriteChanges normalizes English ADR status names back to canonical ADR_STATUS keys
+  // docWriteChanges normalizes both English and legacy Portuguese ADR status names to canonical ADR_STATUS keys
   const adrAgent = state.agents.find(a => a.role === 'architect');
   const changes = app.docWriteChanges(
     { group: [adrAgent.id] },
@@ -750,14 +761,16 @@ test('prompts, project exports, and ADR status normalization follow active langu
         { title: 'Drop Mongo', status: 'Deprecated', content: '## Context\nOld' },
         { title: 'New Queue', status: 'Proposed', content: '## Context\nAsync' },
         { title: 'Old Cache', status: 'Superseded', content: '## Context\nLegacy' },
+        { title: 'Legacy PT', status: 'Aceito', content: '## Context\nPT' },
+        { title: 'Legacy Rej', status: 'Rejeitado', content: '## Context\nNo' },
       ],
     },
     { agent: adrAgent },
   );
   assert.equal(changes.length, 1);
   assert.deepEqual(
-    changes[0].value.map(x => x.status),
-    ['Aceito', 'Descartado', 'Proposto', 'Substituído'],
+    Array.from(changes[0].value, x => x.status),
+    ['Accepted', 'Deprecated', 'Proposed', 'Superseded', 'Accepted', 'Rejected'],
   );
   app.setLang('en');
 });
@@ -832,4 +845,61 @@ test('normalizeWorkspace throws localized import validation errors in en and pt-
   }
   app.setLang('en');
 });
+
+test('English catalogs, seed workspace, renamed avatars, localized fallbacks, and legacy workspace migrations work cleanly', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const project = state.projects[0];
+
+  // Seed workspace is English with canonical English ADR status
+  assert.equal(project.features[0].title, 'Project setup');
+  assert.equal(project.adrs[0].status, 'Accepted');
+  assert.match(project.briefing, /e-commerce platform/);
+  assert.match(project.logs[0].message, /Sample workspace loaded/);
+
+  // Every TEMPLATE_AVATARS entry resolves to an embedded PORTRAITS data URL (including renamed assets)
+  for (const [codename, key] of Object.entries(app.TEMPLATE_AVATARS)) {
+    assert.ok(app.PORTRAITS[key], `TEMPLATE_AVATARS[${codename}] -> "${key}" missing from PORTRAITS`);
+  }
+  assert.equal(app.TEMPLATE_AVATARS.BLUEPRINT, 'avatar-reviewer');
+  assert.equal(app.TEMPLATE_AVATARS.AEGIS, 'avatar-haven');
+  assert.equal(app.TEMPLATE_AVATARS.JACK, 'avatar-jack');
+  assert.equal(app.TEMPLATE_AVATARS.GUIDE, 'avatar-wayfarer');
+
+  // normalizeWorkspace localizes missing title/project name fallbacks and migrates legacy ADR status + retired presets + v2 Portuguese prompts/souls
+  const legacy = JSON.parse(JSON.stringify(state));
+  legacy.projects[0].name = '';
+  legacy.projects[0].features[1].title = '';
+  legacy.projects[0].adrs = [
+    { id: 'adr-pt-1', title: 'PT ADR', status: 'Aceito', content: '## Context' },
+    { id: 'adr-pt-2', title: 'PT ADR 2', status: 'Substituído', content: '## Context' },
+  ];
+  legacy.agents[0].name = 'ABELHA-RAINHA';
+  legacy.agents[0].template = 'ABELHA-RAINHA';
+  legacy.agents[0].prompt = 'Você é o comandante de desenvolvimento. Leia o briefing do projeto, decomponha as features em trabalho verificável, atribua os especialistas certos, respeite as dependências e mantenha os handoffs concisos. Exponha os bloqueios. Não invente resultados de execução. Exija aprovação humana antes de marcar uma feature como concluída.';
+  legacy.agents[0].soul = 'Coordenadora calorosa e agregadora. Pensa em várias frentes ao mesmo tempo e gosta de ver todo mundo andando junto. Fala no plural, celebra as entregas do time e divide o trabalho em partes que avançam em paralelo. Sempre de prontidão para reorganizar as tarefas quando algo muda.';
+  legacy.agents[0].hellos = ['Oi! Que bom te ver. O que a gente precisa entregar agora? Já vou pensando em como dividir entre o time 🙂', 'Olá! Me conta o que está na mesa, que eu vejo o que dá para tocar em paralelo.', 'Oi, tudo certo? Me passa a ideia e eu organizo quem pega o quê na squad.'];
+  // User-customized prompt must stay untouched
+  legacy.agents[1].prompt = 'Custom user prompt that must never be overwritten.';
+
+  app.setLang('en');
+  const normEn = app.normalizeWorkspace(legacy);
+  assert.equal(normEn.projects[0].name, 'New project');
+  assert.equal(normEn.projects[0].features[1].title, 'Untitled');
+  assert.deepEqual(Array.from(normEn.projects[0].adrs, a => a.status), ['Accepted', 'Superseded']);
+  assert.equal(normEn.agents[0].name, 'QUEEN BEE');
+  assert.equal(normEn.agents[0].template, 'QUEEN BEE');
+  assert.match(normEn.agents[0].soul, /Warm, unifying coordinator/);
+  assert.match(normEn.agents[0].hellos[0], /Great to see you/);
+  assert.equal(app.migrateCatalogAgents(normEn), true);
+  assert.equal(normEn.agents[0].prompt, app.ROLES.commander.prompt);
+  assert.equal(normEn.agents[1].prompt, 'Custom user prompt that must never be overwritten.');
+
+  app.setLang('pt-BR');
+  const normPt = app.normalizeWorkspace(legacy);
+  assert.equal(normPt.projects[0].name, 'Novo projeto');
+  assert.equal(normPt.projects[0].features[1].title, 'Sem título');
+  app.setLang('en');
+});
+
 

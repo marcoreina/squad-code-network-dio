@@ -1,5 +1,5 @@
 import { BRIDGE_TOKEN, bridgeFetch, checkBridge, commandPreviewHTML, liveMode, loadClaudeModels, refreshCommandPreview, runTag, runtime } from './bridge.js';
-import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, migrateCatalogAgents, presetByName, roleLabel, roleOf, roleOptions, roleShort, templatePortrait } from './catalog.js';
+import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, migrateCatalogAgents, normalizeAdrStatus, presetByName, roleLabel, roleOf, roleOptions, roleShort, templatePortrait } from './catalog.js';
 import { FE_MD, agentChatStop, chatFamily, docAgentButton, docAgents, docChatStop, featureChatStop, openAgentTeams, openFeatureEditor, teamsCtaHTML, teamsPowerOff } from './chat.js';
 import { conventionFamilyOf, conventionsPaneHTML, defaultConventions, refreshConvTemplates, updateConvPreview } from './conventions-ui.js';
 import { $, $$, E, clock, clone, download, flashTransmission, id, money, nowISO, pad, toast } from './dom.js';
@@ -242,7 +242,7 @@ export function saveProject(form){
  if(!guardMutation())return;const isNew=!!ui.opsNew,d=new FormData(form),p=isNew?ui.opsNew:clone(project()),name=String(d.get('name')||'').trim(),briefing=String(d.get('briefing')||'').trim(),sq=squadById(d.get('squadId'));
  if(!name){$('#projectName').focus();return toast(t('ops.errName'),'error');}if(!sq)return toast(t('ops.errPickSquad'),'error');{const miss=squadMissing(sq,false);if(miss.length)return toast(t('ops.errSquadIncompleteStudio',{name:sq.name,list:miss.join(', ')}),'error');}
  const adrIds=d.getAll('adrId'),adrStatus=d.getAll('adrStatus'),adrContent=d.getAll('adrContent'),today=new Date().toISOString().slice(0,10);
- const adrs=d.getAll('adrTitle').map((title,i)=>{const old=(p.adrs||[]).find(x=>x.id===adrIds[i]);return{id:String(adrIds[i]||id('adr')).slice(0,100),title:String(title).trim().slice(0,120),status:ADR_STATUS.includes(adrStatus[i])?adrStatus[i]:'Proposto',date:old?.date||today,content:String(adrContent[i]||'').trim().slice(0,12000)};}).filter(x=>x.title).slice(0,50);
+ const adrs=d.getAll('adrTitle').map((title,i)=>{const old=(p.adrs||[]).find(x=>x.id===adrIds[i]);return{id:String(adrIds[i]||id('adr')).slice(0,100),title:String(title).trim().slice(0,120),status:normalizeAdrStatus(adrStatus[i],'Proposed'),date:old?.date||today,content:String(adrContent[i]||'').trim().slice(0,12000)};}).filter(x=>x.title).slice(0,50);
  const txt=(k,n)=>String(d.get(k)||'').trim().slice(0,n);
  Object.assign(p,{name,briefing,vision:txt('vision',8000),scopeIn:txt('scopeIn',8000),scopeOut:txt('scopeOut',8000),glossary:txt('glossary',8000),architecture:txt('architecture',12000),adrs});applySquad(p,sq);
  if(isNew){p.folder=projectFolderName(p,state.projects.map(x=>x.folder));const lines=String(d.get('features')||'').split('\n').map(s=>s.trim()).filter(Boolean);if(lines.length>100)return toast(t('ops.errFeaturesLimit'),'error');p.sprints=[createSprint(1)];p.features=lines.map((title,i)=>createFeature(title.slice(0,120),i+1,{sprintId:p.sprints[0].id}));ensureSetup(p);state.projects.push(p);}else state.projects[state.projects.findIndex(x=>x.id===p.id)]=p;
@@ -420,7 +420,7 @@ export async function dbSetupImport(file){
  let raw;try{raw=JSON.parse(await file.text());}catch{return toast(t('settings.restore.invalid'),'error');}
  dbSetupCreate(raw,'import');
 }
-export const VERSION_ORIGIN={disco:'settings.versions.origin.disco','navegador':'settings.versions.origin.navegador','migração':'settings.versions.origin.migracao'};
+export const VERSION_ORIGIN={disk:'settings.versions.origin.disk',browser:'settings.versions.origin.browser',migration:'settings.versions.origin.migration',disco:'settings.versions.origin.disk',navegador:'settings.versions.origin.browser','migração':'settings.versions.origin.migration'};
 export const versionWhen=at=>new Date(at).toLocaleString(lang(),{dateStyle:'short',timeStyle:'short'});
 export function versionsHTML(list){return list.length?list.map(v=>{const origin=VERSION_ORIGIN[v.origin]?t(VERSION_ORIGIN[v.origin]):v.origin;return`<div class="ws-version"><div><strong>${E(versionWhen(v.createdAt))}</strong><span>${E(t('settings.versions.meta',{origin,projects:v.projects??'?',agents:v.agents??'?'}))}</span>${v.label?`<small>${E(v.label)}</small>`:''}</div><button class="btn sm" data-action="ws-restore" data-id="${E(v.id)}" ${runner?'disabled':''}>${icon('upload')}${E(t('settings.versions.restore'))}</button></div>`;}).join(''):`<span class="hint">${E(t('settings.versions.empty'))}</span>`;}
 export async function loadVersions(){

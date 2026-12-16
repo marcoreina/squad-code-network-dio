@@ -22,7 +22,7 @@ export function codeStyleKeys(a){
  if(fam==='mobile')return /flutter|dart/.test(txt)?['style-dart']:/react/.test(txt)?['style-ts']:/swift|ios/.test(txt)?['style-swift']:/kotlin|android/.test(txt)?['style-kotlin']:[];
  if(fam==='dba')return /mongo/.test(txt)?['style-js']:/redis/.test(txt)?[]:['style-sql'];
  if(fam==='devops')return /terraform|iac/.test(txt)?['style-hcl','style-shell']:/docker|kubernetes|ci\/cd|\bgit\b/.test(txt)?['style-yaml','style-shell']:['style-shell'];
- if(fam==='qa'&&/acessib|a11y|\beye\b/.test(txt))return[];
+ if(fam==='qa'&&/accessib|acessib|a11y|\beye\b/.test(txt))return[];
  if(fam==='data')return /kafka|stream/.test(txt)?[]:/analytics|\bbi\b/.test(txt)?['style-sql']:['style-sql','style-python'];
  return[...(CONV_STYLE_SUGGEST[fam]||[])];
 }
