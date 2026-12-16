@@ -4,7 +4,7 @@ import { conventionFamilyOf, defaultConventions } from './conventions-ui.js';
 import { $, id, nowISO, pad, slugOf, toast } from './dom.js';
 import { placeAgents, placeDesks, sanitizeLinks, validDesk, validHex } from './grid.js';
 import { AGENT_ICONS, icon } from './icons.js';
-import { applyShellI18n, normalizeLang, setLang } from './i18n.js';
+import { applyShellI18n, lang, normalizeLang, setLang, t } from './i18n.js';
 import { roomOf } from './runner.js';
 import { squadById, squadDraft } from './squads.js';
 import { openDbSetup, render } from './views.js';
@@ -123,13 +123,20 @@ export const STORE_DISK=STORE+'.disk';
 export const diskSync={on:false,rev:'',path:'',savedAt:'',status:'',error:'',last:'',json:null,timer:null,busy:false,again:false,force:false,backup:null,notice:'',fromDisk:false,setup:false,localCopy:null};
 export function wsActivity(w){let t=0;const at=v=>{const n=Date.parse(v);if(n>t)t=n;};for(const p of Array.isArray(w?.projects)?w.projects:[]){at(p?.createdAt);(Array.isArray(p?.logs)?p.logs:[]).forEach(l=>at(l?.at));(Array.isArray(p?.features)?p.features:[]).forEach(f=>(Array.isArray(f?.outputs)?f.outputs:[]).forEach(o=>at(o?.at)));}(Array.isArray(w?.squads)?w.squads:[]).forEach(q=>at(q?.createdAt));return t;}
 export let state,storageAvailable=true,loadNotice='';
-export function setState(next){state=next;setLang(state?.settings?.lang);applyShellI18n();}
+export function invalidateUiShells(){
+ for(const k of Object.keys(opsSig))delete opsSig[k];
+ if(typeof document==='undefined')return;
+ for(const sel of ['#projectsView','#squadsView','#opsChat']){const el=$(sel);if(el)el.innerHTML='';}
+ if(ui?.opsChat)ui.opsChat.pid='';
+}
+export function setState(next){const prev=lang();state=next;setLang(state?.settings?.lang);if(lang()!==prev)invalidateUiShells();applyShellI18n();}
 export function setStorageAvailable(v){storageAvailable=v;}
 export function setLoadNotice(v){loadNotice=v;}
 export function setRunner(next){runner=next;}
 export function setTimer(next){timer=next;}
 export let bootMemory=null;
 export function initState(){
+let bootNotice=null,syncNoticeKey='';
 {
  const el=document.getElementById('squad-disk');let tag=null;try{tag=el?JSON.parse(el.textContent):null;}catch{}el?.remove();
  let saved=null,meta=null,local=null;try{saved=localStorage.getItem(STORE);meta=JSON.parse(localStorage.getItem(STORE_DISK)||'null');}catch{}if(saved)try{local=JSON.parse(saved);}catch{}
@@ -139,29 +146,34 @@ export function initState(){
  if(tag?.setup){Object.assign(diskSync,{setup:true,path:String(tag.path||''),localCopy:local});raw=null;}
  else if(tag){
   Object.assign(diskSync,{on:true,rev:String(tag.rev||''),path:String(tag.path||''),savedAt:String(tag.savedAt||'')});
-  if(tag.error)loadNotice=`Não foi possível ler o workspace salvo no banco local. ${tag.error}`;
+  if(tag.error)bootNotice=['disk.loadReadErr',{error:tag.error}];
   if(!disk||!local)raw=disk||local;
   else if(JSON.stringify(disk)===saved||meta&&!meta.pending)raw=disk;
   else if(!(meta?.pending&&meta.rev===diskSync.rev)){
-   if(wsActivity(local)>wsActivity(disk)){diskSync.force=true;diskSync.notice='O workspace deste navegador era mais recente que o salvo no banco local e o substituiu. A versão anterior ficou em Versões salvas (Configurações > Workspace).';}
-   else{raw=disk;diskSync.backup=saved;diskSync.notice='Este navegador tinha outra versão do workspace. Carreguei a salva no banco local; a do navegador ficou em Versões salvas (Configurações > Workspace).';}
+   if(wsActivity(local)>wsActivity(disk)){diskSync.force=true;syncNoticeKey='disk.localNewer';}
+   else{raw=disk;diskSync.backup=saved;syncNoticeKey='disk.diskNewer';}
   }
  }
- for(const w of diskSync.setup?[]:[raw,raw===local?disk:local])if(w&&!state)try{state=normalizeWorkspace(w);raw=w;}catch(error){if(w===disk)Object.assign(diskSync,{force:true,backup:null,notice:''});else if(!tag)storageAvailable=false;loadNotice=`Não foi possível restaurar o workspace salvo ${w===disk?'no banco local':'neste navegador'} (${error.message}). Use Exportar para guardar seus dados.`;}
+ for(const w of diskSync.setup?[]:[raw,raw===local?disk:local])if(w&&!state)try{state=normalizeWorkspace(w);raw=w;}catch(error){if(w===disk)Object.assign(diskSync,{force:true,backup:null,notice:''});else if(!tag)storageAvailable=false;syncNoticeKey='';bootNotice=['disk.restoreErr',{whereKey:w===disk?'disk.whereDb':'disk.whereBrowser',error:error.message}];}
  if(!state){state=seedWorkspace();raw=null;}
  diskSync.fromDisk=!!raw&&raw===disk;
  // A saved workspace from before the setup rule gets its F00 on this load: written at once, so its id stays the same.
  diskSync.migrated=diskSync.fromDisk&&!disk.projects.every(p=>Array.isArray(p?.features)&&p.features.some(f=>f?.setup===true));
- if(raw?.projects?.some?.(p=>p?.features?.some?.(f=>f?.status==='running')))loadNotice=loadNotice||'A simulação anterior foi interrompida. As features voltaram para Prontas.';
+ if(raw?.projects?.some?.(p=>p?.features?.some?.(f=>f?.status==='running'))&&!bootNotice)bootNotice=['disk.interrupted'];
 }
 // Operation rooms and chats saved by the bridge (#squad-memory): rooms hydrate lazily in roomOf, chats fill ui right below.
 {const el=document.getElementById('squad-memory');try{bootMemory=el?JSON.parse(el.textContent):null;}catch{}el?.remove();}
-// Template agents keep no copy of their identity photo: a stored copy of the current or an earlier preset photo becomes "Automático" (it follows TEMPLATE_AVATARS).
+// Template agents keep no copy of their identity photo: a stored copy of the current or an earlier preset photo becomes "Automatic" (it follows TEMPLATE_AVATARS).
 state.agents.forEach(a=>{const k=templateAvatarKey(a);if(k&&a.image&&[TEMPLATE_AVATARS[k],...(TEMPLATE_AVATARS_V1[k]||[])].some(x=>PORTRAITS[x]===a.image))a.image='';});
 // Preset icons changed (ABELHA-RAINHA -> bee, ZERO -> slashed zero); agents still using the previous preset icon follow.
 [['ABELHA-RAINHA','queen','bee'],['ZERO','radio','zero'],['VANILLA','html','js'],['PIPELINE','flow','git'],['SCALPEL','check','flask'],['WARDEN','shield','bug']].forEach(([name,from,to])=>state.agents.forEach(a=>{if(a.name===name&&a.icon===from)a.icon=to;}));
  ui.selectedId=state.projects.find(p=>p.id===state.projectId)?.commanderId||state.agents[0]?.id;
  setLang(state.settings?.lang);
+ if(syncNoticeKey)diskSync.notice=t(syncNoticeKey);
+ if(bootNotice){
+  const [key,vars]=bootNotice;
+  loadNotice=vars?.whereKey?t(key,{where:t(vars.whereKey),error:vars.error}):t(key,vars);
+ }
 }
 export const ui={dismissedId:null,squadSel:null,squadDraft:null,squadPick:null,squadSlotPending:null,squadFlash:null,opsNew:null,opsFeature:null,opsFeatureDraft:null,opsPlan:null,opsFeatView:'list',opsLast:{scope:'fullstack',priority:'P1',sprintId:''},sprintOpen:{},selectedId:null,view:'home',lastView:'home',focus:false,modal:null,returnFocus:null,draft:null,pendingPlan:null,confirm:null,featureQuery:'',logFilter:'all',bridge:{online:false,checked:false,version:null,error:null,models:null,account:null,modelsAt:0},opsChat:{open:false,min:false,unread:0,pid:''},consoles:[],consoleId:null,settingsTab:'workspace',settingsScope:'user',settingsFile:null};
 if(bootMemory?.chats){ui.featureChats=bootMemory.chats.feature||{};ui.agentChats=bootMemory.chats.agent||{};ui.docChats=bootMemory.chats.doc||{};}
@@ -175,8 +187,8 @@ export const portrait=a=>a.image||autoPortrait(a);
 export const activeFeature=()=>runner?project().features.find(f=>f.id===runner.featureId):null;
 export const activeAgent=()=>activeFeature()?.currentAgentId;
 export const stageMeta=stage=>AGENT_STAGES[stage]||AGENT_STAGES.discovery;
-export function save(){if(diskSync.setup)return;const json=JSON.stringify(state);try{localStorage.setItem(STORE,json);storageAvailable=true;}catch(error){if(storageAvailable&&!diskSync.on)toast('Armazenamento cheio ou indisponível. Exporte o workspace antes de fechar.','error');storageAvailable=false;}diskQueue(json);updateStorage();}
-export function updateStorage(){const el=$('#storageState');if(!el)return;const off=diskSync.on&&diskSync.status==='error';el.innerHTML=!storageAvailable&&(!diskSync.on||off)?'SEM PERSISTÊNCIA <span>/</span> EXPORTE O WORKSPACE':off?`SALVO SÓ NO NAVEGADOR <span>/</span> ${diskSync.error==='token'?'RECARREGUE A PÁGINA':'DISCO INDISPONÍVEL'}`:'';}
+export function save(){if(diskSync.setup)return;const json=JSON.stringify(state);try{localStorage.setItem(STORE,json);storageAvailable=true;}catch(error){if(storageAvailable&&!diskSync.on)toast(t('storage.fullToast'),'error');storageAvailable=false;}diskQueue(json);updateStorage();}
+export function updateStorage(){const el=$('#storageState');if(!el)return;const off=diskSync.on&&diskSync.status==='error';el.innerHTML=!storageAvailable&&(!diskSync.on||off)?t('storage.none'):off?t('storage.browserOnly',{reason:t(diskSync.error==='token'?'storage.reloadPage':'storage.diskUnavailable')}):'';}
 // Disk writes (see diskSync): the latest JSON goes out 250 ms after the last save, one request at a time, built on diskSync.rev.
 export function diskMeta(pending){try{localStorage.setItem(STORE_DISK,JSON.stringify({rev:diskSync.rev,pending}));}catch{}}
 export function diskQueue(json){if(!diskSync.on||json===diskSync.last)return;diskSync.json=json;diskMeta(true);clearTimeout(diskSync.timer);diskSync.timer=setTimeout(diskFlush,250);}
@@ -190,13 +202,13 @@ export async function diskFlush(leaving=false){
   status=res.status;let body={};try{body=await res.json();}catch{}
   if(status===409)conflict=true;
   else{
-   if(!res.ok||body.ok===false)throw Error(body.error||`Bridge respondeu ${status}.`);
+   if(!res.ok||body.ok===false)throw Error(body.error||t('bridge.err.http',{status}));
    Object.assign(diskSync,{rev:body.rev,savedAt:body.savedAt,path:body.path||diskSync.path,last:json,status:'ok',error:'',force:false});diskMeta(diskSync.json!==json);
    if(diskSync.notice){toast(diskSync.notice);diskSync.notice='';}
   }
  }catch(error){
   const first=diskSync.status!=='error';diskSync.status='error';diskSync.error=status===401?'token':error.message;
-  if(first)toast(status===401?'O bridge foi reiniciado: recarregue a página para voltar a salvar no banco local. Até lá, as alterações ficam só neste navegador.':`Não foi possível salvar o workspace no banco local (${error.message}). As alterações ficam neste navegador e vão para o banco quando o bridge voltar.`,'error');
+  if(first)toast(status===401?t('disk.restarted'):t('disk.saveErr',{error:error.message}),'error');
   if(!leaving&&(!status||status>=500))diskSync.timer=setTimeout(diskFlush,10000);
  }finally{diskSync.busy=false;}
  updateStorage();
@@ -206,13 +218,13 @@ export async function diskFlush(leaving=false){
 // Another tab or window (or the bridge under another address) saved newer data. During a run this page keeps its data (the disk
 // version becomes a saved version); otherwise it takes the saved version and its own last state becomes a saved version.
 export async function diskConflict(json){
- if(runner){diskSync.force=true;diskSync.notice='Outra aba ou janela salvou este workspace durante a operação. Esta página manteve os dados dela; a outra versão ficou em Versões salvas (Configurações > Workspace).';return diskFlush();}
+ if(runner){diskSync.force=true;diskSync.notice=t('disk.conflictLive');return diskFlush();}
  diskSync.busy=true;
  try{
-  const d=await bridgeFetch('/api/workspace');if(!d.workspace)throw Error(d.error||'O workspace sumiu do banco local.');
+  const d=await bridgeFetch('/api/workspace');if(!d.workspace)throw Error(d.error||t('disk.missing'));
   await bridgeFetch('/api/workspace/backups',{method:'POST',body:json}).catch(()=>{});
-  adoptDisk(d);toast('Outra aba ou janela salvou este workspace. Carreguei essa versão; a desta página ficou em Versões salvas (Configurações > Workspace). Refaça a última alteração se ela não aparecer.','error');
- }catch(error){diskSync.status='error';diskSync.error=error.message;toast(`Não foi possível salvar o workspace no banco local: ${error.message}`,'error');}
+  adoptDisk(d);toast(t('disk.conflictAdopted'),'error');
+ }catch(error){diskSync.status='error';diskSync.error=error.message;toast(t('disk.saveFail',{error:error.message}),'error');}
  finally{diskSync.busy=false;updateStorage();}
 }
 // Takes the disk version as is: it counts as already saved (last), so it is not written back and other tabs stay current.
@@ -228,17 +240,17 @@ export async function diskRefresh(){
  const idle=()=>diskSync.on&&diskSync.status!=='error'&&!diskSync.busy&&!diskSync.timer&&(diskSync.json==null||diskSync.json===diskSync.last)&&!runner&&!document.hidden;
  if(!idle())return;
  try{const m=await bridgeFetch('/api/workspace?meta=1');if(!m.exists||m.rev===diskSync.rev||!idle())return;
-  const d=await bridgeFetch('/api/workspace');if(!d.workspace||!idle())return;adoptDisk(d);toast('Workspace atualizado com o que foi salvo em outra aba ou janela.');}
+  const d=await bridgeFetch('/api/workspace');if(!d.workspace||!idle())return;adoptDisk(d);toast(t('disk.refreshed'));}
  catch{}
 }
 export function log(message,type='system',agentId=null,p=project(),simulated=true){const entry={id:id('event'),at:nowISO(),agentId,type,message,simulated};p.logs.push(entry);if(p.logs.length>500)p.logs.splice(0,p.logs.length-500);return entry;}
-export function recordHandoff(from,to,feature,context,manual=false){project().handoffs.push({id:id('handoff'),at:nowISO(),from,to,featureId:feature.id,context,manual,simulated:true});if(project().handoffs.length>500)project().handoffs.shift();log(`${agentById(from)?.name||'ORIGEM'} > ${agentById(to)?.name||'DESTINO'} / ${feature.key}: ${manual?'handoff configurado':liveMode()?'resultado transferido ao próximo agente':'contexto simulado transferido'}.`,'handoff',from);}
-export function guardMutation(){if(runner){toast('Encerre a simulação antes de alterar o squad ou o plano.','error');return false;}return true;}
+export function recordHandoff(from,to,feature,context,manual=false){project().handoffs.push({id:id('handoff'),at:nowISO(),from,to,featureId:feature.id,context,manual,simulated:true});if(project().handoffs.length>500)project().handoffs.shift();log(t(manual?'log.handoffManual':liveMode()?'log.handoffLive':'log.handoffDemo',{from:agentById(from)?.name||t('log.sourceFallback'),to:agentById(to)?.name||t('log.targetFallback'),key:feature.key}),'handoff',from);}
+export function guardMutation(){if(runner){toast(t('disk.guardRunning'),'error');return false;}return true;}
 // Each project works in its own folder under the bridge's projects/ root. The name is set once, at creation: renaming keeps it.
 export function validFolder(v){return typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(v)&&!/^(con|prn|aux|nul|com\d|lpt\d)$/.test(v);}
 export function projectFolderName(p,taken=[]){const slug=[slugOf(p.code),slugOf(p.name)].filter(Boolean).join('-').slice(0,72).replace(/-+$/,''),base=validFolder(slug)?slug:'projeto';let name=base,n=2;while(taken.includes(name))name=`${base}-${n++}`;return name;}
 export function projectDirLabel(p=project()){const dir=ui.bridge.projectsDir;if(!p?.folder)return dir||'projects/';return dir?dir+(dir.includes('\\')?'\\':'/')+p.folder:'projects/'+p.folder;}
 export function agentSlug(a){return slugOf(a.name)||'agent';}
-/* PROJETOS page: operations list + inline briefing + features of the active operation.
+/* PROJECTS page: operations list + inline briefing + features of the active operation.
    Each block re-renders only when the data it shows changes, so background renders never wipe what is being typed. */
 export const opsSig={};

@@ -2,101 +2,104 @@
 
 ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-339933?logo=nodedotjs&logoColor=white)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-CLI-D97757?logo=anthropic&logoColor=white)
-![Dependências](https://img.shields.io/badge/depend%C3%AAncias-better--sqlite3-0aa)
-![Plataformas](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-suportado-555)
+![Dependencies](https://img.shields.io/badge/dependencies-better--sqlite3-0aa)
+![Platforms](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-supported-555)
 
-Interface web para montar e comandar um **squad de agentes de desenvolvimento de software**: um comandante,
-dois reconhecedores (ADR e PRD) e operadores especialistas (backend, frontend, QA, DevOps...). O comandante
-planeja cada sprint, você aprova o plano e os agentes executam as features de verdade com o
-**Claude Code em modo headless** (`claude -p`), conversando entre si num chat da operação, enquanto você acompanha cada um no escritório.
+Single-page web interface to assemble and command a **squad of software-development agents**: one commander,
+two scouts (ADR and PRD), and specialist operators (backend, frontend, QA, DevOps, and more). The commander
+plans each sprint, you approve the plan, and agents execute features for real using headless **Claude Code**
+(`claude -p`), collaborating in an operation chat while you follow them across the 3D city and isometric office.
 
-Tudo roda na sua máquina: um app de página única servido por um bridge local em Node.js, que guarda os dados num banco SQLite local.
-
----
-
-## 📑 Sumário
-
-- [Como funciona](#-como-funciona)
-- [Pré-requisitos](#-pré-requisitos)
-- [Instalação](#-instalação)
-- [Como rodar](#️-como-rodar)
-- [Primeiro teste](#-primeiro-teste)
-- [Configuração](#️-configuração)
-- [Desenvolvimento, build e testes](#️-desenvolvimento-build-e-testes)
-- [Estrutura do projeto](#-estrutura-do-projeto)
-- [Solução de problemas](#-solução-de-problemas)
-- [Segurança e custos](#-segurança-e-custos)
-- [Documentação completa](#-documentação-completa)
+Everything runs locally on your machine: a self-contained single-page app served by a local Node.js bridge
+backed by a local SQLite database. The interface defaults to English (`en`) for new workspaces and supports
+switching between **English** and **Portuguese (pt-BR)** in **Settings > Workspace**.
 
 ---
 
-## 🧩 Como funciona
+## 📑 Contents
+
+- [How it works](#-how-it-works)
+- [Prerequisites](#-prerequisites)
+- [Installation](#-installation)
+- [How to run](#️-how-to-run)
+- [First test run](#-first-test-run)
+- [Configuration](#️-configuration)
+- [Development, build, and tests](#️-development-build-and-tests)
+- [Project structure](#-project-structure)
+- [Troubleshooting](#-troubleshooting)
+- [Security and costs](#-security-and-costs)
+- [Full documentation](#-full-documentation)
+
+---
+
+## 🧩 How it works
 
 ```text
- Navegador (index.html)  ──HTTP + token──▶  server.js (bridge, 127.0.0.1:4317)  ──stdin──▶  claude -p
-   estado, mapa 3D, chats                     valida as opções e transmite            um processo por etapa,
-   e orquestração                             os eventos em streaming                 dentro de projects/<pasta>/
+ Browser (index.html)  ──HTTP + token──▶  server.js (bridge, 127.0.0.1:4317)  ──stdin──▶  claude -p
+   state, 3D map, chats                     validates options and streams                  one process per step,
+   and orchestration                        events over SSE                                inside projects/<folder>/
 ```
 
-O app tem três modos de uso:
+The app has three modes:
 
-| Modo | Para quê | Precisa de |
+| Mode | Purpose | Requires |
 |---|---|---|
-| **Real** (`npm start`) | Agentes executam as features com o Claude Code | Node.js + Claude Code autenticado |
-| **Desenvolvimento** (`npm run dev`) | Editar o código de `src/` com rebuild automático | Node.js (+ Claude Code para execução real) |
-| **Demo** (abrir `index.html`) | Conhecer a interface com uma simulação local, sem custo | Só um navegador |
+| **Live** (`npm start`) | Agents execute real features with Claude Code | Node.js + authenticated Claude Code |
+| **Development** (`npm run dev`) | Edit `src/` with automatic rebuild and bridge reload | Node.js (+ Claude Code for live execution) |
+| **Demo** (open `index.html`) | Explore the UI with a deterministic local simulation at zero cost | A web browser only |
 
 ---
 
-## ✅ Pré-requisitos
+## ✅ Prerequisites
 
-### Obrigatórios para a execução real
+### Required for live execution
 
-| Ferramenta | Versão | Para quê | Download |
+| Tool | Version | Purpose | Download |
 |---|---|---|---|
-| **Git** | qualquer versão recente | Clonar o repositório | [git-scm.com/downloads](https://git-scm.com/downloads) |
-| **Node.js** | 22 ou superior (recomendado: LTS mais recente) | Rodar o bridge `server.js` e os scripts npm | [nodejs.org/pt-br/download](https://nodejs.org/pt-br/download) |
-| **Claude Code** (CLI) | versão atual | Executar os agentes (`claude -p`) | [Guia de instalação oficial](https://code.claude.com/docs/pt/setup) |
-| **Conta Claude** | Pro, Max, Team, Enterprise ou Console (API) | Autenticar o Claude Code. O plano gratuito do claude.ai não inclui o Claude Code | [claude.ai](https://claude.ai) · [console.anthropic.com](https://console.anthropic.com) |
-| **Navegador moderno** com WebGL | Chrome, Edge ou Firefox atualizados | Abrir a interface (o mapa 3D usa WebGL, com fallback 2D) | [Chrome](https://www.google.com/chrome/) · [Edge](https://www.microsoft.com/edge) · [Firefox](https://www.mozilla.org/firefox/) |
+| **Git** | any recent version | Clone the repository and isolate project folders | [git-scm.com/downloads](https://git-scm.com/downloads) |
+| **Node.js** | 22 or newer (latest LTS recommended) | Run the `server.js` bridge and npm scripts | [nodejs.org/en/download](https://nodejs.org/en/download) |
+| **Claude Code** (CLI) | current version | Execute agents (`claude -p`) | [Official installation guide](https://code.claude.com/docs/en/setup) |
+| **Claude account** | Pro, Max, Team, Enterprise, or Console (API) | Authenticate Claude Code (the free claude.ai plan does not include Claude Code) | [claude.ai](https://claude.ai) · [console.anthropic.com](https://console.anthropic.com) |
+| **Modern browser** with WebGL | Current Chrome, Edge, or Firefox | Open the UI (3D map uses WebGL with a 2D fallback) | [Chrome](https://www.google.com/chrome/) · [Edge](https://www.microsoft.com/edge) · [Firefox](https://www.mozilla.org/firefox/) |
 
-> **Windows:** o [Git for Windows](https://git-scm.com/downloads/win) é recomendado para o Claude Code usar o Bash.
-> Sem ele, o Claude Code usa o PowerShell.
+> **Windows:** [Git for Windows](https://git-scm.com/downloads/win) is recommended so Claude Code can use Bash.
+> Without it, Claude Code falls back to PowerShell.
 
-Requisitos do Claude Code, segundo a documentação oficial: macOS 13+, Windows 10 1809+ (ou Server 2019+),
-Ubuntu 20.04+, Debian 10+ ou Alpine 3.19+; 4 GB de RAM; conexão com a internet.
+Official Claude Code requirements: macOS 13+, Windows 10 1809+ (or Server 2019+), Ubuntu 20.04+, Debian 10+, or
+Alpine 3.19+; 4 GB RAM; internet connection.
 
-### Opcionais (somente para quem vai mexer no código)
+### Optional (for contributors modifying source or assets)
 
-| Ferramenta | Para quê | Download |
+| Tool | Purpose | Download |
 |---|---|---|
-| **Python 3.9+** | `python build.py`: build completo (regenera os avatares e a cópia standalone) | [python.org/downloads](https://www.python.org/downloads/) |
-| **Pillow** | Converter `assets/*.png` na galeria de avatares (`pip install pillow`) | [pypi.org/project/pillow](https://pypi.org/project/pillow/) |
-| **Playwright para Python** + Chromium | Testes de interface (`tests/ui_test.py`) | [playwright.dev/python](https://playwright.dev/python/docs/intro) |
+| **Python 3.9+** | `python build.py`: full build (regenerates avatars and optional standalone copy) | [python.org/downloads](https://www.python.org/downloads/) |
+| **Pillow** | Convert `assets/*.png`, `*.jpg`, `*.jpeg` into the avatar gallery (`pip install pillow`) | [pypi.org/project/pillow](https://pypi.org/project/pillow/) |
+| **Playwright for Python** + Chromium | UI integration tests (`tests/ui_test.py`) | [playwright.dev/python](https://playwright.dev/python/docs/intro) |
 
-O projeto tem **uma única dependência npm**, o `better-sqlite3` (banco SQLite local), instalada com `npm install`.
+The project has a single runtime npm dependency — `better-sqlite3` (local SQLite database) — plus `esbuild` as
+a devDependency for bundling `src/app/`, both installed via `npm install`.
 
 ---
 
-## 📦 Instalação
+## 📦 Installation
 
-### 1. Clone o repositório
+### 1. Clone the repository
 
 ```sh
 git clone https://github.com/felipeAguiarCode/squad-code-network.git
 cd squad-code-network
 ```
 
-### 2. Confira o Node.js e instale as dependências
+### 2. Verify Node.js and install dependencies
 
 ```sh
-node --version   # precisa ser v22 ou superior
-npm install      # instala o better-sqlite3 (binário pronto para Windows, macOS e Linux)
+node --version   # must be v22 or newer
+npm install      # installs better-sqlite3 (prebuilt binaries for Windows, macOS, and Linux) and esbuild
 ```
 
-### 3. Instale o Claude Code
+### 3. Install Claude Code
 
-Escolha o comando do seu sistema (instalador nativo, recomendado pela Anthropic):
+Run the native installer for your platform (recommended by Anthropic):
 
 **Windows (PowerShell)**
 
@@ -110,230 +113,233 @@ irm https://claude.ai/install.ps1 | iex
 curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd
 ```
 
-**macOS, Linux ou WSL**
+**macOS, Linux, or WSL**
 
 ```sh
 curl -fsSL https://claude.ai/install.sh | bash
 ```
 
 <details>
-<summary>Outras formas de instalar (Homebrew, WinGet, npm)</summary>
+<summary>Alternative install methods (Homebrew, WinGet, npm)</summary>
 
 ```sh
 brew install --cask claude-code              # macOS (Homebrew)
 winget install Anthropic.ClaudeCode          # Windows (WinGet)
-npm install -g @anthropic-ai/claude-code     # npm (requer Node.js 22+; não use sudo)
+npm install -g @anthropic-ai/claude-code     # npm (requires Node.js 22+; do not use sudo)
 ```
 
-Instalações via Homebrew e WinGet não se atualizam sozinhas (`brew upgrade claude-code` / `winget upgrade Anthropic.ClaudeCode`).
-Mais opções em [code.claude.com/docs/pt/setup](https://code.claude.com/docs/pt/setup).
+Homebrew and WinGet installs do not auto-update (`brew upgrade claude-code` / `winget upgrade Anthropic.ClaudeCode`).
+See [code.claude.com/docs/en/setup](https://code.claude.com/docs/en/setup) for more options.
 
 </details>
 
-Depois, **abra um novo terminal** (para o `PATH` ser atualizado) e confira:
+Next, **open a new terminal** (so `PATH` refreshes) and verify:
 
 ```sh
-claude --version   # ex.: 2.1.x (Claude Code)
-claude doctor      # diagnóstico da instalação (opcional)
+claude --version   # e.g., 2.1.x (Claude Code)
+claude doctor      # optional installation diagnostics
 ```
 
-### 4. Autentique o Claude Code
+### 4. Authenticate Claude Code
 
-Rode `claude` uma vez e siga o login no navegador. Depois saia com `/exit`.
+Run `claude` once and complete the browser sign-in flow, then exit with `/exit`:
 
 ```sh
 claude
 ```
 
-Se a variável `ANTHROPIC_API_KEY` estiver definida, o Claude Code pede para aprovar a chave em vez de abrir o navegador.
-O SQUAD/CODE usa essa mesma autenticação: ele não guarda nem pede credenciais.
+If `ANTHROPIC_API_KEY` is set, Claude Code prompts you to approve the key instead of opening a browser.
+SQUAD/CODE reuses that local authentication; it never stores or asks for credentials.
 
 ---
 
-## ▶️ Como rodar
+## ▶️ How to run
 
-### Modo real (com Claude Code)
+### Live mode (with Claude Code)
 
-Na pasta do projeto:
+From the project folder:
 
 ```sh
 npm start
 ```
 
-O terminal mostra:
+The terminal logs:
 
 ```text
-SQUAD/CODE bridge ativo em http://127.0.0.1:4317
-Pasta dos projetos: .../squad-code-network/projects
-Banco de dados: .../squad-code-network/data/squad.db
-Claude Code 2.1.x (C:...claude.exe)
+SQUAD/CODE bridge active at http://127.0.0.1:4317
+Projects folder: .../squad-code-network/projects
+Database: .../squad-code-network/data/squad.db
+Claude Code 2.1.x (.../claude)
 ```
 
-Na primeira vez, sem banco, a linha do banco diz `Banco de dados: nenhum em .../data. Abra http://127.0.0.1:4317 para
-criar um.` Se o Claude Code não estiver no PATH, o terminal avisa logo na subida.
+On a fresh clone with no database yet, the bridge does not create anything automatically and tells you to open
+`http://127.0.0.1:4317` to initialize one. If Claude Code is missing from `PATH`, the startup log warns you immediately.
 
-Abra **[http://127.0.0.1:4317](http://127.0.0.1:4317)** no navegador. O canto superior direito mostra o status do
-Claude Code (por exemplo `CLAUDE CODE / V2.1.x / ACCEPTEDITS`); clique nele para abrir as configurações e use
-**Testar conexão** para confirmar que o bridge encontrou o `claude`.
+Open **[http://127.0.0.1:4317](http://127.0.0.1:4317)** in your browser. The top-right indicator shows the Claude
+Code status (for example `CLAUDE CODE / V2.1.x / ACCEPTEDITS`); click it to open **Settings > Claude Code** and
+use **Test connection** to confirm the bridge can invoke `claude`.
 
-Para parar, use `Ctrl+C` no terminal. Encerrar o bridge também encerra as execuções em andamento.
+Press `Ctrl+C` in the terminal to stop the bridge. Stopping the bridge also terminates any active runs.
 
-> ⚠️ Abra sempre o endereço servido pelo bridge. Abrir o arquivo `index.html` direto cai no modo demo.
+> ⚠️ Always open the URL served by the bridge. Opening `index.html` directly via `file://` runs in demo mode.
 
-### Primeira execução: criar o banco
+### First start: initializing the database
 
-Num clone novo não existe `data/squad.db`, e o bridge não cria nada sozinho. Ao abrir a página aparece a janela
-**Nenhum banco encontrado**, que não pode ser fechada: o app só é usado depois de escolher como começar. A janela mostra
-onde o banco será criado e se o Claude Code foi encontrado (com **Testar de novo** depois de instalar ou fazer login).
+A fresh clone has no `data/squad.db`, and the bridge never creates one behind your back. Opening the page shows
+the **No database found** dialog (which cannot be dismissed until you choose how to start). It displays the target
+database path and Claude Code detection status (with a **Test again** button after installing or signing in):
 
-- **Começar do zero:** digite o nome da primeira operação. Cria os agentes e a squad padrão e uma operação vazia, que
-  abre em seguida para você preencher o briefing.
-- **Carregar exemplo:** a operação Atlas Commerce, completa, para explorar e rodar o demo.
-- **Importar backup:** um `.json` exportado em Configurações > Workspace (de outra máquina, por exemplo).
-- **Recuperar a cópia deste navegador:** aparece quando este navegador já tem um workspace salvo (por exemplo, depois
-  de apagar a pasta `data`). Se você escolher outra opção, essa cópia vira uma versão salva no banco novo.
+- **Start from scratch:** enter the name of your first operation. Creates the default agents, default squad, and
+  one empty operation, then opens the operation page so you can write the briefing.
+- **Load sample:** loads the complete **Atlas Commerce** sample operation ready to explore and simulate.
+- **Import backup:** loads a `.json` backup exported from **Settings > Workspace** (e.g., from another machine).
+- **Recover this browser's copy:** shown when this browser already has a cached workspace (e.g., after deleting
+  `data/`). Picking another option saves that browser copy as a snapshot in the new database.
 
-Nada é gravado em disco antes da escolha. Com outra aba aberta na mesma janela, a primeira a escolher cria o banco e a
-outra recarrega com ele.
+Nothing is written to disk until you choose. If another tab is open on the same setup screen, the first tab to
+confirm creates the database and the other reloads into it.
 
-### Modo desenvolvimento
+### Development mode
 
 ```sh
-npm run dev                  # ou: npm run dev -- --port 5000
+npm run dev                  # or: npm run dev -- --port 5000
 ```
 
-Gera o `index.html` a partir de `src/` (sem precisar de Python), inicia o bridge e observa os arquivos:
-mudanças em `src/` regeneram o HTML e mudanças no `server.js` reiniciam o bridge. Recarregue a página depois de cada mudança.
+Builds `index.html` from `src/` via `esbuild` (no Python needed), starts the bridge, rebuilds on `src/` changes,
+and restarts the bridge on `server.js` or `db.js` changes. Reload the browser after each change.
 
-### Modo demo (sem Claude Code)
+### Demo mode (without Claude Code)
 
-Dê um duplo clique em `index.html` (ou arraste-o para o navegador). O status mostra `CLAUDE CODE / NÃO CONECTADO`
-e toda a operação (plano do comandante, falas, chamadas entre agentes e entregas) é uma simulação local
-determinística. Nada é executado e não há custo.
-
----
-
-## 🧭 Primeiro teste
-
-Escolhendo **Carregar exemplo** na primeira execução, o workspace vem com a operação **Atlas Commerce** (squad completa, documentação preenchida e features
-divididas em sprints). Como toda operação, ela começa pela **F00 Setup do projeto** na Sprint 01 (aqui, já concluída):
-as outras features só rodam depois que o setup é aprovado.
-
-1. A interface abre no **Painel geral**. Abra a operação **Atlas Commerce**.
-2. Clique em **Executar sprint atual** (ou pressione a barra de espaço). O app vai para a tela **Squad**, no escritório
-   isométrico, e o **chat da operação** ocupa o lugar da lista de agentes à esquerda. Ali o comandante monta o plano:
-   quem trabalha em cada feature, em que ordem e com qual instrução.
-3. Revise o plano e clique em **Executar plano**. Nada roda antes da sua aprovação; **Cancelar** não altera nenhuma feature.
-4. Acompanhe pelo chat ou pelo escritório: cada agente diz o que vai fazer, mostra arquivos e comandos em chips e passa o
-   bastão ao próximo. O chat ocupa o lado esquerdo inteiro, por cima da barra do topo; arraste a borda dele para mudar a largura (duplo
-   clique volta ao padrão). Minimize o chat para ver só o escritório, com o que cada um está fazendo e falando sobre a cabeça.
-5. As entregas param em **Revisão humana**. Abra a feature e aprove (ou peça uma nova iteração). Só a aprovação
-   conclui a feature e libera as dependentes.
-
-No modo real, cada etapa é um processo `claude -p` que trabalha na pasta `projects/op-001-atlas-commerce/` e é
-cobrado na sua conta. Para experimentar sem custo, troque para **Simulação local (demo)** nas configurações
-(aba Claude Code, campo Modo).
-
-Atalhos úteis: `G` abre o Squad Studio, `A` cria um agente, `F` abre as features, `C` abre o console do Claude Code.
-A lista completa está no [guia](docs/GUIA.md#-controles).
+Double-click `index.html` (or drag it into your browser). The status shows `CLAUDE CODE / DISCONNECTED`, a demo
+mode banner appears at the top, and the entire flow (commander planning, chat messages, inter-agent calls, and
+deliverables) runs as a deterministic local simulation with no execution and no API cost.
 
 ---
 
-## ⚙️ Configuração
+## 🧭 First test run
 
-### Opções do bridge
+Choosing **Load sample** on first start loads **Atlas Commerce** (complete squad, filled documentation, and
+features organized into sprints). Like every operation, it begins with **F00 Project setup** in Sprint 01
+(already completed in the sample): downstream features remain blocked until setup is approved.
 
-| Opção | Padrão | Descrição |
+1. The interface opens on **Dashboard**. Open **Atlas Commerce**.
+2. Click **Run current sprint** (or press `Space`). The app switches to the **Squad** isometric office view and
+   docks the **Operation chat** on the left. The commander builds the execution plan: which specialists handle
+   each feature, in what order, and with what brief.
+3. Review the plan and click **Execute plan**. Nothing runs before your approval; **Cancel** leaves every feature
+   untouched.
+4. Follow progress in the chat or the 3D office: each agent announces its step, displays tool activity as chips
+   (files read/edited, commands run), and hands the baton to the next specialist. Drag the right edge of the
+   docked chat to resize it (double-click resets to default), or minimize it to watch agents walk and work across
+   the office.
+5. Deliverables stop in **Human review**. Open the feature to approve it (or request changes with notes, a target
+   resume step, and optional `--resume`). Only approval marks a feature done and unlocks dependent features.
+
+In live mode, each step spawns `claude -p` inside `projects/op-001-atlas-commerce/` and bills your Claude account.
+To try the flow with zero cost, switch **Agent execution** to **Local simulation (demo)** in **Settings > Claude Code**.
+
+Useful shortcuts: `G` opens Squad Studio, `A` creates an agent, `F` opens features, `C` opens the Claude Code
+console. See the [full guide](docs/GUIDE.md#-controls) for all shortcuts.
+
+---
+
+## ⚙️ Configuration
+
+### Bridge CLI and environment options
+
+| Option | Default | Description |
 |---|---|---|
-| `--port <n>` ou `SQUAD_PORT` | `4317` | Porta do bridge |
-| `SQUAD_CLAUDE_BIN` | `claude` | Executável do Claude Code (nome no `PATH` ou caminho completo) |
-| `SQUAD_PROJECTS_DIR` | `./projects` | Raiz das pastas de trabalho dos agentes |
-| `SQUAD_DATA_DIR` | `./data` | Pasta do banco SQLite (`squad.db`) |
+| `--port <n>` or `SQUAD_PORT` | `4317` | Bridge port |
+| `SQUAD_CLAUDE_BIN` | `claude` | Claude Code executable (name on `PATH` or full path) |
+| `SQUAD_PROJECTS_DIR` | `./projects` | Root folder for per-operation working directories |
+| `SQUAD_DATA_DIR` | `./data` | Folder for the SQLite database (`squad.db`) |
 
-Exemplos:
+Examples:
 
 ```sh
-npm start -- --port 5000                          # qualquer sistema
+npm start -- --port 5000                          # any OS
 SQUAD_PORT=5000 npm start                         # macOS / Linux / Git Bash
 ```
 
 ```powershell
-$env:SQUAD_CLAUDE_BIN = "C:\caminho\para\claude.exe"; npm start   # Windows PowerShell
+$env:SQUAD_CLAUDE_BIN = "C:\path\to\claude.exe"; npm start   # Windows PowerShell
 ```
 
-### Configurações dentro do app
+### In-app settings
 
-No menu de configurações (botão **Configurações** no topo ou clique no status do Claude Code):
+Open **Settings** (gear button in the top bar or click the Claude Code status indicator):
 
-- **Aba Claude Code:** modo (real ou demo), executável, modo de permissão (padrão `acceptEdits`), modelo e esforço
-  globais, orçamento máximo por etapa (`--max-budget-usd`), tempo limite (padrão 900 s), execuções simultâneas
-  (padrão 2), regras extras de `allowedTools` e `--add-dir`.
-- **Aba settings.json:** lê, valida e grava os `settings.json` reais do Claude Code (usuário, projeto ou local),
-  sempre com uma cópia `.bak` antes de gravar.
+- **Workspace tab:** interface language (`en` / `pt-BR`), motion & animations, high-quality city graphics, planet
+  mode, step interval, JSON export/import, workspace reset, and **Saved snapshots**.
+- **Claude Code tab:** execution mode (live or demo), Claude binary path, permission mode (default `acceptEdits`),
+  global model & effort overrides, max budget per step (`--max-budget-usd`), step timeout (default 900 s), bridge
+  concurrency (default 2), extra `allowedTools` rules, `--add-dir`, tool restriction toggle, and live terminal
+  command preview.
+- **settings.json tab:** reads, validates, and writes real Claude Code `settings.json` files (user, project, or
+  local scope), creating a `.bak` backup before every write.
 
-### Onde os agentes trabalham
+### Where agents work
 
-Cada operação tem a sua pasta em `projects/<pasta>/` (por exemplo `projects/op-001-atlas-commerce/`), criada na
-primeira execução. É nela que os agentes leem e escrevem o código que implementam: toda execução (plano do comandante,
-etapas, chamadas entre colegas e chats) roda com essa pasta como diretório de trabalho, e o prompt de cada etapa manda
-manter tudo dentro dela. A pasta `projects/` fica fora do git do SQUAD/CODE e não é apagada quando você exclui a
-operação no app.
+Every operation runs in its own folder under `projects/<folder>/` (for example `projects/op-001-atlas-commerce/`),
+created on the first run. Every live run (commander plan, feature steps, subagent calls, and chats) uses that
+folder as its working directory, and the step prompt instructs agents to keep all files inside it. `projects/` is
+git-ignored by SQUAD/CODE and is preserved even if you delete the operation in the UI.
 
-Cada pasta de projeto é um repositório git próprio (o bridge roda `git init` antes da primeira execução, se o Git estiver
-instalado), e o git dos agentes não passa da pasta `projects/`. Assim o `git status`, os commits e o
-`.claude/settings.json` que o Claude Code usa são os do projeto, nunca os do repositório do SQUAD/CODE.
+Each project folder is initialized as its own git repository (`git init` before the first run when Git is
+available), and `GIT_CEILING_DIRECTORIES` keeps agent git commands inside `projects/`. That ensures `git status`,
+commits, and `.claude/settings.json` apply to the project rather than this SQUAD/CODE checkout.
 
-Com o modo de permissão padrão (`acceptEdits`), edições de arquivo fora da pasta do projeto precisam de aprovação, e
-no modo headless ninguém aprova, então são recusadas. Duas configurações abrem exceções: **Diretórios adicionais**
-(`--add-dir`) e o modo `bypassPermissions`. As ferramentas de arquivo também não **leem** fora da pasta do projeto
-(`permissions.blockReadsOutsideWorkingDirectories`), então os agentes não confundem o projeto com o código do SQUAD/CODE
-nem com outras pastas suas. Comandos de terminal (`Bash`), quando liberados para um agente, não são isolados pelo Claude
-Code no Windows; nesse caso vale a instrução do prompt.
+With the default `acceptEdits` permission mode, edits outside the project folder require approval, which headless
+mode automatically denies. Exceptions are **Additional directories** (`--add-dir`) and `bypassPermissions`.
+Generated temp settings also enable `permissions.blockReadsOutsideWorkingDirectories` and `claudeMdExcludes`, so
+file tools do not read outside the project folder and agents never inherit SQUAD/CODE's own `CLAUDE.md`. Note that
+shell commands (`Bash`), when granted to an agent, are not sandboxed by Claude Code on Windows.
 
-### Dados do workspace
+### Workspace data
 
-Com o bridge, tudo fica num banco SQLite local, `data/squad.db` ao lado do `server.js` (fora do git), criado na
-primeira execução (veja acima). Para usar outra pasta, defina `SQUAD_DATA_DIR`. O banco guarda:
+When served by the bridge, all state lives in a local SQLite database at `data/squad.db` next to `server.js`
+(git-ignored; override with `SQUAD_DATA_DIR`):
 
-- **Workspace:** agentes, squads, operações, sprints, features, entregas, logs e handoffs, uma tabela por entidade.
-  Dá para consultar com qualquer cliente SQLite (`select name, role from agents`, `select title, status from features`).
-- **Sala da operação:** as mensagens de cada operação (as 800 mais recentes).
-- **Conversas:** co-escrita da feature, chat com agente e Agent Teams.
-- **Histórico de execuções:** cada `claude -p` com seus eventos. Fica no Console > **Histórico**, inclusive depois de
-  reiniciar o bridge.
+- **Workspace:** agents, squads, operations, ADRs, sprints, features, deliverables, logs, and handoffs — one table
+  per entity (queryable with any SQLite client, e.g. `select name, role from agents`).
+- **Operation rooms:** per-operation chat messages (newest 800 kept).
+- **Chats:** feature co-writing, agent chat, and Agent Teams history.
+- **Run history:** every `claude -p` invocation and its streamed events, replayable in **Console > History** even
+  after a bridge restart.
 
-O banco é a fonte principal: limpar os dados do navegador, trocar de navegador ou abrir por `localhost:4317` em vez
-de `127.0.0.1:4317` não perde nada. O navegador guarda só uma cópia de trabalho do workspace.
+SQLite is the source of truth: clearing browser storage, switching browsers, or switching between `localhost:4317`
+and `127.0.0.1:4317` preserves your data. The browser keeps a working cache in `localStorage`.
 
-**Versões salvas** (Configurações > Workspace): o banco guarda uma versão do workspace antes da primeira alteração de
-cada início do bridge, antes de importar ou restaurar e quando outra aba salva por cima (as 30 mais recentes), e
-qualquer uma pode ser restaurada. Se o bridge cair, as alterações ficam no navegador (o rodapé mostra
-`SALVO SÓ NO NAVEGADOR`) e vão para o banco ao recarregar a página com o bridge ativo.
+**Saved snapshots** (**Settings > Workspace**): SQLite automatically captures a snapshot before the first write of
+each bridge start, before importing or restoring a backup, and when another tab overwrites the workspace (newest 30
+kept, each restorable with one click). If the bridge goes offline, changes stay in the browser (`SAVED IN BROWSER
+ONLY` in the footer) and sync on the next load.
 
-Quem usava a versão anterior (arquivo `data/workspace.json`): na primeira subida o bridge importa o arquivo e as cópias
-de `data/backups/` para o banco e move os arquivos para `data/legacy-json/`.
+Upgrading from older JSON storage (`data/workspace.json` + `data/backups/`): on first start the bridge imports
+those files into SQLite and moves them to `data/legacy-json/`.
 
-Aberto como arquivo (`index.html`, modo demo), o workspace fica só no navegador. Use **Exportar workspace** nas
-configurações para fazer backup em JSON e **Importar workspace** para restaurar.
+When opened directly as a file (`index.html`, demo mode), state lives only in browser `localStorage`. Use **Export
+workspace** / **Import backup** in Settings to back up and restore JSON snapshots.
 
 ---
 
-## 🛠️ Desenvolvimento, build e testes
+## 🛠️ Development, build, and tests
 
-> `index.html` é gerado pelo build: edite os arquivos em `src/` e rode `npm run dev` ou `python build.py`.
+> `index.html` is a build artifact: always edit files under `src/` and rebuild with `npm run build`, `npm run dev`, or `python build.py`.
 
-| Comando | O que faz |
+| Command | What it does |
 |---|---|
-| `npm run dev` | Build do `index.html`, bridge e rebuild automático |
-| `npm start` | Só o bridge (`node server.js`) |
-| `python build.py` | Build completo: regenera `src/avatars.js` (precisa de Pillow) e `index.html`. No macOS/Linux use `python3` |
-| `python build.py --copy` | O mesmo, e também grava uma cópia em `../squad-code-network.html` (fora da pasta do projeto) |
-| `npm test` | Testes do bridge (`node --test`), com um Claude falso: sem custo de API |
-| `node --test --test-name-pattern "<nome>" tests/bridge.test.mjs` | Roda um único teste do bridge |
-| `node --check src/app.js` | Verificação rápida de sintaxe depois de editar |
-| `node scripts/vendor-three.mjs [versão]` | Regenera `src/vendor/three.min.js` (baixa three + esbuild numa pasta temporária) |
+| `npm run dev` | Build `index.html`, start the bridge, rebuild on `src/` changes, restart on `server.js`/`db.js` changes |
+| `npm run build` | Bundle `src/app/main.js` with `esbuild` and regenerate `index.html` (`node scripts/build.mjs [--copy]`) |
+| `npm start` | Start the bridge only (`node server.js`) |
+| `python build.py` | Full build: regenerates `src/avatars.js` (requires Pillow) then runs `scripts/build.mjs` (`python3` on macOS/Linux) |
+| `python build.py --copy` | Same as above, plus copies the output to `../squad-code-network.html` |
+| `npm test` | Run unit + bridge test suites (`node --test tests/app.test.mjs tests/bridge.test.mjs`) using a fake Claude CLI (zero API cost) |
+| `npm run test:unit` | Fast unit tests against the `esbuild` app bundle (`tests/app.test.mjs`) |
+| `node --test --test-name-pattern "<name>" tests/bridge.test.mjs` | Run a single bridge test |
+| `node scripts/vendor-three.mjs [version]` | Regenerate `src/vendor/three.min.js` (installs `three` + `esbuild` in a temp folder) |
 
-Testes de interface (opcionais):
+Optional browser UI tests:
 
 ```sh
 python -m pip install playwright
@@ -341,80 +347,93 @@ python -m playwright install chromium
 python tests/ui_test.py
 ```
 
-`CHROMIUM_EXECUTABLE` indica outro Chromium e `SQUAD_PREVIEW_DIR` muda a pasta das capturas (padrão `previews/`).
+Set `CHROMIUM_EXECUTABLE` to use a specific Chromium binary and `SQUAD_PREVIEW_DIR` to change the screenshot folder
+(default `previews/`).
 
 ---
 
-## 📁 Estrutura do projeto
+## 📁 Project structure
 
 ```text
 squad-code-network/
-├── index.html          # app completo, gerado pelo build (não editar)
-├── server.js           # bridge local: serve o app e executa claude -p
-├── db.js               # banco SQLite (workspace, versões, sala, conversas, execuções)
-├── package.json        # scripts npm e a dependência better-sqlite3
-├── build.py            # build completo (avatares + index.html)
-├── src/                # código-fonte da interface
-│   ├── shell.html      # estrutura base
-│   ├── styles.css      # estilos
-│   ├── app.js          # estado, UI e orquestração
-│   ├── city.js         # mapa 3D (cidade hexagonal e escritório)
-│   ├── conventions.js  # catálogo de diretrizes dos agentes
-│   ├── souls.js        # personalidades dos agentes
-│   ├── portraits.js    # retratos embutidos
-│   ├── avatars.js      # galeria gerada de assets/*.png
-│   └── vendor/         # three.min.js embutido
-├── scripts/            # dev runner, geração de avatares e vendor do Three.js
-├── assets/             # imagens fonte dos avatares
-├── tests/              # testes do bridge (Claude falso) e de interface
-├── docs/GUIA.md        # guia completo das funcionalidades
-└── projects/           # pastas de trabalho dos agentes (criada ao iniciar, fora do git)
+├── index.html          # Self-contained built app (generated — do not edit)
+├── server.js           # Local bridge: serves the app and spawns claude -p
+├── db.js               # SQLite store (workspace, snapshots, rooms, chats, run history)
+├── package.json        # npm scripts, better-sqlite3 runtime dep, esbuild devDep
+├── build.py            # Full build wrapper (avatars + index.html)
+├── src/                # Frontend source code
+│   ├── shell.html      # Base HTML shell with data-i18n attributes
+│   ├── styles.css      # Design tokens, components, and responsive layouts
+│   ├── app/            # Modular ES application code (bundled by esbuild)
+│   │   ├── main.js     # Entry point, delegated events, compatibility globals
+│   │   ├── i18n.js     # i18n engine (en/pt-BR) + locales/
+│   │   ├── state.js    # Workspace normalization, disk sync, state mutations
+│   │   ├── views.js    # HUD, modals, Dashboard, and Projects views
+│   │   ├── runner.js   # Commander planning, execution loop, operation chat
+│   │   ├── chat.js     # Feature co-writing, Agent Teams, and agent chat
+│   │   ├── bridge.js   # Bridge fetch, SSE streaming, console, command preview
+│   │   ├── squads.js   # Squad Studio command tree and slot picker
+│   │   ├── catalog.js  # Roles, scopes, agent presets, and migrations
+│   │   └── ...         # conventions-ui.js, dom.js, export.js, grid.js, icons.js, models.js
+│   ├── city.js         # 3D hexagonal city and isometric office (Three.js)
+│   ├── conventions.js  # Agent guidelines catalog (base templates + subsets)
+│   ├── souls.js        # Agent personalities and greeting variations
+│   ├── portraits.js    # Embedded role portraits
+│   ├── avatars.js      # Avatar gallery generated from assets/*.{png,jpg,jpeg}
+│   └── vendor/         # Embedded three.min.js
+├── scripts/            # Build script, dev runner, avatar builder, Three.js vendor script
+├── assets/             # Source avatar images
+├── tests/              # Unit, bridge (fake Claude), and Playwright UI tests
+├── docs/GUIDE.md       # Complete feature guide
+├── docs/TASKS.md       # Shared task board and workflow protocol
+└── projects/           # Per-operation working folders (created at runtime, git-ignored)
 ```
 
 ---
 
-## 🩺 Solução de problemas
+## 🩺 Troubleshooting
 
-| Sintoma | Causa provável e solução |
+| Symptom | Likely cause and fix |
 |---|---|
-| Status `CLAUDE CODE / NÃO CONECTADO` | A página foi aberta como arquivo (`file://`) ou o bridge não está rodando. Rode `npm start` e abra `http://127.0.0.1:4317`. |
-| `Executável "claude" não encontrado no PATH.` | O Claude Code não está instalado ou o terminal é anterior à instalação. Abra um novo terminal e confira `claude --version`, ou aponte o caminho completo em `SQUAD_CLAUDE_BIN` ou no campo Executável das configurações. |
-| `Token do bridge inválido. Recarregue a página servida pelo bridge.` | O bridge reiniciou e gerou um novo token. Recarregue a página (F5). |
-| `a porta 4317 já está em uso` | Outro SQUAD/CODE (ou outro programa) já usa a porta. Feche-o ou use `npm start -- --port 4318`. O segundo bridge sai sem tocar no banco. |
-| Janela **Nenhum banco encontrado** | Primeira execução nesta pasta (ou `data/squad.db` foi apagado ou movido). Escolha como começar; para voltar a um banco que está em outra pasta, defina `SQUAD_DATA_DIR` e reinicie. |
-| `index.html não encontrado` | A interface não foi gerada. Rode `npm run dev` (ou `python build.py`) na pasta do projeto. |
-| Execução bloqueada ao clicar em executar | A operação tem campos vazios. Preencha o que o aviso **Execução bloqueada** lista (briefing, visão, escopo, glossário, arquitetura, ADRs...). |
-| Permissões negadas no console | Em modo headless ninguém aprova pedidos de permissão. Ajuste o modo de permissão ou as regras de `allowedTools` nas configurações. |
-| Erro de autenticação nas etapas | Rode `claude` no terminal e faça login de novo. Confira se o plano inclui o Claude Code. |
-| Mapa 3D não aparece ou fica lento | O navegador está sem WebGL. Ative a aceleração por hardware; sem WebGL o app usa a projeção 2D. |
-| Agentes, squads ou operações sumiram | Abra pelo bridge (`npm start`): os dados ficam em `data/squad.db`. Se o rodapé mostrar `SALVO SÓ NO NAVEGADOR`, recarregue a página com o bridge ativo. Versões anteriores ficam em Configurações > Workspace > **Versões salvas**. Pelo `index.html` (demo) os dados ficam só no navegador. |
-| `npm warn allow-scripts better-sqlite3 ... (install: node-gyp rebuild)` no `npm install` | Pode ignorar: o `better-sqlite3` já traz binários prontos para Windows, macOS e Linux, e o script de compilação bloqueado não é necessário. Não precisa aprovar. |
-| `Dependência ausente (better-sqlite3)` ao iniciar | Rode `npm install` na pasta do projeto. Se o erro for ao carregar o módulo (por exemplo, depois de trocar a versão do Node ou copiar a pasta de outra máquina), apague `node_modules` e rode `npm install` de novo. |
+| Status `CLAUDE CODE / DISCONNECTED` | Opened via `file://` or bridge is not running. Run `npm start` and open `http://127.0.0.1:4317`. |
+| `claude` binary not found on `PATH` | Claude Code is not installed or your terminal predates installation. Open a new terminal and check `claude --version`, or set `SQUAD_CLAUDE_BIN` / the executable field in Settings. |
+| Invalid bridge token error | The bridge restarted and generated a fresh token. Reload the page (`F5`). |
+| Port `4317` already in use | Another SQUAD/CODE instance (or service) is listening on 4317. Stop it or run `npm start -- --port 4318`. The second bridge exits without touching the database. |
+| **No database found** dialog | First run in this folder (or `data/squad.db` was moved/deleted). Pick a startup option, or point `SQUAD_DATA_DIR` to your existing database folder and restart. |
+| `index.html` not found | Build artifact has not been generated yet. Run `npm run build` (or `npm run dev` / `python build.py`). |
+| Execution blocked when starting a run | Required project documentation fields are still empty. Fill every field listed in the **Execution blocked** notice (briefing, vision, scope, glossary, architecture, and at least one complete ADR). |
+| Permission denials in Console | Headless mode cannot prompt interactively. Adjust the permission mode or add explicit `allowedTools` rules in Settings. |
+| Authentication errors during steps | Run `claude` in a terminal to sign in again and confirm your plan includes Claude Code. |
+| 3D map missing or slow | Browser lacks WebGL or hardware acceleration is off; enable hardware acceleration or disable high-quality city graphics in Settings (the map falls back to 2D without WebGL). |
+| Agents, squads, or projects missing | Open via the bridge (`npm start`) so SQLite (`data/squad.db`) is loaded. If the footer says `SAVED IN BROWSER ONLY`, reload once the bridge is running. Earlier snapshots live in **Settings > Workspace > Saved snapshots**. In `file://` demo mode, data is browser-only. |
+| `npm warn allow-scripts better-sqlite3` during `npm install` | Safe to ignore when prebuilt binaries match your OS/Node version. |
+| Missing dependency (`better-sqlite3`) on startup | Run `npm install`. If loading fails after upgrading Node or copying the folder across machines, remove `node_modules` and run `npm install` again. |
 
 ---
 
-## 🔒 Segurança e custos
+## 🔒 Security and costs
 
-- O bridge escuta **apenas em `127.0.0.1`**. Toda chamada `/api` exige um token aleatório gerado a cada início, e os
-  cabeçalhos `Host`/`Origin` precisam ser locais.
-- As opções enviadas ao Claude Code são validadas por whitelist e o prompt vai por stdin, sem interpolação em shell.
-- O modo de permissão `bypassPermissions` desliga todas as verificações do Claude Code: use só em ambientes isolados.
-- **Execuções reais são cobradas na sua conta Claude.** Use o orçamento máximo por etapa, o tempo limite e o modo demo
-  para controlar o gasto. O console (tecla `C`) mostra o custo de cada etapa.
+- The bridge binds **only to `127.0.0.1`**. Every `/api` request requires a per-start random token and local
+  `Host`/`Origin` headers.
+- Options passed to Claude Code are strictly whitelisted, and prompts are piped via stdin with no shell
+  interpolation.
+- `bypassPermissions` disables all Claude Code safety checks: use it only inside isolated environments.
+- **Live runs bill your Claude account.** Use max budget per step, timeouts, and demo mode to control spend. The
+  Console (`C`) shows the cost of each step.
 
 ---
 
-## 📚 Documentação completa
+## 📚 Full documentation
 
-O [**Guia completo**](docs/GUIA.md) detalha todas as funcionalidades:
+See the [**Complete Guide**](docs/GUIDE.md) for in-depth documentation:
 
-- [Como a execução funciona](docs/GUIA.md#-como-a-execução-funciona): comandante, chat da operação, bastão e chamadas entre agentes
-- [Configurações do Claude Code](docs/GUIA.md#️-configurações-do-claude-code)
-- [Estúdio de agentes](docs/GUIA.md#-estúdio-de-agentes), [Diretrizes](docs/GUIA.md#-diretrizes-do-agente-convenções-e-boas-práticas) e [Squad Studio](docs/GUIA.md#-squads-e-squad-studio)
-- [Projetos, features, documentação e exportação para o Claude Code](docs/GUIA.md#-projetos-e-features)
-- [Mapa da squad: cidade hexagonal e escritório](docs/GUIA.md#️-tela-squad-cidade-hexagonal)
-- [Controles e atalhos](docs/GUIA.md#-controles)
+- [How execution works](docs/GUIDE.md#-how-execution-works): commander planning, operation chat, baton handoffs, and subagent calls
+- [Claude Code settings](docs/GUIDE.md#️-claude-code-settings)
+- [Agent Studio](docs/GUIDE.md#-agent-studio), [Agent guidelines](docs/GUIDE.md#-agent-guidelines-conventions-and-best-practices), and [Squad Studio](docs/GUIDE.md#-squads-and-squad-studio)
+- [Projects, features, documentation, and Claude Code export](docs/GUIDE.md#-projects-and-features)
+- [Squad map: hexagonal city and 3D office](docs/GUIDE.md#️-squad-screen-hexagonal-city)
+- [Controls and shortcuts](docs/GUIDE.md#-controls)
 
-Links úteis do Claude Code: [instalação](https://code.claude.com/docs/pt/setup) ·
-[início rápido](https://code.claude.com/docs/pt/quickstart) ·
-[solução de problemas da instalação](https://code.claude.com/docs/en/troubleshoot-install)
+Useful Claude Code links: [setup](https://code.claude.com/docs/en/setup) ·
+[quickstart](https://code.claude.com/docs/en/quickstart) ·
+[troubleshooting](https://code.claude.com/docs/en/troubleshoot-install)

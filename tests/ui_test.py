@@ -318,7 +318,7 @@ with sync_playwright() as pw:
         })()""")
         page.wait_for_function("document.querySelector('#docVision')?.value === 'Visão via PO'", timeout=5000)
         test('Agent Teams rejects non-owner briefing write and applies owned vision field', page.locator('#docBriefing').input_value() == briefing_before and page.locator('#docVision').input_value() == 'Visão via PO')
-        test('Agent Teams posts system feedback for rejected non-owner write', 'Briefing (Comandante)' in page.locator('#feMsgs .fe-row.system').last.inner_text())
+        test('Agent Teams posts system feedback for rejected non-owner write', 'Briefing (Commander)' in page.locator('#feMsgs .fe-row.system').last.inner_text())
         click(page, 'teams-leave', '#atRoot')
         if page.locator('[data-action="teams-leave-now"]').is_visible():
             page.locator('[data-action="teams-leave-now"]').click()

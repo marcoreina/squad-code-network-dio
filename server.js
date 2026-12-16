@@ -54,11 +54,11 @@ const MAX_WORKSPACE = 64 * 1024 * 1024;
 const dbModule = require('./db.js');
 if (dbModule.driverError) { console.error(`SQUAD/CODE: ${dbModule.driverError}`); process.exit(1); }
 const nodeMajor = Number(process.versions.node.split('.')[0]);
-if (nodeMajor < 22) console.warn(`SQUAD/CODE pede o Node 22 ou mais novo (este é o ${process.version}). Atualize se algo falhar.`);
+if (nodeMajor < 22) console.warn(`SQUAD/CODE requires Node 22 or newer (current: ${process.version}). Upgrade if anything fails.`);
 let store = null;
 function openDb() {
   store = dbModule.openStore(DATA_DIR);
-  if (store.migration?.imported) console.log(`Workspace migrado de data/workspace.json para ${store.file} (${store.migration.versions} versões antigas). Os arquivos JSON foram para ${path.join(DATA_DIR, 'legacy-json')}.`);
+  if (store.migration?.imported) console.log(`Workspace migrated from data/workspace.json to ${store.file} (${store.migration.versions} old version(s)). JSON files were moved to ${path.join(DATA_DIR, 'legacy-json')}.`);
   if (store.migration?.warning) console.warn(store.migration.warning);
   if (store.migration?.error) console.warn(store.migration.error);
   return store;
@@ -162,8 +162,8 @@ function ensureProjectRepo(dir) {
   if (gitMissing || fs.existsSync(path.join(dir, '.git'))) return Promise.resolve();
   return new Promise(resolve => {
     execFile('git', ['init', '-q'], { cwd: dir, windowsHide: true, timeout: 15000, env: { ...process.env, GIT_CEILING_DIRECTORIES: gitCeiling() } }, err => {
-      if (err?.code === 'ENOENT') { gitMissing = true; console.warn('git não encontrado: as pastas dos projetos ficam sem repositório próprio. Instale o Git para isolá-las.'); }
-      else if (err) console.warn(`git init em ${dir} falhou: ${err.message}`);
+      if (err?.code === 'ENOENT') { gitMissing = true; console.warn('git not found: project folders will not have their own git repository. Install Git to isolate them.'); }
+      else if (err) console.warn(`git init in ${dir} failed: ${err.message}`);
       resolve();
     });
   });
@@ -328,7 +328,7 @@ function flushRun(run) {
   const batch = run.pending ? run.pending.splice(0) : [];
   if (!batch.length || !run.persist || !store) return;
   try { store.appendRunEvents(run.id, batch); }
-  catch (e) { run.persist = false; console.warn(`Histórico da execução ${run.id} não gravado: ${e.message}`); }
+  catch (e) { run.persist = false; console.warn(`Run history ${run.id} not saved: ${e.message}`); }
 }
 function storedEvent(event) {
   if (event.type !== 'user' || !Array.isArray(event.message?.content)) return event;
@@ -465,7 +465,7 @@ async function startRun(body) {
     meta: dbModule.runMeta(body.meta), project: typeof body.options?.project === 'string' ? body.options.project.slice(0, 80) : '', persist: !!store, saved: 0, pending: [], flushTimer: null,
   };
   runs.set(id, run);
-  if (run.persist) try { store.insertRun(run); } catch (e) { run.persist = false; console.warn(`Histórico da execução ${id} não gravado: ${e.message}`); }
+  if (run.persist) try { store.insertRun(run); } catch (e) { run.persist = false; console.warn(`Run history ${id} not saved: ${e.message}`); }
   pushEvent(run, { type: 'bridge', subtype: 'spawned', pid: child.pid, cwd: opts.cwd, args: run.args, at: run.startedAt });
 
   run.timer = setTimeout(() => { run.timedOut = true; pushEvent(run, { type: 'bridge', subtype: 'timeout', timeoutSec: opts.timeoutSec }); killTree(child); }, opts.timeoutSec * 1000);
@@ -502,7 +502,7 @@ async function startRun(body) {
       error: isError ? (run.cancelled ? 'Execução cancelada pelo operador.' : run.timedOut ? 'Tempo limite excedido.' : (r.is_error && r.result) || stderrTail.trim().slice(-1500) || `claude saiu com código ${code}`) : null,
     };
     pushEvent(run, exit);
-    if (run.persist) try { store.finishRun(run, exit); } catch (e) { console.warn(`Histórico da execução ${id} não finalizado: ${e.message}`); }
+    if (run.persist) try { store.finishRun(run, exit); } catch (e) { console.warn(`Run history ${id} not finalized: ${e.message}`); }
     for (const res of run.clients) res.end();
     run.clients.clear();
     for (const file of [run.sysFile, run.settingsFile, run.agentsFile]) if (file) fsp.rm(file, { force: true }).catch(() => {});
@@ -574,7 +574,7 @@ function workspaceTag() {
 function memoryTag() {
   if (!store) return jsonTag('squad-memory', { rooms: {}, chats: {} });
   try { store.sweep(); return jsonTag('squad-memory', { rooms: store.loadRooms(200), chats: store.loadChats() }); }
-  catch (e) { console.warn(`Sala e conversas não carregadas: ${e.message}`); return jsonTag('squad-memory', { rooms: {}, chats: {} }); }
+  catch (e) { console.warn(`Room and chats not loaded: ${e.message}`); return jsonTag('squad-memory', { rooms: {}, chats: {} }); }
 }
 
 /* ---------- http ---------- */
@@ -625,7 +625,7 @@ async function handle(req, res) {
       dbModule.checkWorkspace(body);
       if (!store) openDb();
       const saved = store.syncWorkspace(body, '', false);
-      console.log(`Banco de dados criado: ${store.file}`);
+      console.log(`Database created: ${store.file}`);
       return json(res, 201, saved);
     }
     if (req.method === 'POST' && url.pathname === '/api/config') {
@@ -753,8 +753,8 @@ if (require.main === module) {
 
   // A port in use (usually another SQUAD/CODE already open) ends here, before the database is touched.
   server.on('error', err => {
-    if (err.code === 'EADDRINUSE') console.error(`SQUAD/CODE: a porta ${PORT} já está em uso (outro SQUAD/CODE aberto?). Feche-o ou use outra porta: npm start -- --port ${PORT + 1}`);
-    else console.error(`SQUAD/CODE: não foi possível abrir o servidor em ${HOST}:${PORT}. ${err.message}`);
+    if (err.code === 'EADDRINUSE') console.error(`SQUAD/CODE: port ${PORT} is already in use (another SQUAD/CODE open?). Close it or use another port: npm start -- --port ${PORT + 1}`);
+    else console.error(`SQUAD/CODE: could not start server on ${HOST}:${PORT}. ${err.message}`);
     cleanTmpDir();
     process.exit(1);
   });
@@ -763,18 +763,18 @@ if (require.main === module) {
     // The database opens only once the port is ours: a second instance never marks the first one's live runs as interrupted.
     if (fs.existsSync(DB_FILE) || fs.existsSync(LEGACY_FILE)) {
       try { openDb(); }
-      catch (e) { console.error(`SQUAD/CODE: não foi possível abrir o banco em ${DATA_DIR}.\n${e.message}`); cleanTmpDir(); process.exit(1); }
+      catch (e) { console.error(`SQUAD/CODE: could not open database in ${DATA_DIR}.\n${e.message}`); cleanTmpDir(); process.exit(1); }
     }
     const url = `http://${HOST}:${PORT}`;
-    console.log(`SQUAD/CODE bridge ativo em ${url}`);
-    console.log(`Pasta dos projetos: ${PROJECTS_DIR}`);
-    if (store) console.log(`Banco de dados: ${store.file}`);
-    else console.log(`Banco de dados: nenhum em ${DATA_DIR}. Abra ${url} para criar um.`);
-    if (store?.interrupted) console.log(`${store.interrupted} execução(ões) interrompida(s) na última sessão marcada(s) no histórico.`);
+    console.log(`SQUAD/CODE bridge active at ${url}`);
+    console.log(`Projects directory: ${PROJECTS_DIR}`);
+    if (store) console.log(`Database: ${store.file}`);
+    else console.log(`Database: none in ${DATA_DIR}. Open ${url} to create one.`);
+    if (store?.interrupted) console.log(`${store.interrupted} interrupted run(s) from the previous session marked in history.`);
     if (process.env.SQUAD_PRINT_TOKEN) console.log(`TOKEN=${TOKEN}`);
     claudeVersion(DEFAULT_BIN).then(info => {
       if (info.version) console.log(`Claude Code ${info.version} (${info.resolved})`);
-      else console.warn(`Claude Code não encontrado (${DEFAULT_BIN}): ${info.error}\n  Instale o Claude Code, rode "claude" uma vez para fazer login e reinicie, ou aponte SQUAD_CLAUDE_BIN para o executável.\n  Sem ele o app abre, mas as execuções ficam só na simulação.`);
+      else console.warn(`Claude Code not found (${DEFAULT_BIN}): ${info.error}\n  Install Claude Code, run "claude" once to sign in and restart, or point SQUAD_CLAUDE_BIN to the executable.\n  Without it the app still opens, but runs stay in simulation mode.`);
     }, () => {});
   });
 }

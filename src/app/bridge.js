@@ -146,22 +146,22 @@ export function consoleLine(c,kind,text){c.lines.push({kind,text:String(text).sl
 export function describeTool(block){const input=block.input||{};const hint=input.command||input.file_path||input.path||input.pattern||input.url||input.query||input.description||Object.values(input).find(v=>typeof v==='string')||'';return`${block.name}${hint?'  '+String(hint).replace(/\s+/g,' ').slice(0,160):''}`;}
 export function handleRunEvent(c,evt){
  if(evt.type==='bridge'&&evt.subtype==='spawned')consoleLine(c,'cmd',`$ claude ${evt.args.join(' ')}\n  cwd: ${evt.cwd} / pid ${evt.pid}`);
- else if(evt.type==='bridge')consoleLine(c,'warn',evt.subtype==='timeout'?`Tempo limite de ${evt.timeoutSec}s atingido. Encerrando processo.`:'Cancelamento solicitado.');
- else if(evt.type==='system'&&evt.subtype==='init'){c.sessionId=evt.session_id;consoleLine(c,'sys',`sessão ${evt.session_id} / modelo ${evt.model||'?'} / permissão ${evt.permissionMode||'?'} / ${evt.tools?.length??0} ferramentas`);}
+ else if(evt.type==='bridge')consoleLine(c,'warn',evt.subtype==='timeout'?t('console.evtTimeout',{sec:evt.timeoutSec}):t('console.evtCancel'));
+ else if(evt.type==='system'&&evt.subtype==='init'){c.sessionId=evt.session_id;consoleLine(c,'sys',t('console.evtInit',{id:evt.session_id,model:evt.model||'?',perm:evt.permissionMode||'?',tools:evt.tools?.length??0}));}
  else if(evt.type==='assistant')for(const b of evt.message?.content||[]){if(b.type==='text'&&b.text.trim())consoleLine(c,'text',b.text);else if(b.type==='tool_use')consoleLine(c,'tool',describeTool(b));}
- else if(evt.type==='user')for(const b of evt.message?.content||[]){if(b.type==='tool_result'&&b.is_error)consoleLine(c,'error',typeof b.content==='string'?b.content.slice(0,600):'Falha na ferramenta.');}
- else if(evt.type==='result'){c.costUsd=evt.total_cost_usd??null;if(evt.permission_denials?.length)consoleLine(c,'warn',`Permissões negadas: ${evt.permission_denials.map(d=>d.tool_name).join(', ')}. Ajuste ferramentas ou o modo de permissão.`);}
+ else if(evt.type==='user')for(const b of evt.message?.content||[]){if(b.type==='tool_result'&&b.is_error)consoleLine(c,'error',typeof b.content==='string'?b.content.slice(0,600):t('console.evtToolFailed'));}
+ else if(evt.type==='result'){c.costUsd=evt.total_cost_usd??null;if(evt.permission_denials?.length)consoleLine(c,'warn',t('console.evtPermDenied',{tools:evt.permission_denials.map(d=>d.tool_name).join(', ')}));}
  else if(evt.type==='stderr'&&evt.text.trim())consoleLine(c,'dim',evt.text.trim());
  else if(evt.type==='raw')consoleLine(c,'dim',evt.text);
- else if(evt.type==='exit'){c.status=evt.status;c.costUsd=evt.costUsd??c.costUsd;consoleLine(c,evt.isError?'error':'ok',evt.isError?`FALHOU: ${evt.error}`:`CONCLUÍDO em ${evt.durationMs?Math.round(evt.durationMs/1000)+'s':'?'} / ${evt.numTurns??'?'} turnos / US$ ${(evt.costUsd??0).toFixed(4)}`);}
+ else if(evt.type==='exit'){c.status=evt.status;c.costUsd=evt.costUsd??c.costUsd;consoleLine(c,evt.isError?'error':'ok',evt.isError?t('console.evtFailed',{error:evt.error}):t('console.evtDone',{secs:evt.durationMs?Math.round(evt.durationMs/1000)+'s':'?',turns:evt.numTurns??'?',cost:(evt.costUsd??0).toFixed(4)}));}
 }
 export let consoleFrame=0;
 export function scheduleConsoleRefresh(){if(consoleFrame||ui.modal!=='console')return;consoleFrame=requestAnimationFrame(()=>{consoleFrame=0;refreshConsole();});}
 export function consoleHTML(c){
- if(!c)return emptyPanel('Nenhuma execução ainda','Distribua as features e inicie a operação, ou faça um spawn individual com o bridge conectado.');
- return`<div class="console-meta"><span class="tag ${c.status==='running'?'accent':''}">${E(c.status.toUpperCase())}</span><span>${E(agentById(c.agentId)?.name||'AGENTE')} / ${E(featureById(c.featureId)?.key||'')}</span>${c.sessionId?`<span>SESSÃO ${E(c.sessionId.slice(0,8))}</span>`:''}${c.costUsd!=null?`<span>US$ ${Number(c.costUsd).toFixed(4)}</span>`:''}</div><div class="console-lines" id="consoleLines">${c.lines.map(l=>`<div class="console-line ${l.kind}"><time>${clock(l.at)}</time><pre>${E(l.text)}</pre></div>`).join('')||'<div class="console-line dim"><pre>Aguardando saída do processo...</pre></div>'}</div>`;
+ if(!c)return emptyPanel(t('console.emptyTitle'),t('console.emptyBody'));
+ return`<div class="console-meta"><span class="tag ${c.status==='running'?'accent':''}">${E(c.status.toUpperCase())}</span><span>${E(agentById(c.agentId)?.name||t('common.agentUpper'))} / ${E(featureById(c.featureId)?.key||'')}</span>${c.sessionId?`<span>${E(t('console.sessionTag',{id:c.sessionId.slice(0,8)}))}</span>`:''}${c.costUsd!=null?`<span>US$ ${Number(c.costUsd).toFixed(4)}</span>`:''}</div><div class="console-lines" id="consoleLines">${c.lines.map(l=>`<div class="console-line ${l.kind}"><time>${clock(l.at)}</time><pre>${E(l.text)}</pre></div>`).join('')||`<div class="console-line dim"><pre>${E(t('console.waitingOutput'))}</pre></div>`}</div>`;
 }
-export function consoleTabsHTML(){const current=ui.consoleId||ui.consoles.at(-1)?.id;return ui.consoles.slice().reverse().map(c=>`<button class="btn sm ${c.id===current?'white':'ghost'}" data-action="console-pick" data-id="${E(c.id)}">${E(agentById(c.agentId)?.name||'AGENTE')} / ${E(featureById(c.featureId)?.key||'')} ${c.status==='running'?'&bull;':''}</button>`).join('')||'<span class="hint">Sem execuções nesta sessão.</span>';}
+export function consoleTabsHTML(){const current=ui.consoleId||ui.consoles.at(-1)?.id;return ui.consoles.slice().reverse().map(c=>`<button class="btn sm ${c.id===current?'white':'ghost'}" data-action="console-pick" data-id="${E(c.id)}">${E(agentById(c.agentId)?.name||t('common.agentUpper'))} / ${E(featureById(c.featureId)?.key||'')} ${c.status==='running'?'&bull;':''}</button>`).join('')||`<span class="hint">${E(t('console.noRunsSession'))}</span>`;}
 export function refreshConsole(){
  if(ui.modal!=='console')return;const root=$('#consoleRoot');if(!root)return;const lines=$('#consoleLines'),stick=!lines||lines.scrollHeight-lines.scrollTop-lines.clientHeight<60;
  const tabs=$('#consoleTabs'),html=consoleTabsHTML();if(tabs&&tabs.dataset.html!==html){tabs.innerHTML=html;tabs.dataset.html=html;}
@@ -171,22 +171,23 @@ export function refreshConsole(){
 }
 export function openConsole(consoleId){
  if(consoleId)ui.consoleId=consoleId;ui.consoleHistory=null;
- showModal('CONSOLE DO <span class="word-tag">CLAUDE CODE</span>',project().code+' / claude -p / STREAM-JSON',`<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN?`<button class="btn ghost sm" data-action="console-history">${icon('clock')}Histórico</button>`:''}<button class="btn ghost sm" data-action="logs">${icon('radio')}Transmissões</button></div></div><div id="consoleRoot"></div>`,`<span class="footer-note">${liveMode()?'EXECUÇÃO REAL / '+E(projectDirLabel()):'BRIDGE DESCONECTADO'}</span><span class="grow"></span><button class="btn danger" data-action="stop" ${runner?'':'hidden'}>${icon('stop')}Encerrar operação</button>`,'wide','console');
+ showModal(t('console.title'),project().code+' / claude -p / STREAM-JSON',`<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN?`<button class="btn ghost sm" data-action="console-history">${icon('clock')}${E(t('console.history'))}</button>`:''}<button class="btn ghost sm" data-action="logs">${icon('radio')}${E(t('console.logs'))}</button></div></div><div id="consoleRoot"></div>`,`<span class="footer-note">${E(liveMode()?t('console.footerLive',{dir:projectDirLabel()}):t('console.footerOff'))}</span><span class="grow"></span><button class="btn danger" data-action="stop" ${runner?'':'hidden'}>${icon('stop')}${E(t('console.stop'))}</button>`,'wide','console');
  refreshConsole();
 }
 /* Run history from the bridge database: this operation's earlier runs (also from before a restart) replay into a console. */
-export const RUN_KIND={step:'etapa',spawn:'spawn',plan:'plano',chat:'conversa',cowrite:'co-escrita',doc:'Agent Teams'};
+export const RUN_KIND={step:'step',spawn:'spawn',plan:'plan',chat:'chat',cowrite:'cowrite',doc:'doc'};
+const runKindLabel=k=>RUN_KIND[k]?t(`console.kind.${k}`):'';
 export async function openConsoleHistory(){
- if(!BRIDGE_TOKEN)return toast('O histórico de execuções precisa do bridge.','error');
+ if(!BRIDGE_TOKEN)return toast(t('console.historyNeedsBridge'),'error');
  try{const d=await bridgeFetch(`/api/runs?projectId=${encodeURIComponent(project().id)}&limit=40`);ui.consoleHistory=d.runs;refreshConsole();}
  catch(error){toast(error.message,'error');}
 }
-export function consoleHistoryHTML(list){return`<div class="console-history"><div class="console-history-head"><strong>HISTÓRICO DE EXECUÇÕES / ${E(project().code)}</strong><button class="btn ghost sm" data-action="console-history-close">${icon('close')}Fechar histórico</button></div>${list.length?list.map(r=>`<button class="console-run" data-action="console-replay" data-id="${E(r.id)}"><span class="tag ${r.status==='running'?'accent':''}">${E(String(r.status||'').toUpperCase())}</span><strong>${E(r.label||'Execução')}</strong><span>${E(RUN_KIND[r.kind]||'')}</span><time>${E(versionWhen(r.startedAt))}</time>${r.costUsd!=null?`<span>US$ ${Number(r.costUsd).toFixed(4)}</span>`:''}</button>`).join(''):emptyPanel('Sem execuções salvas','As execuções desta operação com o bridge aparecem aqui, inclusive as de sessões anteriores.')}</div>`;}
+export function consoleHistoryHTML(list){return`<div class="console-history"><div class="console-history-head"><strong>${E(t('console.historyHead',{code:project().code}))}</strong><button class="btn ghost sm" data-action="console-history-close">${icon('close')}${E(t('console.historyClose'))}</button></div>${list.length?list.map(r=>`<button class="console-run" data-action="console-replay" data-id="${E(r.id)}"><span class="tag ${r.status==='running'?'accent':''}">${E(String(r.status||'').toUpperCase())}</span><strong>${E(r.label||t('console.historyRunFallback'))}</strong><span>${E(runKindLabel(r.kind))}</span><time>${E(versionWhen(r.startedAt))}</time>${r.costUsd!=null?`<span>US$ ${Number(r.costUsd).toFixed(4)}</span>`:''}</button>`).join(''):emptyPanel(t('console.historyEmptyTitle'),t('console.historyEmptyBody'))}</div>`;}
 export async function replayRun(runId){
  const r=ui.consoleHistory?.find(x=>x.id===runId);ui.consoleHistory=null;
  if(ui.consoles.some(c=>c.id===runId)){ui.consoleId=runId;return refreshConsole();}
  const c=newConsole({runId,agentId:r?.agentId||null,featureId:r?.featureId||null,history:true});c.startedAt=r?.startedAt||c.startedAt;c.status=r?.status||'done';
- consoleLine(c,'sys',`Reprodução do histórico / ${r?.label||runId}`);refreshConsole();
+ consoleLine(c,'sys',t('console.replayLine',{label:r?.label||runId}));refreshConsole();
  try{await streamRun(runId,evt=>handleRunEvent(c,evt));}catch(error){consoleLine(c,'error',error.message);}
  refreshConsole();
 }
@@ -205,7 +206,7 @@ export async function executeLiveStep(f,a,p,owner){
  if(runner!==owner){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return{cancelled:true};}
  owner.runId=started.runId;
  const c=newConsole({runId:started.runId,agentId:a.id,featureId:f.id});
- log(`${a.name}: claude -p iniciado para ${f.key} (${options.model||'modelo padrão'} / ${options.permissionMode}).`,'agent',a.id,p);p.logs.at(-1).simulated=false;save();render();refreshFeatureModal();refreshConsole();
+ log(t('log.claudeStepStarted',{name:a.name,key:f.key,model:options.model||t('bridge.preview.defaultModel'),perm:options.permissionMode}),'agent',a.id,p);p.logs.at(-1).simulated=false;save();render();refreshFeatureModal();refreshConsole();
  try{const exit=await streamRun(started.runId,evt=>{handleRunEvent(c,evt);if(runner===owner)roomEvent(ctx,evt);});exit.room=ctx;return exit;}
  catch(error){c.status='error';consoleLine(c,'error',error.message);return{error:error.message};}
  finally{if(owner.runId===started.runId)owner.runId=null;ctx.calls.forEach(id=>roomCalling.delete(id));roomChrome();}

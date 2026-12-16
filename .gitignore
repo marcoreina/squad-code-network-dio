@@ -1,8 +1,8 @@
-# Pastas de trabalho dos agentes (criadas pelo bridge em tempo de execução)
+# Agent working folders (created by the bridge at runtime)
 projects/
 .inspo/
 
-# Saídas locais
+# Local outputs
 previews/
 tests/ui-results.json
 *.bak
@@ -14,17 +14,17 @@ build/
 __pycache__/
 *.py[cod]
 
-# Configurações locais
+# Local settings
 .claude/settings.local.json
 CLAUDE.local.md
 .env
 .env.*
 
-# Sistema operacional / editores
+# OS / editors
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 
-# Workspace salvo pelo bridge (data/workspace.json, backups)
+# Workspace saved by the bridge (data/squad.db, data/workspace.json, backups)
 data/

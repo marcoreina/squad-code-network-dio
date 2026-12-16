@@ -19,8 +19,8 @@ let Database = null, driverError = '';
 try { Database = require('better-sqlite3'); }
 catch (e) {
   driverError = e.code === 'MODULE_NOT_FOUND'
-    ? 'Dependência ausente (better-sqlite3): rode "npm install" na pasta do SQUAD/CODE.'
-    : `Não foi possível carregar o better-sqlite3 (${e.message}). Apague a pasta node_modules e rode "npm install" de novo.`;
+    ? 'Missing dependency (better-sqlite3): run "npm install" inside the SQUAD/CODE directory.'
+    : `Could not load better-sqlite3 (${e.message}). Delete node_modules and run "npm install" again.`;
 }
 
 const KEEP_SNAPSHOTS = 30;
@@ -274,7 +274,7 @@ function openStore(dataDir) {
     if (q.root.get() || !fs.existsSync(legacyFile) || fs.existsSync(legacyDir)) return null;
     let text, ws;
     try { text = fs.readFileSync(legacyFile, 'utf8'); ws = JSON.parse(text); checkWorkspace(ws); }
-    catch (e) { return { error: `${legacyFile} não foi migrado: ${e.message}` }; }
+    catch (e) { return { error: `${legacyFile} was not migrated: ${e.message}` }; }
     const olds = fs.existsSync(backups) ? fs.readdirSync(backups).filter(f => /^workspace-.+\.json$/.test(f)).sort() : [];
     let versions = 0;
     db.transaction(() => {
@@ -295,7 +295,7 @@ function openStore(dataDir) {
     fs.mkdirSync(legacyDir, { recursive: true });
     for (const name of ['workspace.json', 'workspace.json.bak', 'backups']) {
       const from = path.join(dataDir, name);
-      try { if (fs.existsSync(from)) moveSync(from, path.join(legacyDir, name)); } catch (e) { return { imported: true, versions, warning: `Não foi possível mover ${from} para ${legacyDir}: ${e.message}` }; }
+      try { if (fs.existsSync(from)) moveSync(from, path.join(legacyDir, name)); } catch (e) { return { imported: true, versions, warning: `Could not move ${from} to ${legacyDir}: ${e.message}` }; }
     }
     return { imported: true, versions };
   }
