@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 import { icon } from './icons.js';
 
 export const $=(s,root=document)=>root.querySelector(s);
@@ -6,7 +7,7 @@ export const E=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':
 export const id=prefix=>`${prefix}-${globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}`;
 export const nowISO=()=>new Date().toISOString();
 export const pad=n=>String(n).padStart(2,'0');
-export const clock=date=>new Date(date).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+export const clock=date=>new Date(date).toLocaleTimeString(lang(),{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 export const clone=value=>JSON.parse(JSON.stringify(value));
 export function toast(message,type='ok'){const el=document.createElement('div');el.className='toast'+(type==='error'?' error':'');el.innerHTML=icon(type==='error'?'info':'check')+`<span>${E(message)}</span>`;$('#toastRoot').append(el);setTimeout(()=>el.remove(),5500);}
 // The transmission strip is a temporary toast: it appears when a new event is logged and fades out after a few seconds (hover keeps it).

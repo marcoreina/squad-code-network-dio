@@ -1,5 +1,6 @@
 import { ROLES } from './catalog.js';
 import { $, E, id } from './dom.js';
+import { t } from './i18n.js';
 import { agentById, project, squad } from './state.js';
 
 /* Hex grid shared with MapNetwork (axial coordinates, pointy-top). One agent per hex in the workspace. */
@@ -36,14 +37,14 @@ export const OFFICE_SLOTS=MapNetwork.officeSlots(),OFFICE_ROOM_NAMES=new Map(Map
 export const DESK_ROOM_ORDER=['A','B','C','LAB','REC','CMD','R'],DESK_ROLE_ROOM={commander:'CMD',architect:'REC',po:'REC'};
 export const ORDERED_DESKS=[...OFFICE_SLOTS].sort((a,b)=>DESK_ROOM_ORDER.indexOf(a.room)-DESK_ROOM_ORDER.indexOf(b.room));
 export const validDesk=id=>typeof id==='string'&&DESK_IDS.has(id);
-export const deskRoomName=id=>OFFICE_ROOM_NAMES.get(OFFICE_SLOTS.find(d=>d.id===id)?.room)||'';
-// The commander starts in the Sala de Comando, the ADR/PRD reconhecedores in Reconhecimento, everyone else in the first free desk.
+export const deskRoomName=id=>{const r=OFFICE_SLOTS.find(d=>d.id===id)?.room;return r?t(`city.room.${r}`):'';};
+// The commander starts in the Command Room, the ADR/PRD scouts in Recon, everyone else in the first free desk.
 export function firstFreeDesk(taken,role=''){const room=DESK_ROLE_ROOM[role];if(room){const c=OFFICE_SLOTS.find(d=>d.room===room&&!taken.has(d.id));if(c)return c.id;}return ORDERED_DESKS.find(d=>!taken.has(d.id))?.id||'';}
 export function deskRank(a){return a.role==='commander'?0:DESK_ROLE_ROOM[a.role]?1:2;}
 export const takenDesks=exceptId=>new Set(squad().filter(a=>a.id!==exceptId&&validDesk(a.desk)).map(a=>a.desk));
 export function placeDesks(agents){const taken=new Set(),order=[...agents].sort((a,b)=>deskRank(a)-deskRank(b));for(const a of order){if(!validDesk(a.desk)||taken.has(a.desk))a.desk=firstFreeDesk(taken,a.role);taken.add(a.desk);}}
 export function deskSelectHTML(a){
  const taken=takenDesks(a.id),rooms=MapNetwork.officeRooms();
- const opts=rooms.map(r=>{const free=OFFICE_SLOTS.filter(d=>d.room===r.code&&(d.id===a.desk||!taken.has(d.id)));return free.length?`<optgroup label="${E(r.name)}">${free.map(d=>`<option value="${d.id}" ${d.id===a.desk?'selected':''}>${d.id}</option>`).join('')}</optgroup>`:'';}).join('');
- return`<div class="field full"><label for="agentDesk">MESA NO ESCRITÓRIO</label><select id="agentDesk" name="desk">${validDesk(a.desk)?'':'<option value="" selected>Automático (primeira mesa livre)</option>'}${opts}</select><span class="hint">Posição do agente na vista de escritório. Também dá para arrastar o agente no mapa ou dar duplo clique numa mesa vazia.</span></div>`;
+ const opts=rooms.map(r=>{const free=OFFICE_SLOTS.filter(d=>d.room===r.code&&(d.id===a.desk||!taken.has(d.id)));return free.length?`<optgroup label="${E(t(`city.room.${r.code}`))}">${free.map(d=>`<option value="${d.id}" ${d.id===a.desk?'selected':''}>${d.id}</option>`).join('')}</optgroup>`:'';}).join('');
+ return`<div class="field full"><label for="agentDesk">${E(t('desk.label'))}</label><select id="agentDesk" name="desk">${validDesk(a.desk)?'':`<option value="" selected>${E(t('desk.autoOption'))}</option>`}${opts}</select><span class="hint">${E(t('desk.hint'))}</span></div>`;
 }

@@ -429,7 +429,20 @@ test('applyDocWrite drops non-owner writes, notifies chat, and blocks meetup gue
   assert.equal(docVision.value, 'Visão validada');
   const notice = c.messages.find(m => m.role === 'system');
   assert.ok(notice, 'should post system feedback for rejected non-owner write');
-  assert.match(notice.text, /Briefing \(Comandante\)/);
+  assert.match(notice.text, /Briefing \(Commander\)/);
+
+  // Switching to pt-BR localizes the non-owner rejection feedback as well.
+  app.setLang('pt-BR');
+  const msgCountBeforePt = c.messages.length;
+  await app.applyDocWrite(
+    'Atualizei.\n```json\n{"briefing":"Outro briefing"}\n```',
+    0.01,
+    { agent: po },
+  );
+  const ptNotice = c.messages.slice(msgCountBeforePt).find(m => m.role === 'system');
+  assert.ok(ptNotice, 'should post pt-BR system feedback for rejected non-owner write');
+  assert.match(ptNotice.text, /Briefing \(Comandante\)/);
+  app.setLang('en');
 
   // Guest in the same meetup cannot write any field.
   const msgCountBeforeGuest = c.messages.length;
@@ -556,7 +569,7 @@ test('renderIndicator shows explicit demo banner offline or in simulation and hi
   assert.equal(ws.classList.contains('demo-mode'), false);
 });
 
-test('i18n phase 1 switches settings.lang, t() strings, and demo banner between en and pt-BR', () => {
+test('i18n switches settings.lang, t() strings, and demo banner between en and pt-BR', () => {
   const app = loadApp();
   const state = app.getState();
   const banner = app.getElement('demoBanner');
@@ -573,7 +586,7 @@ test('i18n phase 1 switches settings.lang, t() strings, and demo banner between 
   app.renderIndicator();
   assert.match(banner.querySelector('.demo-banner-text').textContent, /MODO DEMONSTRAÇÃO/);
 
-  // All 8 office rooms and key phase-1 surfaces have translations in both en and pt-BR (never falling back to raw key).
+  // All 8 office rooms and representative UI surfaces have translations in both en and pt-BR.
   for (const code of ['CMD', 'REC', 'R', 'B', 'A', 'LAB', 'C', 'WAR']) {
     const key = `city.room.${code}`;
     app.setLang('en');
@@ -586,6 +599,7 @@ test('i18n phase 1 switches settings.lang, t() strings, and demo banner between 
     'settings.speed.fast', 'settings.motion.aria', 'settings.versions.title', 'settings.storage.browser',
     'review.heading', 'run.planning', 'bridge.err.unavailable', 'bridge.err.streamClosed',
     'bridge.preview.noteDemo', 'bridge.preview.noAgent',
+    'home.title', 'ops.pageTitle', 'squad.eyebrow', 'agent.titleNew', 'fe.newTitle', 'teams.nonOwnerNotice', 'handoff.title',
   ]) {
     app.setLang('en');
     assert.notEqual(app.t(key), key, `missing en translation for ${key}`);
@@ -606,11 +620,50 @@ test('i18n phase 1 switches settings.lang, t() strings, and demo banner between 
   assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
 });
 
-test('i18n dictionaries have identical keys and cover every t(), tr(), and data-i18n* usage in src/', async () => {
-  const { STRINGS } = await import(new URL('../src/app/i18n.js', import.meta.url));
+test('i18n dictionaries have identical keys, matching placeholders, and cover every t(), tr(), and data-i18n* usage in src/', async () => {
+  const i18n = await import(new URL('../src/app/i18n.js', import.meta.url));
+  const { STRINGS } = i18n;
   const enKeys = Object.keys(STRINGS.en).sort();
   const ptKeys = Object.keys(STRINGS['pt-BR']).sort();
   assert.deepEqual(enKeys, ptKeys, 'en and pt-BR dictionaries must define the exact same keys');
+
+  // Verify interpolation placeholders match identically between en and pt-BR for every key.
+  const placeholderMismatch = [];
+  const varsOf = str => [...new Set([...String(str).matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]))].sort();
+  for (const key of enKeys) {
+    const enVars = varsOf(STRINGS.en[key]);
+    const ptVars = varsOf(STRINGS['pt-BR'][key]);
+    if (enVars.join(',') !== ptVars.join(',')) {
+      placeholderMismatch.push(`${key} (en:[${enVars.join(',')}] vs pt-BR:[${ptVars.join(',')}])`);
+    }
+  }
+  assert.deepEqual(placeholderMismatch, [], `placeholder mismatch: ${placeholderMismatch.join('; ')}`);
+
+  // Verify dynamic domain helpers switch cleanly between en and pt-BR while keeping stored keys unchanged.
+  i18n.setLang('en');
+  assert.equal(i18n.statusLabel('review'), 'In review');
+  assert.equal(i18n.scopeLabel('setup'), 'Project setup');
+  assert.equal(i18n.priorityLabel('P0'), 'P0 / Essential');
+  assert.equal(i18n.roleName('commander'), 'Commander');
+  assert.equal(i18n.adrStatusLabel('Proposto'), 'Proposed');
+  assert.equal(i18n.slotLabel('prd'), 'PRD SCOUT');
+  assert.equal(i18n.opCatLabel('dba'), 'Databases');
+  assert.equal(i18n.effortLabel('default'), 'DEFAULT');
+  assert.match(i18n.effortDesc('high'), /Balanced/);
+  assert.equal(i18n.joinList(['A', 'B', 'C']), 'A, B and C');
+
+  i18n.setLang('pt-BR');
+  assert.equal(i18n.statusLabel('review'), 'Em revisão');
+  assert.equal(i18n.scopeLabel('setup'), 'Setup do projeto');
+  assert.equal(i18n.priorityLabel('P0'), 'P0 / Essencial');
+  assert.equal(i18n.roleName('commander'), 'Comandante');
+  assert.equal(i18n.adrStatusLabel('Proposto'), 'Proposto');
+  assert.equal(i18n.slotLabel('prd'), 'RECONHECEDOR PRD');
+  assert.equal(i18n.opCatLabel('dba'), 'Banco de Dados');
+  assert.equal(i18n.effortLabel('default'), 'PADRÃO');
+  assert.match(i18n.effortDesc('high'), /Equilíbrio/);
+  assert.equal(i18n.joinList(['A', 'B', 'C']), 'A, B e C');
+  i18n.setLang('en');
 
   const keySet = new Set(enKeys);
   const srcFiles = [

@@ -6,11 +6,11 @@ import { $, $$, clone, download, id, toast } from './dom.js';
 import { exportAgent, exportProject, projectExportFiles } from './export.js';
 import { deskRoomName, hexKey, takenDesks, takenHexes, validDesk, validHex } from './grid.js';
 import { ICONS, agentIcon, closeLookPicker, icon, openLookPicker, pickAgentIcon, refreshPortraitPicker } from './icons.js';
-import { applyShellI18n, lang, setLang, t } from './i18n.js';
+import { applyShellI18n, lang, roleName, setLang, t } from './i18n.js';
 import { claudeModelGroups, modelEffortSupport, modelFieldHTML, modelHint, modelInfo, modelLabel, setClaudeModels, syncEffortField } from './models.js';
 import { advanceRoute, applyPlan, approveFeature, latestSessionFor, launchNext, openDistribution, openHandoffForm, openHandoffHistory, openOpsChat, openReworkModal, openSpawn, opsChatClose, opsChatMin, opsChatSideSet, opsChatSplitDrag, opsChatSplitKey, renderOpsChat, roomApprove, roomFlush, saveHandoff, spawnAgent, startRun, stopRun, submitRework } from './runner.js';
 import { clickPickItem, confirmPick, deleteSquad, moveCursor, newSquad, openPick, openSquadStudio, pickBack, pickMore, removeOperator, renderSquadStatus, saveSquad, selectSquad } from './squads.js';
-import { activeFeature, agentById, diskFlush, diskMeta, diskRefresh, diskSync, featureById, guardMutation, initState, loadNotice, log, normalizeRuntime, normalizeWorkspace, portrait, project, runner, save, seedWorkspace, setRunner, setState, setupOf, sprintById, squad, state, ui } from './state.js';
+import { activeFeature, agentById, diskFlush, diskMeta, diskRefresh, diskSync, featureById, guardMutation, initState, invalidateUiShells, loadNotice, log, normalizeRuntime, normalizeWorkspace, portrait, project, runner, save, seedWorkspace, setRunner, setState, setupOf, sprintById, squad, state, ui } from './state.js';
 import { ADR_SKELETON, adrBlockHTML, closeModal, confirmAction, dbSetupCreate, dbSetupFresh, dbSetupImport, dbSetupLocal, deleteAgent, deleteProject, deleteSprint, duplicateAgent, editorTab, goView, helloRowHTML, homeAgent, homeOpenProject, homeOpenReview, homeOpenTeams, importWorkspace, loadClaudeSettings, moveFeatureToSprint, nextView, opNewCreate, opNewNewSquad, opNewNext, opNewPickStep, opNewSquadStep, openAgentEditor, openBriefing, openDbSetup, openFeature, openFeatures, openHelp, openLogs, openOpNew, openProjectEditor, openProjects, openSettings, openSprintEditor, openSquadView, profileDismissed, refreshFeatureModal, render, renumberAdrs, renumberHellos, restoreVersion, rollCodename, saveAgent, saveClaudeSettings, saveProject, saveRuntime, saveSprint, selectAgent, setSprintOpen, squadViewOp, switchProject, syncGenericHellos, toggleFocus, validateSettingsText } from './views.js';
 
 globalThis.t = t;
@@ -53,15 +53,15 @@ document.addEventListener('click',event=>{
   case 'settings-tab':openSettings(control.dataset.tab);break;
   case 'bridge-test':{const form=$('#runtimeForm');if(form){const path=form.claudePath.value.trim();runtime().claudePath=path;}checkBridge(true).then(()=>{if(ui.modal==='settings')openSettings('claude');});break;}
   case 'settings-load':loadClaudeSettings();break;case 'settings-validate':validateSettingsText();break;case 'settings-save':saveClaudeSettings();break;
-  case 'cmd-copy':{const text=$('#cmdPreview')?.textContent||'';navigator.clipboard?.writeText(text).then(()=>toast('Comando copiado.'),()=>toast('Não foi possível copiar. Selecione o texto manualmente.','error'));break;}
+  case 'cmd-copy':{const text=$('#cmdPreview')?.textContent||'';navigator.clipboard?.writeText(text).then(()=>toast(t('bridge.preview.copied')),()=>toast(t('bridge.preview.copyFailed'),'error'));break;}
   case 'home-open-project':homeOpenProject(agentId);break;case 'home-open-teams':homeOpenTeams(agentId);break;case 'home-open-review':homeOpenReview(control.dataset.project,agentId);break;case 'home-agent':homeAgent(agentId);break;
   case 'city-shape':if(state.settings.squadView!=='office'){state.settings.cityShape=state.settings.cityShape==='planet'?'flat':'planet';save();render();}break;
   case 'squad-view':state.settings.squadView=['city','office'].includes(control.dataset.mode)?control.dataset.mode:state.settings.squadView==='office'?'city':'office';save();render();break;
   case 'console':openConsole();break;case 'console-pick':ui.consoleId=agentId;ui.consoleHistory=null;refreshConsole();break;case 'console-history':openConsoleHistory();break;case 'console-history-close':ui.consoleHistory=null;refreshConsole();break;case 'console-replay':replayRun(agentId);break;
   case 'setting-toggle':if(control.dataset.setting==='motion'){state.settings[control.dataset.setting]=!state.settings[control.dataset.setting];control.setAttribute('aria-checked',state.settings[control.dataset.setting]);save();render();}else if(control.dataset.setting==='cityShape'){state.settings.cityShape=state.settings.cityShape==='planet'?'flat':'planet';control.setAttribute('aria-checked',state.settings.cityShape==='planet');save();render();}else if(control.dataset.setting==='mapQuality'){state.settings.mapQuality=state.settings.mapQuality==='low'?'high':'low';control.setAttribute('aria-checked',state.settings.mapQuality!=='low');save();render();}break;
-  case 'export':download('squad-code-network-workspace.json',JSON.stringify(state,null,2));toast('Backup exportado.');break;
+  case 'export':download('squad-code-network-workspace.json',JSON.stringify(state,null,2));toast(t('settings.export.toast'));break;
   case 'import':if(guardMutation())$('#importInput').click();break;case 'db-setup-demo':dbSetupCreate(seedWorkspace(),'demo');break;case 'db-setup-import':$('#dbSetupImport')?.click();break;case 'db-setup-local':{const copy=dbSetupLocal();if(copy)dbSetupCreate(diskSync.localCopy,'local');break;}case 'ws-restore':restoreVersion(agentId);break;
-  case 'reset':if(guardMutation())confirmAction('REINICIAR WORKSPACE','Remover as alterações desta demonstracao e restaurar o projeto de exemplo? Esta ação não altera o HTML original anterior.',()=>{setState(seedWorkspace());ui.selectedId=project().commanderId;ui.view='network';save();render();MapNetwork.home();toast('Demonstracao restaurada.');},'Reiniciar',true);break;
+  case 'reset':if(guardMutation())confirmAction(t('settings.reset.confirmTitle'),t('settings.reset.confirmMsg'),()=>{setState(seedWorkspace());ui.selectedId=project().commanderId;ui.view='network';save();render();MapNetwork.home();toast(t('settings.reset.toast'));},t('settings.reset.btn'),true);break;
   case 'zoom-in':MapNetwork.zoom(1.18);break;case 'map-rotate':MapNetwork.rotate(Number(control.dataset.dir)||1);break;case 'zoom-out':MapNetwork.zoom(1/1.18);break;case 'map-reset':MapNetwork.home();break;
   case 'focus':toggleFocus();break;case 'help':openHelp();break;
   case 'modal-close':closeModal();break;
@@ -71,7 +71,7 @@ document.addEventListener('click',event=>{
 document.addEventListener('input',event=>{if(event.target.id!=='squadName'||!ui.squadDraft)return;ui.squadDraft.name=event.target.value;renderSquadStatus(ui.squadDraft);});
 // Squad Studio selector: ← → move through the item strip, Enter picks, Esc closes (MGS-style menu).
 document.addEventListener('keydown',event=>{if(ui.view!=='squads'||!ui.squadPick||ui.modal||event.target.closest?.('input,textarea,select'))return;const k=event.key;if(k==='ArrowLeft'||k==='ArrowRight'){event.preventDefault();event.stopImmediatePropagation();moveCursor(k==='ArrowLeft'?-1:1);}else if(k==='Enter'&&!event.target.closest?.('button:not(.sq-item)')){event.preventDefault();event.stopImmediatePropagation();confirmPick();}else if(k==='Backspace'&&ui.squadPick.slot==='op'&&ui.squadPick.cat){event.preventDefault();event.stopImmediatePropagation();pickBack();}else if(k==='Escape'){event.preventDefault();event.stopImmediatePropagation();ui.squadPick=null;render();}},true);
-// AVANÇADO tab: live preview while typing; the catalog select only changes which templates are offered.
+// GUIDELINES tab: live preview while typing; the catalog select only changes which templates are offered.
 document.addEventListener('input',event=>{if(event.target.id==='convSearch'){setConvCursor(0);renderConvResults();return;}if(event.target.closest?.('[data-pane="advanced"]')){updateConvPreview();if(event.target.id==='convBase')refreshConvTemplates();}});
 document.addEventListener('change',event=>{if(event.target.id==='convTemplateSelect')convApplyValue(event.target.value);else if(event.target.id==='agentSpecialty'&&ui.draft?.kind==='agent')syncConvFamily();});
 // Subset search menu keyboard: arrows move, Enter adds, Esc closes only the menu (not the agent studio).
@@ -96,7 +96,7 @@ document.addEventListener('focusout',event=>{if(event.target.id==='feChatInput')
 document.addEventListener('pointerdown',teamsSplitDrag);document.addEventListener('pointerdown',opsChatSplitDrag);addEventListener('resize',()=>{if(ui.opsChat.open)renderOpsChat();});
 document.addEventListener('dblclick',event=>{if(event.target.closest?.('#atSplit'))teamsSideSet(0,true);else if(event.target.closest?.('#ocSplit'))opsChatSideSet(0,true);});
 document.addEventListener('keydown',event=>{if(event.target.id==='atSplit')teamsSplitKey(event);else if(event.target.id==='ocSplit')opsChatSplitKey(event);});
-document.addEventListener('change',event=>{if(event.target.name==='dependencies'&&event.target.closest('#featureForm.fe-form')){const keys=[...document.querySelectorAll('#featureForm [name=dependencies]:checked')].map(x=>featureById(x.value)?.key).filter(Boolean),el=$('#feDepSummary');if(el)el.textContent=keys.join(', ')||'nenhuma';}});
+document.addEventListener('change',event=>{if(event.target.name==='dependencies'&&event.target.closest('#featureForm.fe-form')){const keys=[...document.querySelectorAll('#featureForm [name=dependencies]:checked')].map(x=>featureById(x.value)?.key).filter(Boolean),el=$('#feDepSummary');if(el)el.textContent=keys.join(', ')||t('common.none');}});
 document.addEventListener('change',event=>{if(event.target.name==='squadId'&&event.target.closest('#projectForm'))refreshDocAgents();});
 document.addEventListener('keydown',event=>{if(event.target.id!=='convSearch')return;const k=event.key;
  if(k==='ArrowDown'||k==='ArrowUp'){event.preventDefault();setConvCursor(Math.max(0,Math.min(convFlat.length-1,convCursor+(k==='ArrowDown'?1:-1))));markConvCursor();}
@@ -118,7 +118,7 @@ document.addEventListener('input',event=>{
 document.addEventListener('change',event=>{
  if(event.target.id==='importInput')importWorkspace(event.target.files?.[0]);
  if(event.target.id==='dbSetupImport'){const file=event.target.files?.[0];event.target.value='';dbSetupImport(file);}
- if(event.target.id==='settingLang'){state.settings.lang=setLang(event.target.value);applyShellI18n();save();renderIndicator();render();openSettings('workspace');return;}
+ if(event.target.id==='settingLang'){state.settings.lang=setLang(event.target.value);invalidateUiShells();applyShellI18n();save();renderIndicator();render();openSettings('workspace');return;}
  if(event.target.id==='demoSpeed'){const n=Number(event.target.value);if([600,1000,1800,3200].includes(n)){state.settings.stepMs=n;save();}}
  if(event.target.id==='agentRole'&&ui.draft?.kind==='agent'){
   const old=ROLES[ui.draft.roleShown||ui.draft.agent.role],role=ROLES[event.target.value];
@@ -126,10 +126,10 @@ document.addEventListener('change',event=>{
   if($('#agentPrompt').value===old.prompt)$('#agentPrompt').value=role.prompt;
   $('#agentModel').value=role.model;syncEffortField();
   syncConvFamily();
-  $('#agentSpecialty').placeholder=role.label;
+  $('#agentSpecialty').placeholder=roleName(event.target.value);
   const nameEl=$('#agentName'),current=nameEl.value.trim().toUpperCase();
   if(!current||current===old.name)nameEl.value=codenameTaken(role.name,ui.draft.agent.id)?'':role.name;
-  nameEl.placeholder='Ex.: '+role.name;ui.draft.roleShown=event.target.value;
+  nameEl.placeholder=t('agent.codenameEx',{name:role.name});ui.draft.roleShown=event.target.value;
   if(!$('#agentIcon').value)$('#lookIcon').innerHTML=icon(role.icon);
   refreshPortraitPicker();
  }

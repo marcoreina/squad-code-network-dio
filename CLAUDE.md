@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 SQUAD/CODE is a single-page web app for organizing a squad of software-development
-agents (commander, ADR/PRD "reconhecedores", operators) that execute features through headless Claude
-Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text defaults to English for new workspaces (`settings.lang`, supporting `en` and `pt-BR`, while legacy workspaces saved without `settings.lang` preserve `pt-BR`; remaining legacy views/prompts are being migrated from pt-BR); code identifiers are English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+agents (commander, ADR/PRD scouts, operators) that execute features through headless Claude
+Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). All UI text is localized via `src/app/i18n.js` (`settings.lang`, supporting `en` and `pt-BR`; defaults to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`; LLM prompts, exports, and seed catalogs remain pt-BR until `T3-3`/`T3-4`). Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
 
 ## Commands
 
@@ -35,10 +35,11 @@ into `src/shell.html`, bundles `src/app/main.js` into a classic IIFE via `esbuil
 **in this order**, into one `<script>` (escaping `</script` inside the bundle): `portraits.js`,
 `avatars.js`, `conventions.js`, `souls.js`, `vendor/three.min.js`, `city.js`, and the bundled `src/app/`.
 Consequences:
-- Application code lives in ES modules under `src/app/` (`dom.js`, `icons.js`, `catalog.js`, `grid.js`,
-  `models.js`, `state.js`, `conventions-ui.js`, `export.js`, `bridge.js`, `chat.js`, `runner.js`,
-  `squads.js`, `views.js`, `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via
-  setters exported from `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
+- Application code lives in ES modules under `src/app/` (`dom.js`, `i18n.js`, `locales/en.js`,
+  `locales/pt-BR.js`, `icons.js`, `catalog.js`, `grid.js`, `models.js`, `state.js`,
+  `conventions-ui.js`, `export.js`, `bridge.js`, `chat.js`, `runner.js`, `squads.js`, `views.js`,
+  `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via setters exported from
+  `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
   `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `claudeModelGroups`,
   `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`, `modelFieldHTML`,
@@ -50,7 +51,7 @@ Consequences:
 - Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png`, `assets/*.jpg`, and `assets/*.jpeg` into 320px JPEG data URLs in
   `src/avatars.js` (`avatar-<file-name>` keys merged into `PORTRAITS`). `src/portraits.js` holds the
   embedded role portraits. Template agents get their photo from `TEMPLATE_AVATARS` (codename → `PORTRAITS`
-  key), not from a stored copy: `image` stays `''` ("Automático") and `portrait(a)` resolves it, falling back
+  key), not from a stored copy: `image` stays `''` ("Automatic") and `portrait(a)` resolves it, falling back
   to the specialty's default agent (`rolePortrait`). A new asset or template needs an entry there.
 
 ## Architecture
@@ -99,14 +100,14 @@ text, so browsers still match) and the files move to `data/legacy-json/`. A seco
 projectId, agentId, featureId, kind), events batched every 200 ms (`persistEvent`; no `stream_event`, tool results cut at 4000, exit
 always kept), `finishRun` on close; at start runs left `running` become `interrupted` with a synthetic exit event; newest 300 kept.
 `GET /api/runs` (`?projectId`, `limit`) lists the history, and `/api/runs/:id[/events]` fall back to it for runs not in memory; the
-console's **Histórico** (`openConsoleHistory` → `replayRun`, client `runMeta` on the four `POST /api/runs`) replays them.
+console's **History** (`openConsoleHistory` → `replayRun`, client `runMeta` on the four `POST /api/runs`) replays them.
 Squad colleagues: the `agents` option (whitelisted CLI subagent fields: `description`, `prompt`, `tools`, `model`, `effort`) is written
 to a temp file passed as `--agents <file>`, and `forwardSubagents:true` adds `--forward-subagent-text`. Runs with agents get
 `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so an `Agent` tool call runs in the foreground and its tool_result is the colleague's
 report (framed as "[Subagent hand-back] ... The report follows:" with indented lines; `subagentReport` unwraps it).
 
 **`src/app/*.js` (state, UI, orchestration).**
-- Module map: `dom.js` (DOM/format helpers), `i18n.js` (`pt-BR`/`en` dictionaries, `t()`, `applyShellI18n()`), `icons.js` (SVG icons + look picker), `catalog.js` (roles, scopes, agent presets & migrations), `grid.js` (hex/desk layout), `models.js` (Claude model catalog & effort), `state.js` (workspace normalization, `diskSync`, `ui`, `save()`), `conventions-ui.js` (DIRETRIZES editor), `export.js` (Markdown/ZIP export), `bridge.js` (SSE/API bridge & console), `chat.js` (feature co-writing, Agent Teams & agent chat), `runner.js` (commander planning, demo/live execution, operation room), `squads.js` (Squad Studio), `views.js` (HUD, modals, Painel & Projetos pages), `main.js` (boot, delegated events, compatibility globals).
+- Module map: `dom.js` (DOM/format helpers), `i18n.js` (`t()`, domain label helpers, `applyShellI18n()`), `locales/{en,pt-BR}.js` (symmetric UI dictionaries), `icons.js` (SVG icons + look picker), `catalog.js` (roles, scopes, agent presets & migrations), `grid.js` (hex/desk layout), `models.js` (Claude model catalog & effort), `state.js` (workspace normalization, `diskSync`, `ui`, `save()`, `invalidateUiShells()`), `conventions-ui.js` (Guidelines editor), `export.js` (Markdown/ZIP export), `bridge.js` (SSE/API bridge & console), `chat.js` (feature co-writing, Agent Teams & agent chat), `runner.js` (commander planning, demo/live execution, operation room), `squads.js` (Squad Studio), `views.js` (HUD, modals, Dashboard & Projects pages), `main.js` (boot, delegated events, compatibility globals).
 - One persisted `state` object (localStorage key `squad-code.network.v2`, export/import as JSON). Served by the bridge, the database
   copy is the truth (`diskSync`): the boot block takes `#squad-disk` unless the browser copy has pending saves on that same rev
   (`STORE_DISK` = `{rev, pending}` per origin); both changed or a never-synced browser copy that differs: the newer `wsActivity` wins and
@@ -114,15 +115,15 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   to `diskSync.last`; a version loaded from the database counts as saved, so opening a tab never writes). 409 → `diskConflict`: during
   a run this page forces its data, otherwise it backs up its JSON and `adoptDisk`s; `diskRefresh` (focus/visible, idle only) adopts what
   other tabs saved. Bridge down or old token: changes stay in the browser (`#storageState` says so) and reach the database on the next
-  load. Configurações > Workspace lists the saved versions (`loadVersions`, **Restaurar** → `restoreVersion`); import and restore share
+  load. Settings > Workspace lists the saved versions (`loadVersions`, **Restore** → `restoreVersion`); import and restore share
   `restoreWorkspace`, which first saves the current workspace as a version. Log and handoff ids survive normalization (`keepId`) and
   `log()`/output pushes use the normalized key order, so the row diff does not churn after a reload.
   First start (`#squad-disk.setup`): `diskSync.setup` keeps `diskSync.on` false and makes `save()` a no-op (the browser copy stays in
   `diskSync.localCopy`, untouched); the boot shows the example behind `openDbSetup`, a modal (kind `db-setup`, no close button,
   `closeModal` refuses it, so Esc does nothing) with the database path, the Claude status (`dbSetupStatusHTML`, refreshed by
-  `checkBridge`) and four starts: **Começar do zero** (`#dbSetupForm` → `dbSetupFresh` → `freshWorkspace(name)`: the seed's agents and
-  squad with one blank OP-001 built like `createOperation`, then the operation page), **Carregar exemplo** (`seedWorkspace`), **Importar
-  backup** (`#dbSetupImport`) and **Recuperar a cópia deste navegador**. All go through `dbSetupCreate` (normalize + `migrateCatalogAgents`,
+  `checkBridge`) and four starts: **Start from scratch** (`#dbSetupForm` → `dbSetupFresh` → `freshWorkspace(name)`: the seed's agents and
+  squad with one blank OP-001 built like `createOperation`, then the operation page), **Load example** (`seedWorkspace`), **Import
+  backup** (`#dbSetupImport`) and **Recover this browser's copy**. All go through `dbSetupCreate` (normalize + `migrateCatalogAgents`,
   `POST /api/setup`, then `diskSync.on`; an unpicked browser copy becomes a version; 409 reloads the page).
   `normalizeWorkspace` rebuilds it field by field from a whitelist: **a new persisted field must be
   added there (and to `seedWorkspace`), or it is dropped on reload/import.** Transient UI state lives
@@ -130,20 +131,21 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
 - `render()` is the central re-render. Full pages (`home`, `projects`, `squads`) render through
   `opsBlock(id, signature, html)`: a block's innerHTML is replaced only when its JSON signature changes,
   so background renders (runner ticks, logs) don't wipe inputs the user is typing in. Keep signatures
-  free of values the user is editing.
+  free of values the user is editing. Changing `settings.lang` calls `invalidateUiShells()` to clear
+  cached signatures and static shell DOM (`#projectsView`, `#squadsView`, `#opsChat`) before re-rendering.
 - Interaction is delegated: one document `click` dispatcher switches on `data-action` (the element's
   `data-id` arrives as `agentId`), and a `submit` map routes by form id (`#agentForm → saveAgent`,
   `#projectForm → saveProject`, `#squadForm`, …).
 - Modals: `showModal`/`closeModal` (`ui.modal`, `ui.draft`). The agent studio is a modal with tabs
   (`editorTab`). `confirmAction` itself opens a modal and replaces the current one — don't call it
   from inside the agent studio.
-- Views (`ui.view`): `home` (Painel), `projects` (operations: briefing + features, all in-page),
-  `network` (Squad map), `handoffs`, `squads` (Squad Studio, reached from Painel/HUD/key `G`). Agent Teams (the kickoff meetup,
-  below) is a full-screen modal opened from the operation's briefing or from a Painel card.
-  The SQUAD tab (nav button, Painel "Abrir rede do squad", Q/E) goes through `openSquadView`: with more than one operation and no
+- Views (`ui.view`): `home` (Dashboard), `projects` (operations: briefing + features, all in-page),
+  `network` (Squad map), `handoffs`, `squads` (Squad Studio, reached from Dashboard/HUD/key `G`). Agent Teams (the kickoff meetup,
+  below) is a full-screen modal opened from the operation's briefing or from a Dashboard card.
+  The SQUAD tab (nav button, Dashboard "Open squad network", Q/E) goes through `openSquadView`: with more than one operation and no
   run it asks whose squad to show (modal kind `op-pick`, `squad-view-op` → `squadViewOp` = `homeSwitch` + `goView('network')`);
-  entry points that already name the operation ("Abrir no squad", agent links) go straight to the map.
-  Painel project cards (`homeProjectCard`) have **Abrir projeto** (`home-open-project`) and **Abrir times** (`home-open-teams` →
+  entry points that already name the operation ("Open in squad", agent links) go straight to the map.
+  Dashboard project cards (`homeProjectCard`) have **Open project** (`home-open-project`) and **Open teams** (`home-open-teams` →
   `homeOpenTeams`: switches project, opens the operation page and `openAgentTeams`; without `liveMode()` it only shows the warning).
   Entering the Squad Studio or showing another squad (`ui.sqShown`, reset when the view changes) plays `sqBuild` once: the
   command tree draws itself (trunk with a spark, band lines, labels, buses, stubs, nodes), timed from the real layout through
