@@ -4,7 +4,7 @@ import { conventionFamilyOf, defaultConventions } from './conventions-ui.js';
 import { $, id, nowISO, pad, slugOf, toast } from './dom.js';
 import { placeAgents, placeDesks, sanitizeLinks, validDesk, validHex } from './grid.js';
 import { AGENT_ICONS, icon } from './icons.js';
-import { normalizeLang, setLang } from './i18n.js';
+import { applyShellI18n, normalizeLang, setLang } from './i18n.js';
 import { roomOf } from './runner.js';
 import { squadById, squadDraft } from './squads.js';
 import { openDbSetup, render } from './views.js';
@@ -111,7 +111,7 @@ export function normalizeWorkspace(raw){
  const projectId=projects.some(p=>p.id===raw.projectId)?raw.projectId:projects[0].id;
  const rawLib=raw.conventionLibrary&&typeof raw.conventionLibrary==='object'?raw.conventionLibrary:{};
  const conventionLibrary={templates:arr(rawLib.templates,60).filter(t=>t&&typeof t==='object'&&typeof t.content==='string').map(t=>({id:ref(t.id)||id('ctpl'),name:str(t.name,60).trim()||'Template',family:Object.hasOwn(CONVENTION_FAMILIES,t.family)?t.family:'general',content:str(t.content,20000),createdAt:date(t.createdAt)})),subsets:arr(rawLib.subsets,60).filter(t=>t&&typeof t==='object'&&typeof t.content==='string').map(t=>({id:ref(t.id)||id('csub'),name:str(t.name,60).trim()||'Subset',content:str(t.content,8000),createdAt:date(t.createdAt)}))};
- return{version:2,agents,conventionLibrary,squads,projects,projectId,settings:{lang:normalizeLang(raw.settings?.lang),motion:raw.settings?.motion!==false,stepMs:[600,1000,1800,3200].includes(raw.settings?.stepMs)?raw.settings.stepMs:1800,squadView:raw.settings?.squadView==='office'?'office':'city',cityShape:raw.settings?.cityShape==='planet'?'planet':'flat',mapQuality:raw.settings?.mapQuality==='low'?'low':'high',squadNodes:raw.settings?.squadNodes==='photo'?'photo':'icon',catalogVersion:Number.isInteger(raw.settings?.catalogVersion)&&raw.settings.catalogVersion>0?raw.settings.catalogVersion:1,teamsChat:Number.isInteger(raw.settings?.teamsChat)&&raw.settings.teamsChat>=280&&raw.settings.teamsChat<=1600?raw.settings.teamsChat:0,opsChat:Number.isInteger(raw.settings?.opsChat)&&raw.settings.opsChat>=280&&raw.settings.opsChat<=1600?raw.settings.opsChat:0,runtime:normalizeRuntime(raw.settings?.runtime)}};
+ return{version:2,agents,conventionLibrary,squads,projects,projectId,settings:{lang:raw.settings?.lang==null||raw.settings.lang===''?'pt-BR':normalizeLang(raw.settings.lang),motion:raw.settings?.motion!==false,stepMs:[600,1000,1800,3200].includes(raw.settings?.stepMs)?raw.settings.stepMs:1800,squadView:raw.settings?.squadView==='office'?'office':'city',cityShape:raw.settings?.cityShape==='planet'?'planet':'flat',mapQuality:raw.settings?.mapQuality==='low'?'low':'high',squadNodes:raw.settings?.squadNodes==='photo'?'photo':'icon',catalogVersion:Number.isInteger(raw.settings?.catalogVersion)&&raw.settings.catalogVersion>0?raw.settings.catalogVersion:1,teamsChat:Number.isInteger(raw.settings?.teamsChat)&&raw.settings.teamsChat>=280&&raw.settings.teamsChat<=1600?raw.settings.teamsChat:0,opsChat:Number.isInteger(raw.settings?.opsChat)&&raw.settings.opsChat>=280&&raw.settings.opsChat<=1600?raw.settings.opsChat:0,runtime:normalizeRuntime(raw.settings?.runtime)}};
 }
 /* Saved copy. Served by the bridge, the page gets the workspace from its SQLite database (data/squad.db) in #squad-disk and every
    save() also goes there (diskFlush,
@@ -123,7 +123,7 @@ export const STORE_DISK=STORE+'.disk';
 export const diskSync={on:false,rev:'',path:'',savedAt:'',status:'',error:'',last:'',json:null,timer:null,busy:false,again:false,force:false,backup:null,notice:'',fromDisk:false,setup:false,localCopy:null};
 export function wsActivity(w){let t=0;const at=v=>{const n=Date.parse(v);if(n>t)t=n;};for(const p of Array.isArray(w?.projects)?w.projects:[]){at(p?.createdAt);(Array.isArray(p?.logs)?p.logs:[]).forEach(l=>at(l?.at));(Array.isArray(p?.features)?p.features:[]).forEach(f=>(Array.isArray(f?.outputs)?f.outputs:[]).forEach(o=>at(o?.at)));}(Array.isArray(w?.squads)?w.squads:[]).forEach(q=>at(q?.createdAt));return t;}
 export let state,storageAvailable=true,loadNotice='';
-export function setState(next){state=next;setLang(state?.settings?.lang);}
+export function setState(next){state=next;setLang(state?.settings?.lang);applyShellI18n();}
 export function setStorageAvailable(v){storageAvailable=v;}
 export function setLoadNotice(v){loadNotice=v;}
 export function setRunner(next){runner=next;}
@@ -217,7 +217,7 @@ export async function diskConflict(json){
 }
 // Takes the disk version as is: it counts as already saved (last), so it is not written back and other tabs stay current.
 export function adoptDisk(d){
- const next=normalizeWorkspace(d.workspace);migrateCatalogAgents(next);state=next;
+ const next=normalizeWorkspace(d.workspace);migrateCatalogAgents(next);setState(next);
  Object.assign(diskSync,{rev:d.rev,savedAt:d.savedAt,status:'ok',error:'',json:null,last:JSON.stringify(state)});
  try{localStorage.setItem(STORE,diskSync.last);}catch{}diskMeta(false);
  if(!agentById(ui.selectedId))ui.selectedId=project().commanderId;if(ui.squadSel&&!squadById(ui.squadSel))ui.squadSel=null;render();

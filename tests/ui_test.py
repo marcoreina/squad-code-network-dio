@@ -248,7 +248,9 @@ with sync_playwright() as pw:
             render();
         }})()""")
         page.locator(f'.ops-feature [data-action="feature-open"][data-id="{f1}"]').first.click()
-        test('Real deliverable review button omits demo label', page.locator('#opsFeatureDetail [data-action=feature-approve]').inner_text().strip() == 'Approve delivery')
+        test('Real deliverable review button and heading use English without demo label',
+             page.locator('#opsFeatureDetail .ops-detail-head h3').inner_text().strip() == 'Delivery review'
+             and page.locator('#opsFeatureDetail [data-action=feature-approve]').inner_text().strip() == 'Approve delivery')
         click(page, 'feature-approve', '#opsFeatureDetail')
         test('Real deliverable approval toast omits demo', page.locator('#toastRoot .toast').last.inner_text().strip() == 'Delivery approved. Dependencies unlocked.')
 
@@ -341,18 +343,25 @@ with sync_playwright() as pw:
              page.evaluate('document.documentElement.lang') == 'en'
              and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'DASHBOARD'
              and 'DEMO MODE' in page.locator('#demoBanner').inner_text()
-             and 'WORKSPACE SETTINGS' in page.locator('#modalRoot').inner_text())
+             and 'WORKSPACE SETTINGS' in page.locator('#modalRoot').inner_text()
+             and 'Fast / 0.6 s' in page.locator('#demoSpeed').inner_text()
+             and page.locator('[data-setting="motion"]').get_attribute('aria-label') == 'Enable motion'
+             and 'Squad map' in (page.locator('#mapViewport').get_attribute('aria-label') or ''))
         page.locator('#settingLang').select_option('pt-BR')
         test('Language switch updates html lang, shell nav, demo banner, and settings modal to Portuguese',
              page.evaluate('document.documentElement.lang') == 'pt-BR'
              and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'PAINEL'
              and 'MODO DEMONSTRAÇÃO' in page.locator('#demoBanner').inner_text()
-             and 'CONFIGURAÇÕES DO WORKSPACE' in page.locator('#modalRoot').inner_text())
+             and 'CONFIGURAÇÕES DO WORKSPACE' in page.locator('#modalRoot').inner_text()
+             and 'Rápida / 0,6 s' in page.locator('#demoSpeed').inner_text()
+             and page.locator('[data-setting="motion"]').get_attribute('aria-label') == 'Ativar movimento'
+             and 'Mapa do squad' in (page.locator('#mapViewport').get_attribute('aria-label') or ''))
         page.locator('#settingLang').select_option('en')
         test('Language switch restores English UI',
              page.evaluate('document.documentElement.lang') == 'en'
              and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'DASHBOARD'
-             and 'DEMO MODE' in page.locator('#demoBanner').inner_text())
+             and 'DEMO MODE' in page.locator('#demoBanner').inner_text()
+             and 'Fast / 0.6 s' in page.locator('#demoSpeed').inner_text())
         close(page)
 
         # State output and re-hydration are checked with a storage fixture, not OS persistence.

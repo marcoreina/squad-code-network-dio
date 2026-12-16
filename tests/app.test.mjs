@@ -1,7 +1,7 @@
 // Unit tests for src/app/ (bundled via scripts/build.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -573,7 +573,7 @@ test('i18n phase 1 switches settings.lang, t() strings, and demo banner between 
   app.renderIndicator();
   assert.match(banner.querySelector('.demo-banner-text').textContent, /MODO DEMONSTRAÇÃO/);
 
-  // All 8 office rooms have translations in both en and pt-BR (never falling back to raw key).
+  // All 8 office rooms and key phase-1 surfaces have translations in both en and pt-BR (never falling back to raw key).
   for (const code of ['CMD', 'REC', 'R', 'B', 'A', 'LAB', 'C', 'WAR']) {
     const key = `city.room.${code}`;
     app.setLang('en');
@@ -581,11 +581,52 @@ test('i18n phase 1 switches settings.lang, t() strings, and demo banner between 
     app.setLang('pt-BR');
     assert.notEqual(app.t(key), key, `missing pt-BR translation for ${key}`);
   }
+  for (const key of [
+    'shell.mapViewportAria', 'shell.projectsViewAria', 'shell.opsChatAria',
+    'settings.speed.fast', 'settings.motion.aria', 'settings.versions.title', 'settings.storage.browser',
+    'review.heading', 'run.planning', 'bridge.err.unavailable', 'bridge.err.streamClosed',
+    'bridge.preview.noteDemo', 'bridge.preview.noAgent',
+  ]) {
+    app.setLang('en');
+    assert.notEqual(app.t(key), key, `missing en translation for ${key}`);
+    app.setLang('pt-BR');
+    assert.notEqual(app.t(key), key, `missing pt-BR translation for ${key}`);
+  }
 
-  // normalizeWorkspace keeps 'pt-BR' and falls back to 'en' for unsupported values.
+  // normalizeWorkspace preserves pt-BR for legacy workspaces saved before settings.lang existed,
+  // keeps explicit 'en'/'pt-BR', and falls back to 'en' for unsupported explicit values.
   const snap = JSON.parse(JSON.stringify(state));
+  delete snap.settings.lang;
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'pt-BR');
+  snap.settings.lang = 'en';
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
   snap.settings.lang = 'pt-BR';
   assert.equal(app.normalizeWorkspace(snap).settings.lang, 'pt-BR');
   snap.settings.lang = 'fr';
   assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
+});
+
+test('i18n dictionaries have identical keys and cover every t(), tr(), and data-i18n* usage in src/', async () => {
+  const { STRINGS } = await import(new URL('../src/app/i18n.js', import.meta.url));
+  const enKeys = Object.keys(STRINGS.en).sort();
+  const ptKeys = Object.keys(STRINGS['pt-BR']).sort();
+  assert.deepEqual(enKeys, ptKeys, 'en and pt-BR dictionaries must define the exact same keys');
+
+  const keySet = new Set(enKeys);
+  const srcFiles = [
+    'src/shell.html',
+    'src/city.js',
+    ...fs.readdirSync(path.join(ROOT, 'src/app')).filter(f => f.endsWith('.js')).map(f => path.join('src/app', f)),
+  ];
+  const missing = [];
+  for (const rel of srcFiles) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const m of content.matchAll(/\b(?:t|tr)\(\s*['"]([a-z][a-zA-Z0-9._-]+)['"]/g)) {
+      if (!keySet.has(m[1])) missing.push(`${rel}: ${m[1]}`);
+    }
+    for (const m of content.matchAll(/data-i18n(?:-[a-z]+)?="([a-z][a-zA-Z0-9._-]+)"/g)) {
+      if (!keySet.has(m[1])) missing.push(`${rel}: ${m[1]}`);
+    }
+  }
+  assert.deepEqual(missing, [], `undefined i18n keys: ${missing.join(', ')}`);
 });
