@@ -8,7 +8,7 @@ import { coWriterModel, effortChipHTML } from './models.js';
 import { openDistribution, openSpawn, routeFor, startRun } from './runner.js';
 import { squadById } from './squads.js';
 import { activeAgent, activeFeature, agentById, createFeature, currentSprint, diskSync, ensureSetup, featureById, guardMutation, hasCycle, log, portrait, project, runner, save, setupOf, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, ui } from './state.js';
-import { ADR_SKELETON, DOC_MD, DOC_ROWS, PRIORITIES, PROJECT_DOCS, TEAMS_AGENDA, adrBlockHTML, adrValues, cancelButton, closeModal, confirmAction, depsReady, docBadges, openOpsFeature, openOpsSection, projectGaps, refreshBlocked, render, renumberAdrs, saveProject, setSprintOpen, showModal } from './views.js';
+import { DOC_MD, DOC_ROWS, PRIORITIES, PROJECT_DOCS, TEAMS_AGENDA, adrBlockHTML, adrSkeleton, adrValues, cancelButton, closeModal, confirmAction, depsReady, docBadges, openOpsFeature, openOpsSection, projectGaps, refreshBlocked, render, renumberAdrs, saveProject, setSprintOpen, showModal } from './views.js';
 
 /* Feature editor (modal) with co-writing by the squad's PRD scout: the person talks in natural language, the agent
    fills Scope, Criteria, and Tasks through the bridge (claude -p, no tools) and every change can be undone. */
@@ -545,7 +545,7 @@ export function applyDocAdrs(items){
  const list=$('#docAdrList');if(!list)return;const hit=[];
  for(const x of items){const n=parseInt(x.ref.match(/\d+/)?.[0],10),b=n>0?list.children[n-1]:null;
   if(b){if(x.title)b.querySelector('[name=adrTitle]').value=x.title;if(x.status)b.querySelector('[name=adrStatus]').value=x.status;if(x.content)b.querySelector('[name=adrContent]').value=x.content;hit.push(b);}
-  else if(x.title&&list.children.length<50){list.insertAdjacentHTML('beforeend',adrBlockHTML({id:id('adr'),title:x.title,status:x.status||'Proposto',content:x.content||ADR_SKELETON},list.children.length));hit.push(list.lastElementChild);}}
+  else if(x.title&&list.children.length<50){list.insertAdjacentHTML('beforeend',adrBlockHTML({id:id('adr'),title:x.title,status:x.status||'Proposto',content:x.content||adrSkeleton()},list.children.length));hit.push(list.lastElementChild);}}
  renumberAdrs(list);hit.forEach(b=>{b.classList.remove('fe-updated');void b.offsetWidth;b.classList.add('fe-updated');setTimeout(()=>b.classList.remove('fe-updated'),1800);});
  hit[0]?.scrollIntoView({block:'nearest',behavior:feReduced()?'auto':'smooth'});
 }
@@ -740,12 +740,12 @@ export function saveFeature(form){
  const candidate={...f,dependencies};const all=project().features.filter(x=>x.id!==f.id).concat(candidate);if(hasCycle(all))return toast(t('fe.errCycle'),'error');
  Object.assign(f,{title,criteria,tasks:String(d.get('tasks')||'').trim().slice(0,8000),description:String(d.get('description')||'').trim(),scope:d.get('scope'),priority:d.get('priority'),sprintId:sprintById(d.get('sprintId'))?.id||sprintOf(f)?.id||'',dependencies,route:[],briefs:[],status:'backlog',currentAgentId:null,step:0});
  const isNew=ui.opsFeatureDraft.isNew;if(isNew){project().features.push(f);ui.opsLast={scope:f.scope,priority:f.priority,sprintId:f.sprintId};if(ui.featureChat?.featureId==='new')ui.featureChat.featureId=f.id;}else project().features[project().features.findIndex(x=>x.id===f.id)]=f;
- ensureSetup(project());setSprintOpen(f.sprintId,true);log(`${f.key} / ${f.title}: feature ${isNew?'criada':'atualizada'}. Distribuição pendente.`,'plan');ui.opsFeature=null;ui.opsFeatureDraft=null;if(ui.modal==='feature')closeModal();save();render();toast(t('fe.savedToast'));
+ ensureSetup(project());setSprintOpen(f.sprintId,true);log(t(isNew?'log.featureCreated':'log.featureUpdated',{key:f.key,title:f.title}),'plan');ui.opsFeature=null;ui.opsFeatureDraft=null;if(ui.modal==='feature')closeModal();save();render();toast(t('fe.savedToast'));
 }
 export function deleteFeature(featureId){
  if(!guardMutation())return;const f=featureById(featureId);if(!f)return;
  if(f.setup)return toast(t('fe.errDeleteSetup'),'error');
  const blocked=project().features.filter(x=>x.dependencies.includes(f.id));
  if(blocked.length)return toast(t('fe.errDeleteBlocked',{keys:blocked.map(x=>x.key).join(', ')}),'error');
- confirmAction(t('fe.deleteTitle'),t('fe.deleteMsg',{key:f.key,title:f.title}),()=>{project().features=project().features.filter(x=>x.id!==f.id);log(`${f.key} excluida.`,'plan');if(ui.opsFeature===f.id){ui.opsFeature=null;ui.opsFeatureDraft=null;}save();render();},t('fe.deleteBtn'),true);
+ confirmAction(t('fe.deleteTitle'),t('fe.deleteMsg',{key:f.key,title:f.title}),()=>{project().features=project().features.filter(x=>x.id!==f.id);log(t('log.featureDeleted',{key:f.key}),'plan');if(ui.opsFeature===f.id){ui.opsFeature=null;ui.opsFeatureDraft=null;}save();render();},t('fe.deleteBtn'),true);
 }

@@ -40,7 +40,7 @@ function assignPlannedRoute(f,route,briefs=[]){
 export function applyPlan(run=false){
  const plan=ui.opsPlan?.plan,scope=ui.opsPlan?.scope;if(!guardMutation()||!plan)return;let count=0;
  for(const item of plan){const f=featureById(item.featureId);if(!f||item.missing.length)continue;assignPlannedRoute(f,item.route);count++;}
- log(`Plano aplicado: ${count} features distribuídas entre os especialistas.`,'plan',project().commanderId);ui.opsPlan=null;save();render();if(run&&scope)return startRun(scope);toast(t('plan.appliedToast'));
+ log(t('log.planApplied',{count}),'plan',project().commanderId);ui.opsPlan=null;save();render();if(run&&scope)return startRun(scope);toast(t('plan.appliedToast'));
 }
 
 /* Operation room: the commander plans the run and the squad talks in a group chat (steps, calls between agents, baton passes).
@@ -323,7 +323,7 @@ export async function planWithCommander(owner,pending){
  if(note)roomPush({kind:'system',text:note,tone:'warn'});
  if(!routed.length){roomPush({kind:'system',text:t('room.planNoSpecialists'),tone:'error'});setRunner(null);save();render();return;}
  owner.plan=plan;owner.phase='awaiting';owner.planMsgId=roomPush({kind:'plan',items:plan,status:'awaiting',source,label:owner.label}).id;
- log(`${cmd?.name||'COMANDANTE'} montou o plano de ${owner.label}: ${routed.length} de ${plan.length} features com rota. Aguardando aprovação.`,'plan',cmd?.id||null,p);if(live&&source==='commander')p.logs.at(-1).simulated=false;
+ log(t('log.commanderPlanned',{cmd:cmd?.name||t('slot.commander'),label:owner.label,routed:routed.length,total:plan.length}),'plan',cmd?.id||null,p);if(live&&source==='commander')p.logs.at(-1).simulated=false;
  save();render();if(!opsChatOn()||ui.opsChat.min)toast(t('room.planReadyToast'));
 }
 export function beginPlan(r,what,pending){
@@ -336,7 +336,7 @@ export function roomApprove(){
  roomPush({kind:'say',human:true,text:t('room.approvedSay')});
  let count=0;for(const it of r.plan){const f=featureById(it.featureId);if(!f||!it.route.length||['done','review','running'].includes(f.status))continue;assignPlannedRoute(f,it.route,it.briefs);count++;}
  const card=roomOf(p).messages.find(m=>m.id===r.planMsgId);if(card){card.status='approved';roomUpdate(card);}
- log(`Plano aprovado pelo operador: ${count} feature${count===1?'':'s'} com rota.`,'plan',p.commanderId);
+ log(t('log.planApproved',{count}),'plan',p.commanderId);
  r.phase='running';save();render();launchNext(r.single?r.onlyId:null);
 }
 window.addEventListener('beforeunload',event=>{if(runner&&liveMode()){event.preventDefault();event.returnValue='';}});
@@ -349,7 +349,7 @@ export function scheduleStep(callback,ms=state.settings.stepMs){clearTimeout(tim
 export function startRun(scope=null){
  if(runner){
   if(runner.phase==='awaiting')return roomApprove();if(runner.phase==='planning'){if(!opsChatOn()||ui.opsChat.min)openOpsChat();return toast(t('room.stillPlanningToast'));}
-  runner.paused=!runner.paused;clearTimeout(timer);log(runner.paused?'Simulação pausada pelo operador.':'Simulação retomada.','system');roomPush({kind:'system',text:runner.paused?(runner.inFlight?t('room.pauseInFlightNote'):t('room.pausedNote')):t('room.resumedNote')});if(!runner.paused&&!runner.runId&&!runner.inFlight)scheduleStep(runner.featureId?simulationStep:launchNext);if(runner.paused&&runner.inFlight)toast(t('room.pauseInFlightToast'));save();render();if(ui.modal==='features')openFeatures();return;
+  runner.paused=!runner.paused;clearTimeout(timer);log(t(runner.paused?'log.runPaused':'log.runResumed'),'system');roomPush({kind:'system',text:runner.paused?(runner.inFlight?t('room.pauseInFlightNote'):t('room.pausedNote')):t('room.resumedNote')});if(!runner.paused&&!runner.runId&&!runner.inFlight)scheduleStep(runner.featureId?simulationStep:launchNext);if(runner.paused&&runner.inFlight)toast(t('room.pauseInFlightToast'));save();render();if(ui.modal==='features')openFeatures();return;
  }
  if(!runGate())return;refreshBlocked();const p=project();if(scope?.featureId)return startFeatureRun(featureById(scope.featureId));
  const s=sprintById(scope?.sprintId,p)||currentSprint(p);if(!s)return toast(t('room.needSprintToast'),'error');
@@ -362,7 +362,7 @@ export function startFeatureRun(f){
  if(!f)return;if(f.status==='done')return toast(t('room.featureDoneToast',{key:f.key}));if(f.status==='review')return openReview(f.id);if(!depsReady(f))return toast(blockedWhy(f),'error');
  beginPlan({featureId:null,paused:false,single:true,sprintId:sprintOf(f)?.id||'',kind:'feature',label:f.key,onlyId:f.id},t('room.featureStarted',{key:f.key}),[f]);
 }
-export function beginRun(r,what){setRunner(r);r.roomSeq=roomOf().seq;if(liveMode()){log(`${what} com Claude Code ${ui.bridge.version} (claude -p).`,'system');project().logs.at(-1).simulated=false;}else log(`${what} em modo demonstracao. Nenhum processo Claude foi criado.`,'system');closeModal();}
+export function beginRun(r,what){setRunner(r);r.roomSeq=roomOf().seq;if(liveMode()){log(t('log.runStartedLive',{what,version:ui.bridge.version}),'system');project().logs.at(-1).simulated=false;}else log(t('log.runStartedDemo',{what}),'system');closeModal();}
 export function pendingDeps(f,p=project()){return f.dependencies.map(id=>p.features.find(x=>x.id===id)).filter(d=>d&&d.status!=='done');}
 export function blockedWhy(f,p=project()){const deps=pendingDeps(f,p);return deps.length?t('room.blockedBy',{key:f.key,deps:deps.map(d=>`${d.key} (${sprintOf(d,p)?.name||t('room.noSprint')})`).join(', ')}):t('room.blockedGeneric',{key:f.key});}
 export function launchNext(preferredId=null){
@@ -371,12 +371,12 @@ export function launchNext(preferredId=null){
  if(!f||!f.route.length||!depsReady(f)||f.status!=='ready'){
   const s=runner.kind==='sprint'?sprintById(runner.sprintId):null,tag=s?`${s.name}: `:'',scopeFs=s?sprintFeatures(s):[f].filter(Boolean),inReview=scopeFs.filter(x=>x.status==='review'),left=scopeFs.filter(x=>['backlog','ready','blocked'].includes(x.status));setRunner(null);clearTimeout(timer);const review=inReview.length;
   roomTyping(null);roomPush({kind:'say',agentId:cmdId,text:`${s?t('room.roundEndSprint',{name:s.name}):t('room.roundEndSingle')}${review?t('room.roundEndReview',{keys:inReview.map(x=>x.key).join(', ')}):''}${left.length?t('room.roundEndLeft',{items:left.map(x=>`${x.key} (${statusLabel(x.status).toLowerCase()})`).join(', ')}):''}${!review&&!left.length?t('room.roundEndClean'):''}`});
-  log(s?tag+(review?'execução aguardando revisão humana.':'nenhuma feature pronta para executar.'):review?'Execução simulada aguardando revisão humana.':'Nenhuma feature pronta para simular.','system');save();render();refreshFeatureModal();toast(s?tag+(review?t('room.roundEndReviewToast'):t('room.roundEndDoneToast')):review?t('room.roundEndReviewToast'):t('room.roundEndSimDoneToast'));return;
+  log(s?t(review?'log.sprintAwaitingReview':'log.sprintNoneReady',{tag}):t(review?'log.simAwaitingReview':'log.simNoneReady'),'system');save();render();refreshFeatureModal();toast(s?tag+(review?t('room.roundEndReviewToast'):t('room.roundEndDoneToast')):review?t('room.roundEndReviewToast'):t('room.roundEndSimDoneToast'));return;
  }
  if(!f.route.every(id=>p.agentIds.includes(id)&&agentById(id))){f.route=[];f.briefs=[];f.status='backlog';setRunner(null);roomTyping(null);roomPush({kind:'system',text:t('room.missingRouteAgent',{key:f.key}),tone:'error'});save();render();return toast(t('room.missingRouteToast'),'error');}
  const startStep=Number.isInteger(f.resumeStep)&&f.resumeStep>=0&&f.resumeStep<f.route.length?f.resumeStep:0;
  f.status='running';f.step=startStep;f.currentAgentId=f.route[startStep];if(!f.reworkNotes&&startStep===0)f.runStart=f.outputs.length;f.resumeStep=0;runner.featureId=f.id;
- log(`${agentById(cmdId)?.name||'COMANDANTE'} atribuiu ${f.key} a ${agentById(f.currentAgentId).name}.`,'plan',cmdId);log(`${f.key}: briefing e contexto recebidos. Etapa ${startStep+1}/${f.route.length}.`,'agent',f.currentAgentId);
+ log(t('log.assignedFeature',{cmd:agentById(cmdId)?.name||t('slot.commander'),key:f.key,agent:agentById(f.currentAgentId).name}),'plan',cmdId);log(t('log.stepBriefReceived',{key:f.key,step:startStep+1,total:f.route.length}),'agent',f.currentAgentId);
  if(runner.kind!=='spawn')roomPush({kind:'say',agentId:cmdId,featureKey:f.key,ops:'brief',to:f.currentAgentId,text:t('room.cmdBriefStart',{agent:agentById(f.currentAgentId).name,key:f.key,title:f.title,when:startStep?t('room.cmdBriefResume',{step:startStep+1}):t('room.cmdBriefFirst'),route:f.route.map(id=>agentById(id)?.name).join(' > ')})});
  roomStepStart(f,null);save();render();refreshFeatureModal();scheduleStep(simulationStep);
 }
@@ -394,9 +394,9 @@ export function simulationStep(){
 }
 export function advanceRoute(f,a,text,real){
  const p=project(),mark=()=>{if(real)p.logs.at(-1).simulated=false;};
- if(f.step+1<f.route.length){const next=f.route[f.step+1];recordHandoff(a.id,next,f,real?text:`${text}\n\nContexto anterior: ${f.context.slice(0,1000)}`);if(real)p.handoffs.at(-1).simulated=false;mark();f.step++;f.currentAgentId=next;log(`${f.key}: etapa ${f.step+1}/${f.route.length} iniciada${real?'':' na demonstracao'}.`,'agent',next);mark();
+ if(f.step+1<f.route.length){const next=f.route[f.step+1];recordHandoff(a.id,next,f,real?text:`${text}\n\nContexto anterior: ${f.context.slice(0,1000)}`);if(real)p.handoffs.at(-1).simulated=false;mark();f.step++;f.currentAgentId=next;log(t(real?'log.stepStartedLive':'log.stepStartedDemo',{key:f.key,step:f.step+1,total:f.route.length}),'agent',next);mark();
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:next,featureKey:f.key,text,simulated:!real});roomStepStart(f,a.id);save();render();refreshFeatureModal();scheduleStep(simulationStep);}
- else{f.status='review';f.currentAgentId=null;f.reworkNotes='';f.resumeSessionId=null;runner.featureId=null;log(`${f.key} enviada para revisão humana. Nenhuma entrega foi aprovada automaticamente.`,'review',a.id);mark();const single=runner.single,kind=runner.kind;
+ else{f.status='review';f.currentAgentId=null;f.reworkNotes='';f.resumeSessionId=null;runner.featureId=null;log(t('log.sentForReview',{key:f.key}),'review',a.id);mark();const single=runner.single,kind=runner.kind;
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:null,featureKey:f.key,text,simulated:!real,spawn:kind==='spawn'});if(kind!=='spawn')roomPush({kind:'say',agentId:p.commanderId,featureKey:f.key,text:t('room.cmdFinishedFeature',{key:f.key})});roomPush({kind:'review',featureId:f.id,featureKey:f.key});
   save();render();refreshFeatureModal();if(single){setRunner(null);save();render();toast(kind==='feature'?t('room.singleFeatureDoneToast',{key:f.key,how:real?t('room.doneReal'):t('room.doneSim')}):real?t('room.spawnDoneReal'):t('room.spawnDoneSim'));}else scheduleStep(launchNext);}
 }
@@ -408,7 +408,7 @@ export async function liveStep(f,a){
   const message=exit.error||t('chat.claudeFail');
   f.outputs.push({agentId:a.id,at:nowISO(),text:`[FALHA] ${message}`,simulated:false,error:true,costUsd:exit.costUsd??null,durationMs:null,sessionId:exit.sessionId??null});
   f.status='ready';f.currentAgentId=null;f.step=0;setRunner(null);clearTimeout(timer);
-  log(`${a.name} falhou em ${f.key}: ${message.slice(0,400)}. A feature voltou para Prontas.`,'agent',a.id,p);p.logs.at(-1).simulated=false;
+  log(t('log.stepFailed',{agent:a.name,key:f.key,error:message.slice(0,400)}),'agent',a.id,p);p.logs.at(-1).simulated=false;
   roomTyping(null);roomPush({kind:'say',agentId:a.id,featureKey:f.key,text:t('room.stepFailedSay',{key:f.key,error:message.slice(0,600)}),error:true});roomPush({kind:'system',text:t('room.stepFailedSys',{key:f.key}),tone:'error'});
   save();render();refreshFeatureModal();refreshConsole();toast(t('room.stepFailedToast',{name:a.name,error:message.slice(0,160)}),'error');return;
  }
@@ -416,7 +416,7 @@ export async function liveStep(f,a){
  // The final report goes in the baton card: drop the bubble that only repeats it.
  const last=exit.room?.lastMain;if(last?.raw&&text.trim().startsWith(last.raw.slice(0,300)))roomRemove(last);
  f.outputs.push({agentId:a.id,at:nowISO(),text,simulated:false,error:false,costUsd:exit.costUsd??null,durationMs:exit.durationMs??null,sessionId:exit.sessionId??null});if(f.outputs.length>300)f.outputs.shift();
- log(`${a.name} concluiu a etapa de ${f.key}${exit.costUsd!=null?` / US$ ${exit.costUsd.toFixed(4)}`:''}.`,'agent',a.id,p);p.logs.at(-1).simulated=false;
+ log(t('log.stepCompleted',{agent:a.name,key:f.key,cost:exit.costUsd!=null?` / US$ ${exit.costUsd.toFixed(4)}`:''}),'agent',a.id,p);p.logs.at(-1).simulated=false;
  advanceRoute(f,a,text,true);
 }
 export function stopRun(){
@@ -426,7 +426,7 @@ export function stopRun(){
  const f=activeFeature();if(f){f.status='ready';f.currentAgentId=null;f.step=0;}setRunner(null);roomCalling.clear();
  for(const m of roomOf().messages)if(m.kind==='call'&&m.status==='open'){m.status='cancelled';roomUpdate(m);}
  roomTyping(null);roomPush({kind:'system',ops:'stop',text:planning?t('room.planCancelledSys'):t('room.stoppedSys',{extra:f?t('room.stoppedFeature',{key:f.key}):''}),tone:'warn'});
- log(planning?'Plano cancelado pelo operador. Nenhuma feature foi alterada.':'Operação encerrada pelo operador. A feature interrompida volta para Prontas.','system');save();render();if(ui.modal==='features')openFeatures();refreshConsole();toast(planning?t('room.planCancelledToast'):t('room.stoppedToast'));
+ log(t(planning?'log.planCancelled':'log.runStopped'),'system');save();render();if(ui.modal==='features')openFeatures();refreshConsole();toast(planning?t('room.planCancelledToast'):t('room.stoppedToast'));
 }
 export function openSpawn(agentId){
  if(!guardMutation()||!runGate())return;const a=agentById(agentId||ui.selectedId);if(!a)return;
@@ -435,7 +435,7 @@ export function openSpawn(agentId){
  const live=liveMode();
  showModal(t('spawn.title'),t(live?'spawn.subLive':'spawn.subDemo',{name:a.name}),`<form id="spawnForm"><div class="field"><label for="spawnFeature">${E(t('spawn.featureLabel',{name:a.name}))}</label><select id="spawnFeature" name="featureId">${candidates.map(f=>`<option value="${E(f.id)}">${E(f.key)} / ${E(f.title)}</option>`).join('')}</select></div><div class="notice warning">${icon('info')}${E(t('spawn.notice',{name:a.name,extra:live?t('spawn.noticeLive',{dir:projectDirLabel(),perm:runtime().permissionMode,model:runOptionsFor(a).model||t('spawn.defaultModel')}):t('spawn.noticeDemo')}))}</div><input type="hidden" name="agentId" value="${E(a.id)}"></form>`,cancelButton()+'<button class="btn primary" type="submit" form="spawnForm">'+icon('play')+E(t(live?'spawn.btnLive':'spawn.btnDemo'))+'</button>','narrow','spawn');
 }
-export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(`Spawn individual de ${a.name} solicitado para ${f.key}.`,'agent',a.id);roomPush({kind:'system',text:t('spawn.sysNote',{name:a.name,key:f.key})});openOpsChat();launchNext(f.id);}
+export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(t('log.spawnRequested',{agent:a.name,key:f.key}),'agent',a.id);roomPush({kind:'system',text:t('spawn.sysNote',{name:a.name,key:f.key})});openOpsChat();launchNext(f.id);}
 export function openReview(featureId){if(featureById(featureId))openOpsFeature(featureId);}
 // Check the latest route pass so an earlier live run followed by a demo rework does not count as real.
 export function hasRealDeliverable(f){
@@ -483,7 +483,7 @@ export function approveFeature(featureId,approve,opts={}){
   f.resumeSessionId=opts.useResume&&stepAgentId?latestSessionFor(f,stepAgentId):null;
  }
  const noteSuffix=!approve&&f.reworkNotes?` — ${f.reworkNotes.slice(0,140)}`:'';
- log(`${f.key}: ${approve?'entrega aprovada pelo operador':'ajustes solicitados pelo operador'+noteSuffix}.`,'review',null,project(),!real);
+ log(approve?t('log.featureApproved',{key:f.key}):t('log.featureRework',{key:f.key,notes:noteSuffix}),'review',null,project(),!real);
  refreshBlocked();save();closeModal();render();
  toast(approve?(real?t('review.toastApproved'):t('review.toastApprovedDemo')):t('review.toastRework'));
 }

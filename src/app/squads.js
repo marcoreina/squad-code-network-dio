@@ -189,12 +189,12 @@ export function saveSquad(){
  const isNew=d.isNew,q=isNew?{id:d.id,createdAt:d.createdAt}:squadById(d.id);if(!q)return;
  Object.assign(q,{name,commanderId:d.commanderId,adrId:d.adrId,prdId:d.prdId,operatorIds:[...new Set(d.operatorIds.filter(x=>slotFits('op',agentById(x))))]});q.agentIds=squadMembers(q);
  if(isNew)state.squads.push(q);ui.squadSel=q.id;ui.squadDraft=null;ui.squadPick=null;syncSquad(q);
- log(`Squad ${q.name} ${isNew?'criada':'atualizada'}.`,'system');if(isNew&&ui.opPending)return createOperation(ui.opPending.name,q,t('squad.createdWithOp',{squad:q.name,op:ui.opPending.name}));save();render();toast(t(isNew?'squad.createdToast':projectsOfSquad(q).length?'squad.savedSynced':'squad.savedToast'));
+ log(t(isNew?'log.squadCreated':'log.squadUpdated',{name:q.name}),'system');if(isNew&&ui.opPending)return createOperation(ui.opPending.name,q,t('squad.createdWithOp',{squad:q.name,op:ui.opPending.name}));save();render();toast(t(isNew?'squad.createdToast':projectsOfSquad(q).length?'squad.savedSynced':'squad.savedToast'));
 }
 export function deleteSquad(squadId){
  if(!guardMutation())return;const q=squadById(squadId);if(!q)return;const ops=projectsOfSquad(q);
  if(ops.length)return toast(t('squad.errInUse',{name:q.name,ops:ops.map(p=>p.name).join(', ')}),'error');
- confirmAction(t('squad.deleteTitle'),t('squad.deleteMsg',{name:q.name}),()=>{state.squads=state.squads.filter(x=>x.id!==q.id);if(ui.squadSel===q.id)ui.squadSel=state.squads[0]?.id||null;ui.squadDraft=null;ui.squadPick=null;log(`Squad ${q.name} excluída.`,'system');save();render();toast(t('squad.deletedToast'));},t('squad.deleteBtn'),true);
+ confirmAction(t('squad.deleteTitle'),t('squad.deleteMsg',{name:q.name}),()=>{state.squads=state.squads.filter(x=>x.id!==q.id);if(ui.squadSel===q.id)ui.squadSel=state.squads[0]?.id||null;ui.squadDraft=null;ui.squadPick=null;log(t('log.squadDeleted',{name:q.name}),'system');save();render();toast(t('squad.deletedToast'));},t('squad.deleteBtn'),true);
 }
 /* Compact card used on the home page, the Studio list and the operation squad picker: the chain of command as icons. */
 export function squadCardInner(q){

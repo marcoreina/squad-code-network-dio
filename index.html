@@ -11951,7 +11951,63 @@ vFcT = position.y + 0.5;
     "run.planning": "Planning",
     "run.approvePlan": "Approve plan",
     "run.resume": "Resume",
-    "run.pause": "Pause"
+    "run.pause": "Pause",
+    // ADR skeleton & workspace activity/transmission log entries
+    "adr.skeleton": "## Context\n\n\n## Decision\n\n\n## Consequences\n",
+    "log.sourceFallback": "SOURCE",
+    "log.targetFallback": "TARGET",
+    "log.handoffManual": "{from} > {to} / {key}: handoff configured.",
+    "log.handoffLive": "{from} > {to} / {key}: result transferred to next agent.",
+    "log.handoffDemo": "{from} > {to} / {key}: simulated context transferred.",
+    "log.deskMoved": "{name} moved to desk {desk} ({room}).",
+    "log.hexMoved": "{name} moved to hex {q},{r}.",
+    "log.agentRecruited": "Agent {name} recruited from Squad Studio catalog.",
+    "log.claudeStepStarted": "{name}: claude -p started for {key} ({model} / {perm}).",
+    "log.squadCreated": "Squad {name} created.",
+    "log.squadUpdated": "Squad {name} updated.",
+    "log.squadDeleted": "Squad {name} deleted.",
+    "log.featureCreated": "{key} / {title}: feature created. Distribution pending.",
+    "log.featureUpdated": "{key} / {title}: feature updated. Distribution pending.",
+    "log.featureDeleted": "{key} deleted.",
+    "log.agentCreated": "Profile {name} created{joined}.",
+    "log.agentUpdated": "Profile {name} updated{joined}.",
+    "log.agentJoinedSquad": " and added to squad {squad} as {slot}",
+    "log.agentDuplicated": "Agent {orig} duplicated as {name}.",
+    "log.agentDeleted": "Profile {name} deleted.",
+    "log.opCreated": "Operation {name} created with squad {squad}.",
+    "log.briefingCreated": "Briefing for {name} created.",
+    "log.briefingUpdated": "Briefing for {name} updated.",
+    "log.sprintCreated": "{name}: sprint created.",
+    "log.sprintUpdated": "{name}: sprint updated.",
+    "log.sprintDeleted": "{name} deleted.",
+    "log.featureMovedSprint": "{key} / {title}: moved to {sprint}.",
+    "log.runtimeUpdated": "Claude Code runtime updated: {mode} / {perm}.",
+    "log.runtimeLive": "live execution",
+    "log.runtimeDemo": "demo",
+    "log.settingsJsonUpdated": "settings.json ({scope}) updated at {path}.",
+    "log.planApplied": "Plan applied: {count} feature(s) distributed across specialists.",
+    "log.commanderPlanned": "{cmd} built the plan for {label}: {routed} of {total} feature(s) routed. Awaiting approval.",
+    "log.planApproved": "Plan approved by operator: {count} feature(s) routed.",
+    "log.runPaused": "Execution paused by operator.",
+    "log.runResumed": "Execution resumed.",
+    "log.runStartedLive": "{what} with Claude Code {version} (claude -p).",
+    "log.runStartedDemo": "{what} in demo mode. No Claude process was spawned.",
+    "log.sprintAwaitingReview": "{tag}execution awaiting human review.",
+    "log.sprintNoneReady": "{tag}no feature ready to run.",
+    "log.simAwaitingReview": "Simulated run awaiting human review.",
+    "log.simNoneReady": "No feature ready to simulate.",
+    "log.assignedFeature": "{cmd} assigned {key} to {agent}.",
+    "log.stepBriefReceived": "{key}: briefing and context received. Step {step}/{total}.",
+    "log.stepStartedLive": "{key}: step {step}/{total} started.",
+    "log.stepStartedDemo": "{key}: step {step}/{total} started in demo.",
+    "log.sentForReview": "{key} sent for human review. No deliverable was auto-approved.",
+    "log.stepFailed": "{agent} failed on {key}: {error}. Feature returned to Ready.",
+    "log.stepCompleted": "{agent} completed step for {key}{cost}.",
+    "log.planCancelled": "Plan cancelled by operator. No feature was modified.",
+    "log.runStopped": "Operation stopped by operator. Interrupted feature returned to Ready.",
+    "log.spawnRequested": "Individual spawn of {agent} requested for {key}.",
+    "log.featureApproved": "{key}: delivery approved by operator.",
+    "log.featureRework": "{key}: changes requested by operator{notes}."
   };
 
   // src/app/locales/pt-BR.js
@@ -13535,7 +13591,63 @@ vFcT = position.y + 0.5;
     "run.planning": "Planejando",
     "run.approvePlan": "Aprovar plano",
     "run.resume": "Retomar",
-    "run.pause": "Pausar"
+    "run.pause": "Pausar",
+    // ADR skeleton & workspace activity/transmission log entries
+    "adr.skeleton": "## Contexto\n\n\n## Decisão\n\n\n## Consequências\n",
+    "log.sourceFallback": "ORIGEM",
+    "log.targetFallback": "DESTINO",
+    "log.handoffManual": "{from} > {to} / {key}: handoff configurado.",
+    "log.handoffLive": "{from} > {to} / {key}: resultado transferido ao próximo agente.",
+    "log.handoffDemo": "{from} > {to} / {key}: contexto simulado transferido.",
+    "log.deskMoved": "{name} mudou para a mesa {desk} ({room}).",
+    "log.hexMoved": "{name} movido para o hexágono {q},{r}.",
+    "log.agentRecruited": "Agente {name} recrutado do catálogo do Squad Studio.",
+    "log.claudeStepStarted": "{name}: claude -p iniciado para {key} ({model} / {perm}).",
+    "log.squadCreated": "Squad {name} criada.",
+    "log.squadUpdated": "Squad {name} atualizada.",
+    "log.squadDeleted": "Squad {name} excluída.",
+    "log.featureCreated": "{key} / {title}: feature criada. Distribuição pendente.",
+    "log.featureUpdated": "{key} / {title}: feature atualizada. Distribuição pendente.",
+    "log.featureDeleted": "{key} excluída.",
+    "log.agentCreated": "Perfil {name} criado{joined}.",
+    "log.agentUpdated": "Perfil {name} atualizado{joined}.",
+    "log.agentJoinedSquad": " e adicionado à squad {squad} como {slot}",
+    "log.agentDuplicated": "Agente {orig} duplicado como {name}.",
+    "log.agentDeleted": "Perfil {name} excluído.",
+    "log.opCreated": "Operação {name} criada com a squad {squad}.",
+    "log.briefingCreated": "Briefing de {name} criado.",
+    "log.briefingUpdated": "Briefing de {name} atualizado.",
+    "log.sprintCreated": "{name}: sprint criada.",
+    "log.sprintUpdated": "{name}: sprint atualizada.",
+    "log.sprintDeleted": "{name} excluída.",
+    "log.featureMovedSprint": "{key} / {title}: movida para {sprint}.",
+    "log.runtimeUpdated": "Runtime do Claude Code atualizado: {mode} / {perm}.",
+    "log.runtimeLive": "execução real",
+    "log.runtimeDemo": "demo",
+    "log.settingsJsonUpdated": "settings.json ({scope}) atualizado em {path}.",
+    "log.planApplied": "Plano aplicado: {count} feature(s) distribuída(s) entre os especialistas.",
+    "log.commanderPlanned": "{cmd} montou o plano de {label}: {routed} de {total} feature(s) com rota. Aguardando aprovação.",
+    "log.planApproved": "Plano aprovado pelo operador: {count} feature(s) com rota.",
+    "log.runPaused": "Execução pausada pelo operador.",
+    "log.runResumed": "Execução retomada.",
+    "log.runStartedLive": "{what} com Claude Code {version} (claude -p).",
+    "log.runStartedDemo": "{what} em modo demonstração. Nenhum processo Claude foi criado.",
+    "log.sprintAwaitingReview": "{tag}execução aguardando revisão humana.",
+    "log.sprintNoneReady": "{tag}nenhuma feature pronta para executar.",
+    "log.simAwaitingReview": "Execução simulada aguardando revisão humana.",
+    "log.simNoneReady": "Nenhuma feature pronta para simular.",
+    "log.assignedFeature": "{cmd} atribuiu {key} a {agent}.",
+    "log.stepBriefReceived": "{key}: briefing e contexto recebidos. Etapa {step}/{total}.",
+    "log.stepStartedLive": "{key}: etapa {step}/{total} iniciada.",
+    "log.stepStartedDemo": "{key}: etapa {step}/{total} iniciada na demonstração.",
+    "log.sentForReview": "{key} enviada para revisão humana. Nenhuma entrega foi aprovada automaticamente.",
+    "log.stepFailed": "{agent} falhou em {key}: {error}. A feature voltou para Prontas.",
+    "log.stepCompleted": "{agent} concluiu a etapa de {key}{cost}.",
+    "log.planCancelled": "Plano cancelado pelo operador. Nenhuma feature foi alterada.",
+    "log.runStopped": "Operação encerrada pelo operador. A feature interrompida voltou para Prontas.",
+    "log.spawnRequested": "Spawn individual de {agent} solicitado para {key}.",
+    "log.featureApproved": "{key}: entrega aprovada pelo operador.",
+    "log.featureRework": "{key}: ajustes solicitados pelo operador{notes}."
   };
 
   // src/app/i18n.js
@@ -14179,7 +14291,7 @@ vFcT = position.y + 0.5;
       joinedSlot = slotLabel(slot);
     }
     const created = ui.draft.isNew;
-    log(`Perfil ${a.name} ${created ? "criado" : "atualizado"}${joinedSquad ? ` e adicionado à squad ${joinedSquad} como ${joinedSlot}` : ""}.`, "agent", a.id);
+    log(t(created ? "log.agentCreated" : "log.agentUpdated", { name: a.name, joined: joinedSquad ? t("log.agentJoinedSquad", { squad: joinedSquad, slot: joinedSlot }) : "" }), "agent", a.id);
     ui.selectedId = a.id;
     save();
     closeModal();
@@ -14213,7 +14325,7 @@ vFcT = position.y + 0.5;
       });
     }
     ui.selectedId = a.id;
-    log(`Agente ${original.name} duplicado como ${a.name}.`, "agent", a.id);
+    log(t("log.agentDuplicated", { orig: original.name, name: a.name }), "agent", a.id);
     save();
     closeModal();
     render();
@@ -14239,7 +14351,7 @@ vFcT = position.y + 0.5;
       state.squads.forEach(syncSquad);
       ui.squadDraft = null;
       ui.squadPick = null;
-      log(`Perfil ${a.name} excluido.`, "system");
+      log(t("log.agentDeleted", { name: a.name }), "system");
       save();
       render();
       toast(t("agent.deleted"));
@@ -14342,7 +14454,7 @@ vFcT = position.y + 0.5;
     ui.opsFeature = null;
     ui.opsFeatureDraft = null;
     ui.opsPlan = null;
-    log(`Operação ${p.name} criada com a squad ${sq.name}.`, "system", null, p);
+    log(t("log.opCreated", { name: p.name, squad: sq.name }), "system", null, p);
     save();
     if (ui.modal) closeModal();
     ui.view = "projects";
@@ -14351,6 +14463,9 @@ vFcT = position.y + 0.5;
     toast(msg || t("ops.createdToast"));
   }
   var ADR_SKELETON = "## Contexto\n\n\n## Decisão\n\n\n## Consequências\n";
+  function adrSkeleton() {
+    return t("adr.skeleton");
+  }
   var docField = (field, id2, name, lk, hk, pk, ek, max, owner, list = false) => ({ field, id: id2, name, max, owner, ...list ? { list: true } : {}, get label() {
     return t(lk);
   }, get hint() {
@@ -14454,7 +14569,7 @@ vFcT = position.y + 0.5;
     state.projectId = p.id;
     ui.selectedId = p.commanderId;
     ui.opsNew = null;
-    log(`Briefing de ${p.name} ${isNew ? "criado" : "atualizado"}.`, "system", null, p);
+    log(t(isNew ? "log.briefingCreated" : "log.briefingUpdated", { name: p.name }), "system", null, p);
     save();
     ui.view = "projects";
     render();
@@ -14565,7 +14680,7 @@ vFcT = position.y + 0.5;
       p.sprints.push(n);
       setSprintOpen(n.id, true);
     }
-    log(`${name}: sprint ${s ? "atualizada" : "criada"}.`, "plan");
+    log(t(s ? "log.sprintUpdated" : "log.sprintCreated", { name }), "plan");
     closeModal();
     save();
     render();
@@ -14581,7 +14696,7 @@ vFcT = position.y + 0.5;
     confirmAction(t("sprint.deleteTitle"), t("sprint.deleteMsg", { name: s.name }), () => {
       p.sprints = p.sprints.filter((x) => x.id !== s.id);
       delete ui.sprintOpen[s.id];
-      log(`${s.name} excluída.`, "plan");
+      log(t("log.sprintDeleted", { name: s.name }), "plan");
       save();
       render();
     }, t("sprint.deleteBtn"), true);
@@ -14610,7 +14725,7 @@ vFcT = position.y + 0.5;
     if (f.setup) return toast(t("sprint.setupLocked"), "error");
     f.sprintId = s.id;
     setSprintOpen(s.id, true);
-    log(`${f.key} / ${f.title}: movida para ${s.name}.`, "plan");
+    log(t("log.featureMovedSprint", { key: f.key, title: f.title, sprint: s.name }), "plan");
     save();
     render();
     toast(t("sprint.movedToast", { key: f.key, name: s.name }));
@@ -14652,7 +14767,7 @@ vFcT = position.y + 0.5;
     raw.restrictTools = d.has("restrictTools");
     state.settings.runtime = normalizeRuntime(raw);
     save();
-    log(`Runtime do Claude Code atualizado: ${runtime().mode === "claude" ? "execução real" : "demo"} / ${runtime().permissionMode}.`, "system");
+    log(t("log.runtimeUpdated", { mode: t(runtime().mode === "claude" ? "log.runtimeLive" : "log.runtimeDemo"), perm: runtime().permissionMode }), "system");
     toast(t("settings.claude.savedToast"));
     checkBridge().then(() => openSettings("claude"));
   }
@@ -14696,7 +14811,7 @@ vFcT = position.y + 0.5;
       try {
         const res = await bridgeFetch("/api/claude/settings?" + query, { method: "PUT", body: JSON.stringify({ text }) });
         ui.settingsFile = { ...res, text: JSON.stringify(JSON.parse(text), null, 2) + "\n", exists: true };
-        log(`settings.json (${scope}) atualizado em ${res.path}.`, "system");
+        log(t("log.settingsJsonUpdated", { scope, path: res.path }), "system");
         save();
         toast(res.backup ? t("settings.sj.savedBackup", { path: res.backup }) : t("settings.sj.created", { path: res.path }));
         if (scope === "user") loadClaudeModels(true);
@@ -15454,7 +15569,7 @@ vFcT = position.y + 0.5;
     ui.squadDraft = null;
     ui.squadPick = null;
     syncSquad(q);
-    log(`Squad ${q.name} ${isNew ? "criada" : "atualizada"}.`, "system");
+    log(t(isNew ? "log.squadCreated" : "log.squadUpdated", { name: q.name }), "system");
     if (isNew && ui.opPending) return createOperation(ui.opPending.name, q, t("squad.createdWithOp", { squad: q.name, op: ui.opPending.name }));
     save();
     render();
@@ -15471,7 +15586,7 @@ vFcT = position.y + 0.5;
       if (ui.squadSel === q.id) ui.squadSel = state.squads[0]?.id || null;
       ui.squadDraft = null;
       ui.squadPick = null;
-      log(`Squad ${q.name} excluída.`, "system");
+      log(t("log.squadDeleted", { name: q.name }), "system");
       save();
       render();
       toast(t("squad.deletedToast"));
@@ -16865,7 +16980,7 @@ Agora é a sua vez, ${a.name}.` : ""
         if (x.content) b.querySelector("[name=adrContent]").value = x.content;
         hit.push(b);
       } else if (x.title && list.children.length < 50) {
-        list.insertAdjacentHTML("beforeend", adrBlockHTML({ id: id("adr"), title: x.title, status: x.status || "Proposto", content: x.content || ADR_SKELETON }, list.children.length));
+        list.insertAdjacentHTML("beforeend", adrBlockHTML({ id: id("adr"), title: x.title, status: x.status || "Proposto", content: x.content || adrSkeleton() }, list.children.length));
         hit.push(list.lastElementChild);
       }
     }
@@ -17339,7 +17454,7 @@ Como mensagem de celular, no seu jeito: curta (1 a 3 frases; se precisar citar v
     } else project().features[project().features.findIndex((x) => x.id === f.id)] = f;
     ensureSetup(project());
     setSprintOpen(f.sprintId, true);
-    log(`${f.key} / ${f.title}: feature ${isNew ? "criada" : "atualizada"}. Distribuição pendente.`, "plan");
+    log(t(isNew ? "log.featureCreated" : "log.featureUpdated", { key: f.key, title: f.title }), "plan");
     ui.opsFeature = null;
     ui.opsFeatureDraft = null;
     if (ui.modal === "feature") closeModal();
@@ -17356,7 +17471,7 @@ Como mensagem de celular, no seu jeito: curta (1 a 3 frases; se precisar citar v
     if (blocked.length) return toast(t("fe.errDeleteBlocked", { keys: blocked.map((x) => x.key).join(", ") }), "error");
     confirmAction(t("fe.deleteTitle"), t("fe.deleteMsg", { key: f.key, title: f.title }), () => {
       project().features = project().features.filter((x) => x.id !== f.id);
-      log(`${f.key} excluida.`, "plan");
+      log(t("log.featureDeleted", { key: f.key }), "plan");
       if (ui.opsFeature === f.id) {
         ui.opsFeature = null;
         ui.opsFeatureDraft = null;
@@ -17427,7 +17542,7 @@ Como mensagem de celular, no seu jeito: curta (1 a 3 frases; se precisar citar v
       assignPlannedRoute(f, item.route);
       count++;
     }
-    log(`Plano aplicado: ${count} features distribuídas entre os especialistas.`, "plan", project().commanderId);
+    log(t("log.planApplied", { count }), "plan", project().commanderId);
     ui.opsPlan = null;
     save();
     render();
@@ -18162,7 +18277,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
     owner.plan = plan;
     owner.phase = "awaiting";
     owner.planMsgId = roomPush({ kind: "plan", items: plan, status: "awaiting", source, label: owner.label }).id;
-    log(`${cmd?.name || "COMANDANTE"} montou o plano de ${owner.label}: ${routed.length} de ${plan.length} features com rota. Aguardando aprovação.`, "plan", cmd?.id || null, p);
+    log(t("log.commanderPlanned", { cmd: cmd?.name || t("slot.commander"), label: owner.label, routed: routed.length, total: plan.length }), "plan", cmd?.id || null, p);
     if (live && source === "commander") p.logs.at(-1).simulated = false;
     save();
     render();
@@ -18191,7 +18306,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
       card.status = "approved";
       roomUpdate(card);
     }
-    log(`Plano aprovado pelo operador: ${count} feature${count === 1 ? "" : "s"} com rota.`, "plan", p.commanderId);
+    log(t("log.planApproved", { count }), "plan", p.commanderId);
     r.phase = "running";
     save();
     render();
@@ -18224,7 +18339,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
       }
       runner.paused = !runner.paused;
       clearTimeout(timer);
-      log(runner.paused ? "Simulação pausada pelo operador." : "Simulação retomada.", "system");
+      log(t(runner.paused ? "log.runPaused" : "log.runResumed"), "system");
       roomPush({ kind: "system", text: runner.paused ? runner.inFlight ? t("room.pauseInFlightNote") : t("room.pausedNote") : t("room.resumedNote") });
       if (!runner.paused && !runner.runId && !runner.inFlight) scheduleStep(runner.featureId ? simulationStep : launchNext);
       if (runner.paused && runner.inFlight) toast(t("room.pauseInFlightToast"));
@@ -18257,9 +18372,9 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
     setRunner(r);
     r.roomSeq = roomOf().seq;
     if (liveMode()) {
-      log(`${what} com Claude Code ${ui.bridge.version} (claude -p).`, "system");
+      log(t("log.runStartedLive", { what, version: ui.bridge.version }), "system");
       project().logs.at(-1).simulated = false;
-    } else log(`${what} em modo demonstracao. Nenhum processo Claude foi criado.`, "system");
+    } else log(t("log.runStartedDemo", { what }), "system");
     closeModal();
   }
   function pendingDeps(f, p = project()) {
@@ -18281,7 +18396,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
       const review = inReview.length;
       roomTyping(null);
       roomPush({ kind: "say", agentId: cmdId, text: `${s ? t("room.roundEndSprint", { name: s.name }) : t("room.roundEndSingle")}${review ? t("room.roundEndReview", { keys: inReview.map((x) => x.key).join(", ") }) : ""}${left.length ? t("room.roundEndLeft", { items: left.map((x) => `${x.key} (${statusLabel(x.status).toLowerCase()})`).join(", ") }) : ""}${!review && !left.length ? t("room.roundEndClean") : ""}` });
-      log(s ? tag + (review ? "execução aguardando revisão humana." : "nenhuma feature pronta para executar.") : review ? "Execução simulada aguardando revisão humana." : "Nenhuma feature pronta para simular.", "system");
+      log(s ? t(review ? "log.sprintAwaitingReview" : "log.sprintNoneReady", { tag }) : t(review ? "log.simAwaitingReview" : "log.simNoneReady"), "system");
       save();
       render();
       refreshFeatureModal();
@@ -18306,8 +18421,8 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, `Prioridad
     if (!f.reworkNotes && startStep === 0) f.runStart = f.outputs.length;
     f.resumeStep = 0;
     runner.featureId = f.id;
-    log(`${agentById(cmdId)?.name || "COMANDANTE"} atribuiu ${f.key} a ${agentById(f.currentAgentId).name}.`, "plan", cmdId);
-    log(`${f.key}: briefing e contexto recebidos. Etapa ${startStep + 1}/${f.route.length}.`, "agent", f.currentAgentId);
+    log(t("log.assignedFeature", { cmd: agentById(cmdId)?.name || t("slot.commander"), key: f.key, agent: agentById(f.currentAgentId).name }), "plan", cmdId);
+    log(t("log.stepBriefReceived", { key: f.key, step: startStep + 1, total: f.route.length }), "agent", f.currentAgentId);
     if (runner.kind !== "spawn") roomPush({ kind: "say", agentId: cmdId, featureKey: f.key, ops: "brief", to: f.currentAgentId, text: t("room.cmdBriefStart", { agent: agentById(f.currentAgentId).name, key: f.key, title: f.title, when: startStep ? t("room.cmdBriefResume", { step: startStep + 1 }) : t("room.cmdBriefFirst"), route: f.route.map((id2) => agentById(id2)?.name).join(" > ") }) });
     roomStepStart(f, null);
     save();
@@ -18363,7 +18478,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
       mark();
       f.step++;
       f.currentAgentId = next;
-      log(`${f.key}: etapa ${f.step + 1}/${f.route.length} iniciada${real ? "" : " na demonstracao"}.`, "agent", next);
+      log(t(real ? "log.stepStartedLive" : "log.stepStartedDemo", { key: f.key, step: f.step + 1, total: f.route.length }), "agent", next);
       mark();
       roomTyping(null);
       roomPush({ kind: "baton", from: a.id, to: next, featureKey: f.key, text, simulated: !real });
@@ -18378,7 +18493,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
       f.reworkNotes = "";
       f.resumeSessionId = null;
       runner.featureId = null;
-      log(`${f.key} enviada para revisão humana. Nenhuma entrega foi aprovada automaticamente.`, "review", a.id);
+      log(t("log.sentForReview", { key: f.key }), "review", a.id);
       mark();
       const single = runner.single, kind = runner.kind;
       roomTyping(null);
@@ -18416,7 +18531,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
       f.step = 0;
       setRunner(null);
       clearTimeout(timer);
-      log(`${a.name} falhou em ${f.key}: ${message.slice(0, 400)}. A feature voltou para Prontas.`, "agent", a.id, p);
+      log(t("log.stepFailed", { agent: a.name, key: f.key, error: message.slice(0, 400) }), "agent", a.id, p);
       p.logs.at(-1).simulated = false;
       roomTyping(null);
       roomPush({ kind: "say", agentId: a.id, featureKey: f.key, text: t("room.stepFailedSay", { key: f.key, error: message.slice(0, 600) }), error: true });
@@ -18433,7 +18548,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     if (last?.raw && text.trim().startsWith(last.raw.slice(0, 300))) roomRemove(last);
     f.outputs.push({ agentId: a.id, at: nowISO(), text, simulated: false, error: false, costUsd: exit.costUsd ?? null, durationMs: exit.durationMs ?? null, sessionId: exit.sessionId ?? null });
     if (f.outputs.length > 300) f.outputs.shift();
-    log(`${a.name} concluiu a etapa de ${f.key}${exit.costUsd != null ? ` / US$ ${exit.costUsd.toFixed(4)}` : ""}.`, "agent", a.id, p);
+    log(t("log.stepCompleted", { agent: a.name, key: f.key, cost: exit.costUsd != null ? ` / US$ ${exit.costUsd.toFixed(4)}` : "" }), "agent", a.id, p);
     p.logs.at(-1).simulated = false;
     advanceRoute(f, a, text, true);
   }
@@ -18461,7 +18576,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     }
     roomTyping(null);
     roomPush({ kind: "system", ops: "stop", text: planning ? t("room.planCancelledSys") : t("room.stoppedSys", { extra: f ? t("room.stoppedFeature", { key: f.key }) : "" }), tone: "warn" });
-    log(planning ? "Plano cancelado pelo operador. Nenhuma feature foi alterada." : "Operação encerrada pelo operador. A feature interrompida volta para Prontas.", "system");
+    log(t(planning ? "log.planCancelled" : "log.runStopped"), "system");
     save();
     render();
     if (ui.modal === "features") openFeatures();
@@ -18488,7 +18603,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
     f.status = "ready";
     setRunner({ featureId: null, paused: false, single: true, phase: "running", kind: "spawn", label: f.key, sprintId: "", roomSeq: roomOf().seq });
     closeModal();
-    log(`Spawn individual de ${a.name} solicitado para ${f.key}.`, "agent", a.id);
+    log(t("log.spawnRequested", { agent: a.name, key: f.key }), "agent", a.id);
     roomPush({ kind: "system", text: t("spawn.sysNote", { name: a.name, key: f.key }) });
     openOpsChat();
     launchNext(f.id);
@@ -18563,7 +18678,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
       f.resumeSessionId = opts.useResume && stepAgentId ? latestSessionFor(f, stepAgentId) : null;
     }
     const noteSuffix = !approve && f.reworkNotes ? ` — ${f.reworkNotes.slice(0, 140)}` : "";
-    log(`${f.key}: ${approve ? "entrega aprovada pelo operador" : "ajustes solicitados pelo operador" + noteSuffix}.`, "review", null, project(), !real);
+    log(approve ? t("log.featureApproved", { key: f.key }) : t("log.featureRework", { key: f.key, notes: noteSuffix }), "review", null, project(), !real);
     refreshBlocked();
     save();
     closeModal();
@@ -19124,7 +19239,7 @@ Contexto anterior: ${f.context.slice(0, 1e3)}`);
   function recordHandoff(from, to, feature, context, manual = false) {
     project().handoffs.push({ id: id("handoff"), at: nowISO(), from, to, featureId: feature.id, context, manual, simulated: true });
     if (project().handoffs.length > 500) project().handoffs.shift();
-    log(`${agentById(from)?.name || "ORIGEM"} > ${agentById(to)?.name || "DESTINO"} / ${feature.key}: ${manual ? "handoff configurado" : liveMode() ? "resultado transferido ao próximo agente" : "contexto simulado transferido"}.`, "handoff", from);
+    log(t(manual ? "log.handoffManual" : liveMode() ? "log.handoffLive" : "log.handoffDemo", { from: agentById(from)?.name || t("log.sourceFallback"), to: agentById(to)?.name || t("log.targetFallback"), key: feature.key }), "handoff", from);
   }
   function guardMutation() {
     if (runner) {
@@ -20132,7 +20247,7 @@ ${g}` : base).slice(0, 99e3);
     a.hex = nearestFreeHex(validHex(r.hex) ? r.hex : { q: 0, r: 0 }, takenHexes(), 0) || { q: 0, r: 0 };
     a.desk = firstFreeDesk(takenDesks(), p.role);
     state.agents.push(a);
-    log(`Agente ${a.name} recrutado do catálogo do Squad Studio.`, "agent", a.id);
+    log(t("log.agentRecruited", { name: a.name }), "agent", a.id);
     save();
     return a;
   }
@@ -20521,7 +20636,7 @@ Responda em português do Brasil.`
     }
     owner.runId = started.runId;
     const c = newConsole({ runId: started.runId, agentId: a.id, featureId: f.id });
-    log(`${a.name}: claude -p iniciado para ${f.key} (${options.model || "modelo padrão"} / ${options.permissionMode}).`, "agent", a.id, p);
+    log(t("log.claudeStepStarted", { name: a.name, key: f.key, model: options.model || t("bridge.preview.defaultModel"), perm: options.permissionMode }), "agent", a.id, p);
     p.logs.at(-1).simulated = false;
     save();
     render();
@@ -21268,7 +21383,7 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
       case "adr-add": {
         const list = control.closest("form")?.querySelector(".adr-list") || $("#adrList");
         if (list) {
-          list.insertAdjacentHTML("beforeend", adrBlockHTML({ id: id("adr"), title: "", status: "Proposto", content: ADR_SKELETON }, list.children.length));
+          list.insertAdjacentHTML("beforeend", adrBlockHTML({ id: id("adr"), title: "", status: "Proposto", content: adrSkeleton() }, list.children.length));
           renumberAdrs(list);
           list.lastElementChild.querySelector("[name=adrTitle]").focus();
         }
@@ -22001,7 +22116,7 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     if (target.desk) {
       if (validDesk(target.desk) && !takenDesks(a.id).has(target.desk)) {
         a.desk = target.desk;
-        log(`${a.name} mudou para a mesa ${target.desk} (${deskRoomName(target.desk)}).`, "agent", a.id);
+        log(t("log.deskMoved", { name: a.name, desk: target.desk, room: deskRoomName(target.desk) }), "agent", a.id);
         save();
       }
       return render();
@@ -22009,7 +22124,7 @@ _Fonte: diretrizes de ${b.sources.join(", ")}._` : ""}`;
     const hex = target.hex;
     if (validHex(hex) && !takenHexes(a.id).has(hexKey(hex))) {
       a.hex = { q: hex.q, r: hex.r };
-      log(`${a.name} movido para o hexágono ${hex.q},${hex.r}.`, "agent", a.id);
+      log(t("log.hexMoved", { name: a.name, q: hex.q, r: hex.r }), "agent", a.id);
       save();
     }
     render();

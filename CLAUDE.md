@@ -167,7 +167,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
 - **Agent Teams** is how the first data of an operation is co-written: an online meetup, Teams style, in a full-screen modal
   (kind `teams`, size `agent-teams`, `openAgentTeams`, only with the bridge: without `liveMode()` it toasts and does not open, there
   is no demo of it). The chat is the third co-writing kind, `doc` (`ui.docChat`, memory `ui.docChats`), on the single document
-  `PROJECT_DOCS.kickoff`: briefing, visão, escopo dentro/fora, glossário, arquitetura and ADRs, each field with an `owner`
+  `PROJECT_DOCS.kickoff`: briefing, vision, scope in/out, glossary, architecture and ADRs, each field with an `owner`
   (`chatFamily`: commander writes the briefing, PRD vision/scope/glossary, ADR architecture + ADRs; `docOwner` gives an empty seat's
   fields to the commander). `docAgents` reads the squad selected in `#projectForm`; the meeting is a group chat (`c.group` =
   commander, PRD, ADR). The commander conducts: `docTurnCrew` opens a round with the agents the person tags with @ (`@CODENAME` or
@@ -177,7 +177,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   over the floor. `teamsMentionHTML` turns participants' mentions into `.at-mention` chips in the bubbles (rendered, greeting and
   live; never inside code); a chip or a camera tile (`data-action="teams-mention"`) tags that agent in the composer. Typing `@`
   opens `#atMention` (`teamsMentionMenu`, a window capture keydown takes ↑/↓/Enter/Tab/Esc before the send and leave handlers),
-  and `#atTo` ("Para:") shows who will answer. Guests: squad members outside the meeting (`teamsPool`: the squad's seats minus
+  and `#atTo` ("To:") shows who will answer. Guests: squad members outside the meeting (`teamsPool`: the squad's seats minus
   `c.group`, at most `TEAMS_GUESTS` at a time) are called in by a host's `"invite":[{agent, reason}]` (`applyDocWrite` →
   `meta.out.invite`, at most 2 per reply) or by the person's `@CODENAME` (`teamsMentionsPool` in `docTurnCrew`). `teamsJoin` adds
   them to `c.group` and `c.guests` (`{by, reason, waiting}`), posts a system note and a camera (`teamsAddTile`, `.guest`, its CRT
@@ -185,37 +185,37 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   grows). A guest gets its own system prompt (called by whom and why, no document fields, only `ask`; `applyDocWrite` ignores its
   fields/next/invite) and leaves once it delivers (`teamsGuestOut`, note + fade); if it asked, it waits (`waiting`), answers the
   pick and leaves. Leftover guests leave at the end of the round, and all of them on close (`docChatStop`; `closeModal` then plays the CRT power-off on an inert ghost of the overlay, `teamsPowerOff`, none with reduced motion); `c.hosts` keeps the
-  three fixed participants. The `@` list has a "Convidar" group; the gallery grows to 3/4 columns (`data-n`, `--n`). Each turn is its own `claude -p` (own instructions,
+  three fixed participants. The `@` list has an "Invite" group; the gallery grows to 3/4 columns (`data-n`, `--n`). Each turn is its own `claude -p` (own instructions,
   SOUL, model, effort) and sees the round so far ("Nesta rodada") and the agenda ("## Pauta", `teamsAgenda`, same rule as
   `projectGaps`); `docCoWriteSystem` tells each agent to write only its fields. Screen: top bar (clock `teamsTick`, from `ui.teamsT0`, so it restarts on every open, agenda chips,
-  tabs Chat/Documentos, save, Sair), stage with one tile per agent plus Você (`data-state` from `c.speakerId` + `c.phase`:
+  tabs Chat/Documents, save, Leave), stage with one tile per agent plus You (`data-state` from `c.speakerId` + `c.phase`:
   thinking → speaking (first streamed words, `chatStream` `onFirst`) → sharing; every tile has a CRT overlay in its
   `:before`/`:after`, under the labels, all cameras in sync (no per-tile delay and no state may swap those animations), and
   agent tiles show the writing balloon `.at-tile-typing` in the bottom-right corner while their state is not idle), the bar
   `#atSplit` that resizes the chat (`teamsSplitDrag` with pointer capture, ←/→, Home/End, double click resets; `--at-side`,
   persisted as `state.settings.teamsChat`, 0 = default, in `normalizeWorkspace`; hidden under 900px), and the shared screen: `chatApply` calls
   `teamsShow` for every field written (`c.sharing`, block reveal, 1.5 s per field), back to the gallery on the next round or
-  "Voltar à galeria". `teamsSync` (no-op outside the meetup) keeps tiles, chips and counters in step. The chat keeps the engine's
+  "Back to gallery". `teamsSync` (no-op outside the meetup) keeps tiles, chips and counters in step. The chat keeps the engine's
   DOM ids (`#feMsgs`, `#feChatInput`) in a Teams skin (`.at-chat`; sender with time, `feSenderFor`, `chatWho`, tails per
-  `data-who`; `chatAgent` returns `c.speakerId`); the Documentos tab holds `#docForm` + `#docAdrList`, so `setFeField`,
+  `data-who`; `chatAgent` returns `c.speakerId`); the Documents tab holds `#docForm` + `#docAdrList`, so `setFeField`,
   `applyDocAdrs` and `undoCoWrite` work as in the editors. After the greetings `teamsOpening` (scripted) presents the agenda by
-  what is missing. Sair or Esc with unsaved documents (`teamsDirty`, snapshot at open) asks in the bar (`#atConfirm`; never
+  what is missing. Leave or Esc with unsaved documents (`teamsDirty`, snapshot at open) asks in the bar (`#atConfirm`; never
   `confirmAction`, it would replace the modal). Entry points: the Agent Teams button in the briefing section head (`teamsCtaHTML`)
-  and the portraits on the briefing label and the DOCUMENTAÇÃO rows (`DOC_ROWS` → `kickoff`, `data-action="agent-teams"`,
+  and the portraits on the briefing label and the DOCUMENTATION rows (`DOC_ROWS` → `kickoff`, `data-action="agent-teams"`,
   `preventDefault`ed inside `<summary>`), all refreshed by `refreshDocAgents` when the squad changes. It starts from the page
-  form's current values; "Salvar no projeto" (`#docForm` → `saveProjectDoc`) writes back into `#projectForm`, calls `saveProject`
-  (a new operation only fills the form: "Aplicar ao formulário") and opens and highlights every page place.
+  form's current values; "Save to project" (`#docForm` → `saveProjectDoc`) writes back into `#projectForm`, calls `saveProject`
+  (a new operation only fills the form: "Apply to form") and opens and highlights every page place.
 
 **Domain model.**
 - Positions (`a.hex`, `a.desk`) are unique per squad, not per workspace: `takenHexes`/`takenDesks` only look at `squad()`
   (the active squad), the map gets no other agents, loading only fixes invalid positions, and `render()` runs
   `resolveSlots(team)` so an agent that joins a squad on a used spot moves to the nearest free one.
 - Squad = `{name, commanderId, adrId, prdId, operatorIds}`: exactly one commander (role `commander`),
-  one ADR (`architect`) and one PRD (`po`) reconhecedor, ≥1 operator (`squadMissing`/`slotFits`).
+  one ADR (`architect`) and one PRD (`po`) scout, ≥1 operator (`squadMissing`/`slotFits`).
   A double click on a free hex/desk (`onCreateAt`) opens the studio with `squadId` (`ui.draft.squadId`); `saveAgent`
   puts that new agent into the squad (`squadJoinSlot`/`squadJoin`: operator, the ADR/PRD seat if it is free, a second
-  commander is refused) and into an open Squad Studio draft of it. "Novo agente" (key `A`) still creates it outside squads.
-- **Nova operação** (`project-new` → `openProjectEditor()` → `openOpNew`) is a two-step wizard in a modal (kind `op-new`, `ui.opNew`):
+  commander is refused) and into an open Squad Studio draft of it. "New agent" (key `A`) still creates it outside squads.
+- **New operation** (`project-new` → `openProjectEditor()` → `openOpNew`) is a two-step wizard in a modal (kind `op-new`, `ui.opNew`):
   the name (`#opNewForm` → `opNewNext`), then an existing squad (`op-new-existing` → `#opNewSquadForm` with `squadPickerHTML` →
   `opNewCreate`) or a new one (`op-new-squad` → `opNewNewSquad`: `ui.opPending={name}` + `newSquad()`; the Studio tags the draft and
   `saveSquad` creates the operation with the new squad; cancelling, picking another squad or leaving the Studio drops `ui.opPending`).
@@ -244,10 +244,10 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   runs before it is approved. It runs in `createOperation`, `saveProject`, `saveFeature` and `normalizeWorkspace` (older workspaces
   get it in backlog; the boot then writes the database at once, `diskSync.migrated`). It cannot be deleted, dragged or moved to another
   sprint; the editor locks its sprint and shows it as a fixed dependency of new features (`featureDraftFor`). The seed's F00 is done.
-- **Exportar** (operation header) → `exportProject`/`projectExportFiles`: a store-only `.zip` (`zipFiles`) with
+- **Export** (operation header) → `exportProject`/`projectExportFiles`: a store-only `.zip` (`zipFiles`) with
   `CLAUDE.md`, `docs/{project,architecture,standards,features/<NNN-slug>}` and `.claude/{agents,commands,settings.json}`.
-  `docs/standards` is compiled from the squad's DIRETRIZES (`STANDARD_FILES`); simulated-only progress exports as
-  `backlog`. The DIRETRIZES catalog paths (ADR/PRD/C4) follow the same `docs/` layout.
+  `docs/standards` is compiled from the squad's Guidelines (`STANDARD_FILES`); simulated-only progress exports as
+  `backlog`. The Guidelines catalog paths (ADR/PRD/C4) follow the same `docs/` layout.
 - Features carry `route` (ordered agent ids) built by `routeFor`, which maps scopes to roles with
   `ROLE_FAMILY` (e.g. node/java/dotnet cover the backend step). A finished route sends the feature to
   human review; only approval marks it done and unblocks dependents.
@@ -262,11 +262,11 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   Tone rules for every agent chat: human, no catchphrases, no dashes (`soulBlock`, `AGENT_CHAT_SYSTEM`, `COWRITE_SYSTEM`), and
   `chatClean` strips dashes from reply bubbles. Changing a catalog soul/greeting list: keep the earlier version's `soulHash` /
   `helloPrint` fingerprint in `SOUL_PREV` / `SOUL_HELLOS_PREV` so unedited agents migrate (`normalizeSoul`, `normalizeHellos`).
-- Diretrizes (conventions): catalog in `src/conventions.js` (`CONVENTION_FAMILIES` with ≥4 base
+- Guidelines (conventions): catalog in `src/conventions.js` (`CONVENTION_FAMILIES` with ≥4 base
   templates per agent type, `CONVENTION_SUBSETS` grouped by `CONVENTION_GROUPS`); each agent stores
   `conventions = {family, template, base, subsets[]}`; `conventionFamilyOf(agent)` ties the guide to
   the agent's role/specialty.
-- Coding style lives in the DIRETRIZES, never in a system prompt: group `style` ("Estilo de código") holds one `style-<lang>`
+- Coding style lives in Guidelines, never in a system prompt: group `style` ("Coding style") holds one `style-<lang>`
   subset per language (ts, js, python, go, java, csharp, php, kotlin, swift, dart, sql, css, shell, yaml, hcl).
   `CONV_STYLE_SUGGEST` (conventions.js) maps family → style subsets (shown first in the picker); `codeStyleKeys(a)` refines it
   by specialty, and `defaultConventions` gives them to every catalog/new agent (plus the preset's own `conv.subsets`).
@@ -275,7 +275,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   only. `migrateCatalogAgents` (a top-level call after the catalog, since `normalizeWorkspace` runs before `AGENT_PRESETS` exists;
   also on import) moves prompts still equal to an earlier catalog version (`PROMPT_PREV`: `soulHash` → `role:`/`preset:`) to the
   current text, and once per workspace (`settings.catalogVersion` < 2, persisted) adds the stack's style subsets to unedited
-  DIRETRIZES (catalog base guide + only the preset's own subsets). Changing a catalog prompt: add its previous fingerprints to
+  Guidelines (catalog base guide + only the preset's own subsets). Changing a catalog prompt: add its previous fingerprints to
   `PROMPT_PREV`; a new one-time migration bumps `catalogVersion`.
 
 **Execution path.** `startRun` → `launchNext` → `simulationStep` (demo) or `liveStep` →
@@ -283,27 +283,27 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
 options: runOptionsFor(a)}` to the bridge. `agentSystemPrompt` = agent instructions + its conventions
 guide; use it (not `a.prompt`) anywhere the agent's instructions leave the app (live runs, command
 preview, `.md` export). Each step's output becomes handoff context for the next agent.
-Runs are scoped: `startRun({sprintId})` runs a sprint, `startRun()` the `currentSprint` (action `run`, space key, HUD, Painel,
+Runs are scoped: `startRun({sprintId})` runs a sprint, `startRun()` the `currentSprint` (action `run`, space key, HUD, Dashboard,
 commander chat), `startRun({featureId})` one feature with its full route (`startFeatureRun`, `runner.single`, `kind:'feature'`).
 Nothing runs on an incomplete project: `runGate` (`projectGaps`: every saved field of the project form and documentation, a squad,
 ≥1 ADR and each ADR with title and content) is checked by `startRun` (after the pause/resume toggle), `openSpawn`, `spawnAgent`
 and the commander chat `run`. It lists what is missing in a toast and in the `.ops-run-gate` notice, then opens the briefing. The seed
 project is complete so the demo still runs.
 **Commander, operation room and calls.** Every run is planned by the squad's commander before anything executes. `runner.phase`
-goes `planning` → `awaiting` → `running` (`runControl()` gives the run buttons their label: Planejando / Aprovar plano / Pausar /
-Retomar; `launchNext`/`scheduleStep` only move in `running`):
+goes `planning` → `awaiting` → `running` (`runControl()` gives the run buttons their label: Planning / Approve plan / Pause /
+Resume; `launchNext`/`scheduleStep` only move in `running`):
 - `beginPlan` opens the room and runs `planWithCommander` over the scope's pending features (backlog/ready/blocked). Live: one
   `claude -p` of the commander (`CHAT_RUN`, `COMMANDER_PLAN_SYSTEM`, `commanderPlanPrompt` with `routeFor` suggestions) streams its
   message and ends with ```json `{"plan":[{feature,route:[CODENAMES],briefs:{CODENAME:text}}]}` (a bare object is accepted too);
   `validatePlan` keeps squad members only (never the commander) and falls back to `routeFor` per feature, or wholly with a note.
   Demo: `routeFor` + `defaultBrief`.
-- The plan card waits for the person: **Executar plano** (`roomApprove`, also the run button/space key while `awaiting`) writes
-  `f.route` + `f.briefs` (persisted, aligned with the route, reset wherever the route changes) and starts; **Cancelar** is `stopRun`,
+- The plan card waits for the person: **Execute plan** (`roomApprove`, also the run button/space key while `awaiting`) writes
+  `f.route` + `f.briefs` (persisted, aligned with the route, reset wherever the route changes) and starts; **Cancel** is `stopRun`,
   which leaves every feature untouched (and cancels `runner.planRunId`).
 - The room (`ui.rooms[projectId]`, max 800 messages) is a group chat shown in the **operation chat** (`openOpsChat`, no modal): any run
   start (`beginPlan`, `spawnAgent`), the `room` action and the War Room take the person to the Squad map in the isometric office
   (`settings.squadView='office'`, `goView('network')`), where `#opsChat` (shell) takes the left HUD's place (`#workspace.ops-chat-on`
-  hides the roster with Novo agente/Briefing/Squad Studio and the bottom strip's agent/briefing buttons). `ui.opsChat`
+  hides the roster with New agent/Briefing/Squad Studio and the bottom strip's agent/briefing buttons). `ui.opsChat`
   `{open, min, unread, pid}` is transient; `renderOpsChat` (in `render()`) shows it only on `network` and `opsChatBuild` fills it once per
   project with the room's ids (`#roomStatus`, `#roomCrew`, `#roomFeed`, `#roomControls`), so `roomFeedEl`/`roomChrome` write there.
   WhatsApp skin (`.ops-chat` restyles `.room-*`), minimizable to `#opsChatMini` (last message, unread count from `roomPush`),
@@ -316,8 +316,8 @@ Retomar; `launchNext`/`scheduleStep` only move in `running`):
   `roomOf` hydrates a project's room once from `#squad-memory` (`roomHydrate`: pending plan and open calls end cancelled, `seq` = max id,
   before the first render so the office does not replay errands), and `roomPush`/`roomUpdate`/`roomRemove` queue changes (`roomQueue`,
   owner per message in `roomOwner`, `roomFlush` 600 ms, beacon on `pagehide`). It shows
-  `roomPush`/`roomUpdate` (rAF batched)/`roomRemove`, `roomTyping` (never saved), crew column (`roomCrewHTML`: com o bastão, chamado, na fila,
-  entregou) and `roomChrome()` (called at the end of `render()`). Message kinds: `system`, `say` (`activity[]` chips, `thread`,
+  `roomPush`/`roomUpdate` (rAF batched)/`roomRemove`, `roomTyping` (never saved), crew column (`roomCrewHTML`: holding baton, called, queued,
+  delivered) and `roomChrome()` (called at the end of `render()`). Message kinds: `system`, `say` (`activity[]` chips, `thread`,
   `human`, `error`), `plan`, `call`, `baton`, `review`. `roomStepStart` (agent says its part), baton cards in `advanceRoute`, review
   card + commander summary in `launchNext`. Demo work and calls come from `SIM_WORK`/`SIM_CALL` as beats (`simBeats` kept in
   `runner.sim`, played by `simBeat`: first chip, call open (`roomCalling`) and answered, other chips, summary). Nobody watching the
@@ -329,7 +329,7 @@ Retomar; `launchNext`/`scheduleStep` only move in `running`):
   the stream: text → bubbles, tool_use → chips (`toolActivity`), `Agent` → call card (`roomCalling`), subagent messages
   (`parent_tool_use_id`) → thread, tool_result → the card's answer. Chats never get agents.
 - Individual spawn (`spawnAgent`, `kind:'spawn'`) skips the commander but runs in the room too.
-"Distribuir features" (`openDistribution`, deterministic `routeFor` plan, `applyPlan`) still exists for planning by hand, and
+"Distribute features" (`openDistribution`, deterministic `routeFor` plan, `applyPlan`) still exists for planning by hand, and
 `launchNext` only picks features of `runner.sprintId`. The export orders features sprint by sprint,
 adds `sprint:` to each `spec.md`, a Sprints section to `scope.md` and `/executar-sprint`.
 
@@ -338,7 +338,7 @@ city (perspective camera) and an isometric office with desks (orthographic). HTM
 projected over the canvas (`updatePositions`, which places `[data-node]`, `[data-anchor]` and `[data-pin]` elements);
 office agent cards are laid out to avoid overlap. The selected agent's quick-action bubbles (`nodeActionsHTML`,
 `.node-actions[data-pin]`) are ignored by the map's pointer handling and are an obstacle for the card layout (`ACT_SPOTS`, same offsets as the CSS).
-Move mode (`startMove`/`cancelMove`/`isMoving`, bubble Deslocar): the next click on a free hex/desk calls `onPosition`, with
+Move mode (`startMove`/`cancelMove`/`isMoving`, bubble Move): the next click on a free hex/desk calls `onPosition`, with
 a preview through `dragHexOf`/`deskOf`, a banner (`.map-move-hint`) and a cursor tip (`.map-move-tip`). The
 A docked left panel (the operation chat) is `setInset(px)`: `insetShift()` (what it covers beyond `LEFT_ROOM`, halved) is added to
 both cameras' `setViewOffset` and to the 2D fallback, `homePose` frames the remaining width, and the zoom follows that framing
@@ -354,7 +354,7 @@ blended into the live `agentPoint` at the end); office cards collapse on the way
 and pop in on landing (`morph-land`, `--i`). Back in the city the buildings resurge in a wave (`sinkCity`/`riseCity`, a
 `rise` multiplier per `byHex` group, independent from `k`) after the map is usable again. `.map-morphing` hides the real
 markers with `visibility` and blocks the pointer; `zoom`/`rotate`/`focus`/public `home` return while morphing, a toggle
-during it is queued, and `finishMorph` ends it at once (pause behind the Painel, reduced motion, resize). The office is built
+during it is queued, and `finishMorph` ends it at once (pause behind the Dashboard, reduced motion, resize). The office is built
 and its shaders compiled at idle after boot (`gl.prepareOffice`, plus `ensureMorphLayers`), and the frame loop pauses tweens
 across long frames instead of letting them skip.
 Planet mode (setting `cityShape` 'flat'|'planet', passed in `MapNetwork.set`): the city scene keeps its flat coordinates and
@@ -392,7 +392,7 @@ G-buffer) → subtle `UnrealBloomPass` → `OutputPass`. Shadows (`shadowMap.aut
 false). MSAA 2x (0 at dpr > 1.25), bloom at half resolution, ground anisotropy ≤ 4, GTAO 8 samples. Frame pacing (`frame()`,
 `pacing`): with the camera still and motion on, ambient animations draw on every vsync ('full'); over 15% of drawn frames above
 24 ms switches to 'half' (draw when ≥ 26 ms passed, a steady 30 fps); interaction and tweens always draw; `applyQuality`/`resize`
-reset it (`MapNetwork.pacing`). Packets reuse their position vector (`curve.getPoint(k, target)`). Quality: `settings.mapQuality` ('high'|'low', toggle in Configurações) plus automatic degradation (`gl.measure`: average
+reset it (`MapNetwork.pacing`). Packets reuse their position vector (`curve.getPoint(k, target)`). Quality: `settings.mapQuality` ('high'|'low', toggle in Settings) plus automatic degradation (`gl.measure`: average
 over 45 ms per frame drops AO, then bloom, then shadows); `MapNetwork.quality` reports it. The Three bundle includes these
 addons (`scripts/three-entry.js`).
 The office (`OFFICE`/`ROOMS`/`SLOTS`, also read by the app through `officeSlots`): 8 rooms (CMD, REC, R, B, A, LAB, C, WAR),
@@ -400,7 +400,7 @@ The office (`OFFICE`/`ROOMS`/`SLOTS`, also read by the app through `officeSlots`
 in REC, operators fill `DESK_ROOM_ORDER` (A, B, C, LAB...). The War Room (`war: true`, `door: 'west'`, full depth at the end of the
 corridor) has no slots: `warAt` gives it the hover cursor and a click calls `onRoomClick('WAR')` (app → `openOpsChat`). Its look
 follows `squadState()` through `office.war` (`WAR_LOOK` idle/live/paused, set in `syncOffice`; `animate` pulses 'live'), with two
-red `PointLight`s that always stay in the scene; the label gets `.live` ("AO VIVO").
+red `PointLight`s that always stay in the scene; the label gets `.live` ("LIVE").
 `buildOffice` batches furniture parts by geometry + material into InstancedMeshes (`put`, unit box scaled per instance, in the
 frame of each desk/chair). Tall outer walls are a cutaway: `applyCamera` shows only the two whose inner face looks at the camera.
 The office key light casts shadows rendered only when `office.shadowDirty` (build, walls swapped, quality), never per frame.

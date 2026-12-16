@@ -124,13 +124,13 @@ export function saveAgent(form){
  ui.squadSlotPending=null;
  // Created on the map: joins that squad (and an open Squad Studio draft of it, so a later save there keeps the agent).
  let joinedSquad='',joinedSlot='';if(joinQ){const slot=squadJoinSlot(joinQ,a);squadJoin(joinQ,slot,a.id);syncSquad(joinQ);const dq=ui.squadDraft;if(dq&&!dq.isNew&&dq.id===joinQ.id){const ds=squadJoinSlot(dq,a);if(ds)squadJoin(dq,ds,a.id);}joinedSquad=joinQ.name;joinedSlot=slotLabel(slot);}
- const created=ui.draft.isNew;log(`Perfil ${a.name} ${created?'criado':'atualizado'}${joinedSquad?` e adicionado à squad ${joinedSquad} como ${joinedSlot}`:''}.`,'agent',a.id);ui.selectedId=a.id;save();closeModal();render();if(created&&ui.view!=='home')MapNetwork.focus(a.id);toast(joinedSquad?t('agent.savedJoined',{squad:joinedSquad,slot:joinedSlot}):t('agent.saved'));
+ const created=ui.draft.isNew;log(t(created?'log.agentCreated':'log.agentUpdated',{name:a.name,joined:joinedSquad?t('log.agentJoinedSquad',{squad:joinedSquad,slot:joinedSlot}):''}),'agent',a.id);ui.selectedId=a.id;save();closeModal();render();if(created&&ui.view!=='home')MapNetwork.focus(a.id);toast(joinedSquad?t('agent.savedJoined',{squad:joinedSquad,slot:joinedSlot}):t('agent.saved'));
 }
 export function duplicateAgent(agentId){
  if(!guardMutation())return;const original=agentById(agentId);if(!original)return;
  if(state.agents.length>=80)return toast(t('agent.limitReached'),'error');
  const a=clone(original);a.id=id('agent');a.template='';a.image=original.image||templatePortrait(original);let count=2;let name;do{name=original.name.slice(0,26)+'-'+pad(count++);}while(state.agents.some(x=>x.name===name));a.name=name;a.hex=nearestFreeHex(validHex(original.hex)?original.hex:{q:0,r:0},takenHexes(),1)||{q:0,r:0};a.desk=firstFreeDesk(takenDesks(),a.role);
- state.agents.push(a);if(a.role!=='commander'){const qs=state.squads.filter(q=>q.agentIds.includes(original.id));(qs.length?qs:[squadById(project().squadId)].filter(Boolean)).forEach(q=>{q.operatorIds.push(a.id);syncSquad(q);});}ui.selectedId=a.id;log(`Agente ${original.name} duplicado como ${a.name}.`,'agent',a.id);save();closeModal();render();openAgentEditor(a.id);toast(t('agent.duplicated'));
+ state.agents.push(a);if(a.role!=='commander'){const qs=state.squads.filter(q=>q.agentIds.includes(original.id));(qs.length?qs:[squadById(project().squadId)].filter(Boolean)).forEach(q=>{q.operatorIds.push(a.id);syncSquad(q);});}ui.selectedId=a.id;log(t('log.agentDuplicated',{orig:original.name,name:a.name}),'agent',a.id);save();closeModal();render();openAgentEditor(a.id);toast(t('agent.duplicated'));
 }
 export function deleteAgent(agentId){
  if(!guardMutation())return;const a=agentById(agentId);if(!a)return;
@@ -138,7 +138,7 @@ export function deleteAgent(agentId){
  confirmAction(t('agent.deleteTitle'),t('agent.deleteMsg',{name:a.name}),()=>{
   state.agents=state.agents.filter(x=>x.id!==a.id);state.agents.forEach(x=>{if(x.nextId===a.id)x.nextId='';if(x.linkId===a.id)x.linkId='';});
   state.squads.forEach(q=>{q.operatorIds=q.operatorIds.filter(x=>x!==a.id);});state.projects.forEach(p=>invalidateAgentRoutes(p,a.id));state.squads.forEach(syncSquad);ui.squadDraft=null;ui.squadPick=null;
-  log(`Perfil ${a.name} excluido.`,'system');save();render();toast(t('agent.deleted'));
+  log(t('log.agentDeleted',{name:a.name}),'system');save();render();toast(t('agent.deleted'));
  },t('agent.deleteBtn'),true);
 }
 export function uploadAgentImage(){toast(t('agent.uploadDisabled'),'error');}
@@ -194,11 +194,12 @@ export function createOperation(name,sq,msg){
  if(!guardMutation())return;ui.opPending=null;if(!name||!sq)return;if(state.projects.length>=30)return toast(t('ops.limitReached'),'error');
  const p=blankProject(sq);p.name=name;applySquad(p,sq);p.folder=projectFolderName(p,state.projects.map(x=>x.folder));p.sprints=[createSprint(1)];ensureSetup(p);state.projects.push(p);
  state.projectId=p.id;ui.selectedId=p.commanderId;ui.opsNew=null;ui.opNew=null;ui.opsFeature=null;ui.opsFeatureDraft=null;ui.opsPlan=null;
- log(`Operação ${p.name} criada com a squad ${sq.name}.`,'system',null,p);save();if(ui.modal)closeModal();ui.view='projects';render();$('#projectBriefing')?.focus();
+ log(t('log.opCreated',{name:p.name,squad:sq.name}),'system',null,p);save();if(ui.modal)closeModal();ui.view='projects';render();$('#projectBriefing')?.focus();
  toast(msg||t('ops.createdToast'));
 }
 /* Project documentation (exported to docs/project and docs/architecture). docs/standards comes from the squad's guidelines. */
 export const ADR_SKELETON='## Contexto\n\n\n## Decisão\n\n\n## Consequências\n';
+export function adrSkeleton(){return t('adr.skeleton');}
 // The first data of an operation is co-written in Agent Teams (openAgentTeams), an online meetup with the squad's commander
 // (who conducts), PRD and ADR scouts. Each field has an owner (chatFamily of the agent that writes it). Fields use the
 // FE_MD shape; list fields hold one item per line, like the export.
@@ -246,7 +247,7 @@ export function saveProject(form){
  const txt=(k,n)=>String(d.get(k)||'').trim().slice(0,n);
  Object.assign(p,{name,briefing,vision:txt('vision',8000),scopeIn:txt('scopeIn',8000),scopeOut:txt('scopeOut',8000),glossary:txt('glossary',8000),architecture:txt('architecture',12000),adrs});applySquad(p,sq);
  if(isNew){p.folder=projectFolderName(p,state.projects.map(x=>x.folder));const lines=String(d.get('features')||'').split('\n').map(s=>s.trim()).filter(Boolean);if(lines.length>100)return toast(t('ops.errFeaturesLimit'),'error');p.sprints=[createSprint(1)];p.features=lines.map((title,i)=>createFeature(title.slice(0,120),i+1,{sprintId:p.sprints[0].id}));ensureSetup(p);state.projects.push(p);}else state.projects[state.projects.findIndex(x=>x.id===p.id)]=p;
- state.projectId=p.id;ui.selectedId=p.commanderId;ui.opsNew=null;log(`Briefing de ${p.name} ${isNew?'criado':'atualizado'}.`,'system',null,p);save();ui.view='projects';render();toast(t(isNew?'ops.createdBriefToast':'ops.savedToast'));
+ state.projectId=p.id;ui.selectedId=p.commanderId;ui.opsNew=null;log(t(isNew?'log.briefingCreated':'log.briefingUpdated',{name:p.name}),'system',null,p);save();ui.view='projects';render();toast(t(isNew?'ops.createdBriefToast':'ops.savedToast'));
 }
 export function deleteProject(projectId){
  if(!guardMutation())return;const p=state.projects.find(p=>p.id===projectId);if(!p)return;if(state.projects.length===1)return toast(t('ops.keepOneProject'),'error');
@@ -293,13 +294,13 @@ export function saveSprint(form){
  if(!guardMutation())return;const p=project(),d=new FormData(form),name=String(d.get('name')||'').trim().slice(0,60),goal=String(d.get('goal')||'').trim().slice(0,2000),s=sprintById(d.get('sprintId'),p);
  if(!name){$('#sprintName').focus();return toast(t('sprint.errName'),'error');}
  if(s)Object.assign(s,{name,goal});else{if(p.sprints.length>=50)return toast(t('sprint.limitReached'),'error');const n=createSprint(p.sprints.length+1,{name,goal});p.sprints.push(n);setSprintOpen(n.id,true);}
- log(`${name}: sprint ${s?'atualizada':'criada'}.`,'plan');closeModal();save();render();toast(t(s?'sprint.updatedToast':'sprint.createdToast'));
+ log(t(s?'log.sprintUpdated':'log.sprintCreated',{name}),'plan');closeModal();save();render();toast(t(s?'sprint.updatedToast':'sprint.createdToast'));
 }
 export function deleteSprint(sprintId){
  if(!guardMutation())return;const p=project(),s=sprintById(sprintId,p);if(!s)return;
  if(p.sprints.length<=1)return toast(t('sprint.errMinOne'),'error');
  const fs=sprintFeatures(s,p);if(fs.length)return toast(t('sprint.errNotEmpty',{name:s.name,keys:fs.map(f=>f.key).join(', ')}),'error');
- confirmAction(t('sprint.deleteTitle'),t('sprint.deleteMsg',{name:s.name}),()=>{p.sprints=p.sprints.filter(x=>x.id!==s.id);delete ui.sprintOpen[s.id];log(`${s.name} excluída.`,'plan');save();render();},t('sprint.deleteBtn'),true);
+ confirmAction(t('sprint.deleteTitle'),t('sprint.deleteMsg',{name:s.name}),()=>{p.sprints=p.sprints.filter(x=>x.id!==s.id);delete ui.sprintOpen[s.id];log(t('log.sprintDeleted',{name:s.name}),'plan');save();render();},t('sprint.deleteBtn'),true);
 }
 // Sprints start collapsed; opening one draws its tree once (cube stub, trunk, branches, rows) through .drawing, which re-renders never replay.
 export let sprintDrawTimer=0;
@@ -308,7 +309,7 @@ export function sprintCubeSVG(){return'<svg class="sprint-cube" viewBox="0 0 24 
 export function moveFeatureToSprint(featureId,sprintId){
  const p=project(),f=featureById(featureId),s=sprintById(sprintId,p);if(!f||!s||sprintOf(f,p)===s)return;if(!guardMutation())return;
  if(f.setup)return toast(t('sprint.setupLocked'),'error');
- f.sprintId=s.id;setSprintOpen(s.id,true);log(`${f.key} / ${f.title}: movida para ${s.name}.`,'plan');save();render();toast(t('sprint.movedToast',{key:f.key,name:s.name}));
+ f.sprintId=s.id;setSprintOpen(s.id,true);log(t('log.featureMovedSprint',{key:f.key,title:f.title,sprint:s.name}),'plan');save();render();toast(t('sprint.movedToast',{key:f.key,name:s.name}));
 }
 export function openFeature(featureId){const f=featureById(featureId);if(!f)return;if(['done','review','running'].includes(f.status))openOpsFeature(featureId);else openFeatureEditor(featureId);}
 
@@ -335,7 +336,7 @@ export function openSettings(tab=ui.settingsTab){
 }
 export function saveRuntime(form){
  if(!guardMutation())return;const d=new FormData(form),raw=Object.fromEntries(d.entries());raw.restrictTools=d.has('restrictTools');
- state.settings.runtime=normalizeRuntime(raw);save();log(`Runtime do Claude Code atualizado: ${runtime().mode==='claude'?'execução real':'demo'} / ${runtime().permissionMode}.`,'system');
+ state.settings.runtime=normalizeRuntime(raw);save();log(t('log.runtimeUpdated',{mode:t(runtime().mode==='claude'?'log.runtimeLive':'log.runtimeDemo'),perm:runtime().permissionMode}),'system');
  toast(t('settings.claude.savedToast'));checkBridge().then(()=>openSettings('claude'));
 }
 export const settingsQuery=()=>`scope=${encodeURIComponent($('#sjScope')?.value||ui.settingsScope||'user')}&project=${encodeURIComponent(project().folder||'')}`;
@@ -353,7 +354,7 @@ export function saveClaudeSettings(){
  const text=validateSettingsText();if(text===null)return;const scope=$('#sjScope').value,query=settingsQuery(),target=ui.settingsFile?.path||scope;
  ui.settingsFile={...(ui.settingsFile||{}),text};ui.settingsScope=scope;
  confirmAction(t('settings.sj.confirmTitle'),t('settings.sj.confirmMsg',{target}),async()=>{
-  try{const res=await bridgeFetch('/api/claude/settings?'+query,{method:'PUT',body:JSON.stringify({text})});ui.settingsFile={...res,text:JSON.stringify(JSON.parse(text),null,2)+'\n',exists:true};log(`settings.json (${scope}) atualizado em ${res.path}.`,'system');save();toast(res.backup?t('settings.sj.savedBackup',{path:res.backup}):t('settings.sj.created',{path:res.path}));if(scope==='user')loadClaudeModels(true);}
+  try{const res=await bridgeFetch('/api/claude/settings?'+query,{method:'PUT',body:JSON.stringify({text})});ui.settingsFile={...res,text:JSON.stringify(JSON.parse(text),null,2)+'\n',exists:true};log(t('log.settingsJsonUpdated',{scope,path:res.path}),'system');save();toast(res.backup?t('settings.sj.savedBackup',{path:res.backup}):t('settings.sj.created',{path:res.path}));if(scope==='user')loadClaudeModels(true);}
   catch(error){toast(error.message,'error');}
   openSettings('settingsjson');
  },t('settings.sj.saveBtn'));

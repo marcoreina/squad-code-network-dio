@@ -7,7 +7,7 @@ import path from 'node:path';
 import { build, ROOT, SRC } from './build.mjs';
 
 const serverArgs = process.argv.slice(2);
-const stamp = () => new Date().toLocaleTimeString('pt-BR');
+const stamp = () => new Date().toLocaleTimeString('en-US', { hour12: false });
 const say = msg => console.log(`\x1b[36m[dev ${stamp()}]\x1b[0m ${msg}`);
 
 let server = null, restarting = false;
@@ -16,11 +16,11 @@ function start() {
   server.on('exit', code => {
     server = null;
     if (restarting) { restarting = false; start(); }
-    else if (code !== null && code !== 0) say(`bridge saiu com código ${code}. Aguardando alterações para reiniciar...`);
+    else if (code !== null && code !== 0) say(`bridge exited with code ${code}. Waiting for changes to restart...`);
   });
 }
 function restart() {
-  say('bridge alterado, reiniciando (recarregue a página para renovar o token)');
+  say('bridge changed, restarting (reload the page to refresh the token)');
   if (server) { restarting = true; server.kill(); } else start();
 }
 
@@ -31,9 +31,9 @@ async function runBuild(initial = false) {
   building = true;
   try {
     const { kb } = await build({ quiet: true });
-    say(`index.html gerado (${kb} KB)${initial ? '' : ' — recarregue a página para ver as mudanças'}`);
+    say(`index.html built (${kb} KB)${initial ? '' : ' — reload the page to see changes'}`);
   } catch (err) {
-    say(`falha no build${initial ? ' inicial' : ''}: ${err.message}`);
+    say(`${initial ? 'initial ' : ''}build failed: ${err.message}`);
     if (initial) process.exit(1);
   } finally {
     building = false;
@@ -47,7 +47,7 @@ const rebuild = debounce(() => runBuild(false), 150);
 watch(SRC, { recursive: true }, (_event, file) => { if (file && /\.(js|mjs|css|html)$/.test(file)) rebuild(); });
 const restartSoon = debounce(restart, 200);
 for (const file of ['server.js', 'db.js']) watch(path.join(ROOT, file), restartSoon);
-say('observando src/, server.js e db.js. Ctrl+C para sair.');
+say('watching src/, server.js, and db.js. Press Ctrl+C to exit.');
 
 const stop = () => { if (server) server.kill(); process.exit(0); };
 process.on('SIGINT', stop);

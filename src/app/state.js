@@ -244,7 +244,7 @@ export async function diskRefresh(){
  catch{}
 }
 export function log(message,type='system',agentId=null,p=project(),simulated=true){const entry={id:id('event'),at:nowISO(),agentId,type,message,simulated};p.logs.push(entry);if(p.logs.length>500)p.logs.splice(0,p.logs.length-500);return entry;}
-export function recordHandoff(from,to,feature,context,manual=false){project().handoffs.push({id:id('handoff'),at:nowISO(),from,to,featureId:feature.id,context,manual,simulated:true});if(project().handoffs.length>500)project().handoffs.shift();log(`${agentById(from)?.name||'ORIGEM'} > ${agentById(to)?.name||'DESTINO'} / ${feature.key}: ${manual?'handoff configurado':liveMode()?'resultado transferido ao próximo agente':'contexto simulado transferido'}.`,'handoff',from);}
+export function recordHandoff(from,to,feature,context,manual=false){project().handoffs.push({id:id('handoff'),at:nowISO(),from,to,featureId:feature.id,context,manual,simulated:true});if(project().handoffs.length>500)project().handoffs.shift();log(t(manual?'log.handoffManual':liveMode()?'log.handoffLive':'log.handoffDemo',{from:agentById(from)?.name||t('log.sourceFallback'),to:agentById(to)?.name||t('log.targetFallback'),key:feature.key}),'handoff',from);}
 export function guardMutation(){if(runner){toast(t('disk.guardRunning'),'error');return false;}return true;}
 // Each project works in its own folder under the bridge's projects/ root. The name is set once, at creation: renaming keeps it.
 export function validFolder(v){return typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(v)&&!/^(con|prn|aux|nul|com\d|lpt\d)$/.test(v);}

@@ -206,7 +206,7 @@ export async function executeLiveStep(f,a,p,owner){
  if(runner!==owner){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return{cancelled:true};}
  owner.runId=started.runId;
  const c=newConsole({runId:started.runId,agentId:a.id,featureId:f.id});
- log(`${a.name}: claude -p iniciado para ${f.key} (${options.model||'modelo padrão'} / ${options.permissionMode}).`,'agent',a.id,p);p.logs.at(-1).simulated=false;save();render();refreshFeatureModal();refreshConsole();
+ log(t('log.claudeStepStarted',{name:a.name,key:f.key,model:options.model||t('bridge.preview.defaultModel'),perm:options.permissionMode}),'agent',a.id,p);p.logs.at(-1).simulated=false;save();render();refreshFeatureModal();refreshConsole();
  try{const exit=await streamRun(started.runId,evt=>{handleRunEvent(c,evt);if(runner===owner)roomEvent(ctx,evt);});exit.room=ctx;return exit;}
  catch(error){c.status='error';consoleLine(c,'error',error.message);return{error:error.message};}
  finally{if(owner.runId===started.runId)owner.runId=null;ctx.calls.forEach(id=>roomCalling.delete(id));roomChrome();}

@@ -445,7 +445,7 @@ test('JSON files from the previous version are migrated once and kept in legacy-
   const snaps = (await (await b.api('/api/workspace/snapshots')).json()).snapshots;
   assert.deepEqual(snaps.map(s => s.origin).sort(), ['disco', 'migração']);
   assert.equal(snaps.find(s => s.origin === 'disco').createdAt, '2026-10-01T10:00:00.000Z');
-  assert.match(b.out(), /migrado/);
+  assert.match(b.out(), /migrated/);
   await b.stop();
   // A workspace.json dropped there later is not imported again.
   writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ ...legacy, projects: [{ id: 'p9', name: 'Outro' }] }));
@@ -459,7 +459,7 @@ test('a second bridge on a port in use explains it and leaves the database alone
   const dir = tmp('squad-busy-'); extraDirs.push(dir);
   // A data/workspace.json would be imported (and moved) as soon as the database opened.
   writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'Ocupada' }], squads: [] }));
-  await assert.rejects(startBridge(dir, PORT), err => /server exited 1/.test(err.message) && /porta \d+ já está em uso/.test(err.message));
+  await assert.rejects(startBridge(dir, PORT), err => /server exited 1/.test(err.message) && /port \d+ is already in use/.test(err.message));
   assert.ok(existsSync(path.join(dir, 'workspace.json')));
   assert.equal(existsSync(path.join(dir, 'squad.db')), false);
   assert.equal((await api('/api/health')).status, 200);

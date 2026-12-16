@@ -233,7 +233,7 @@ export function createPresetAgent(p){
  if(state.agents.length>=80){toast(t('agent.limitReached'),'error');return null;}
  const r=ROLES[p.role],a={id:id('agent'),...presetDefaults(p),nextId:'',productionStage:'ready',hex:null,linkId:'',desk:''};
  a.hex=nearestFreeHex(validHex(r.hex)?r.hex:{q:0,r:0},takenHexes(),0)||{q:0,r:0};a.desk=firstFreeDesk(takenDesks(),p.role);
- state.agents.push(a);log(`Agente ${a.name} recrutado do catálogo do Squad Studio.`,'agent',a.id);save();return a;
+ state.agents.push(a);log(t('log.agentRecruited',{name:a.name}),'agent',a.id);save();return a;
 }
 /* Catalog migration. Prompts still equal to an earlier catalog version (PROMPT_PREV: soulHash of the prompt -> role:<role> or
    preset:<NAME>; v1 = the English prompts) take the current one; edited prompts are kept. When a catalog prompt changes, add the
