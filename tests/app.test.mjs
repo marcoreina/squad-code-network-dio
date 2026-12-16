@@ -1,7 +1,7 @@
 // Unit tests for src/app/ (bundled via scripts/build.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -177,6 +177,10 @@ function loadApp({ immediateTimers = false } = {}) {
       applyPlan,
       buildStepPrompt,
       renderIndicator,
+      t,
+      lang,
+      setLang,
+      applyShellI18n,
       docOwner,
       chatFamily,
       docWriteChanges,
@@ -280,8 +284,8 @@ test('approveFeature omits "demonstracao" and marks review log simulated:false f
   assert.equal(lastLog.type, 'review');
   assert.equal(lastLog.simulated, false);
   const msg = app.toasts().at(-1);
-  assert.equal(msg, 'Entrega aprovada. Dependências liberadas.');
-  assert.doesNotMatch(msg, /demonstracao/i);
+  assert.equal(msg, 'Delivery approved. Dependencies unlocked.');
+  assert.doesNotMatch(msg, /demo|demonstracao/i);
 });
 
 test('approveFeature keeps demo toast and simulated:true log when outputs are only simulated or failed', () => {
@@ -297,7 +301,7 @@ test('approveFeature keeps demo toast and simulated:true log when outputs are on
   app.approveFeature(f.id, true);
   assert.equal(f.status, 'done');
   assert.equal(project.logs.at(-1).simulated, true);
-  assert.equal(app.toasts().at(-1), 'Entrega aprovada na demonstracao. Dependências liberadas.');
+  assert.equal(app.toasts().at(-1), 'Demo delivery approved. Dependencies unlocked.');
 });
 
 test('approveFeature rework on real deliverable logs simulated:false', () => {
@@ -310,7 +314,7 @@ test('approveFeature rework on real deliverable logs simulated:false', () => {
   app.approveFeature(f.id, false, { notes: 'Fix error handling', step: 1, useResume: true });
   assert.equal(f.status, 'ready');
   assert.equal(project.logs.at(-1).simulated, false);
-  assert.equal(app.toasts().at(-1), 'Feature devolvida para ajustes.');
+  assert.equal(app.toasts().at(-1), 'Feature returned for adjustments.');
 });
 
 test('approveFeature treats an earlier live run followed by a demo pass as simulated', () => {
@@ -329,7 +333,7 @@ test('approveFeature treats an earlier live run followed by a demo pass as simul
   app.approveFeature(f.id, true);
   assert.equal(f.status, 'done');
   assert.equal(project.logs.at(-1).simulated, true);
-  assert.equal(app.toasts().at(-1), 'Entrega aprovada na demonstracao. Dependências liberadas.');
+  assert.equal(app.toasts().at(-1), 'Demo delivery approved. Dependencies unlocked.');
 });
 
 test('docWriteChanges enforces docOwner(f, c) === chatFamily(meta.agent) in group meetups', () => {
@@ -536,18 +540,93 @@ test('renderIndicator shows explicit demo banner offline or in simulation and hi
   // Booted offline (no BRIDGE_TOKEN): banner and demo-mode class are active.
   assert.equal(banner.hidden, false);
   assert.equal(ws.classList.contains('demo-mode'), true);
-  assert.match(banner.querySelector('.demo-banner-text').textContent, /MODO DEMONSTRAÇÃO/);
+  assert.match(banner.querySelector('.demo-banner-text').textContent, /DEMO MODE/);
 
   // Bridge online but runtime mode is still demo: banner stays visible.
   ui.bridge.online = true;
   state.settings.runtime.mode = 'demo';
   app.renderIndicator();
   assert.equal(banner.hidden, false);
-  assert.match(banner.querySelector('.demo-banner-text').textContent, /EXECUÇÃO REAL DESLIGADA/);
+  assert.match(banner.querySelector('.demo-banner-text').textContent, /LIVE EXECUTION DISABLED/);
 
   // Live Claude Code mode active: banner hides.
   state.settings.runtime.mode = 'claude';
   app.renderIndicator();
   assert.equal(banner.hidden, true);
   assert.equal(ws.classList.contains('demo-mode'), false);
+});
+
+test('i18n phase 1 switches settings.lang, t() strings, and demo banner between en and pt-BR', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const banner = app.getElement('demoBanner');
+
+  assert.equal(state.settings.lang, 'en');
+  assert.equal(app.lang(), 'en');
+  assert.equal(app.t('nav.home'), 'DASHBOARD');
+  assert.equal(app.t('city.move.title', { name: 'ECHO' }), 'MOVING ECHO');
+
+  app.setLang('pt-BR');
+  assert.equal(app.lang(), 'pt-BR');
+  assert.equal(app.t('nav.home'), 'PAINEL');
+  assert.equal(app.t('city.move.title', { name: 'ECHO' }), 'DESLOCANDO ECHO');
+  app.renderIndicator();
+  assert.match(banner.querySelector('.demo-banner-text').textContent, /MODO DEMONSTRAÇÃO/);
+
+  // All 8 office rooms and key phase-1 surfaces have translations in both en and pt-BR (never falling back to raw key).
+  for (const code of ['CMD', 'REC', 'R', 'B', 'A', 'LAB', 'C', 'WAR']) {
+    const key = `city.room.${code}`;
+    app.setLang('en');
+    assert.notEqual(app.t(key), key, `missing en translation for ${key}`);
+    app.setLang('pt-BR');
+    assert.notEqual(app.t(key), key, `missing pt-BR translation for ${key}`);
+  }
+  for (const key of [
+    'shell.mapViewportAria', 'shell.projectsViewAria', 'shell.opsChatAria',
+    'settings.speed.fast', 'settings.motion.aria', 'settings.versions.title', 'settings.storage.browser',
+    'review.heading', 'run.planning', 'bridge.err.unavailable', 'bridge.err.streamClosed',
+    'bridge.preview.noteDemo', 'bridge.preview.noAgent',
+  ]) {
+    app.setLang('en');
+    assert.notEqual(app.t(key), key, `missing en translation for ${key}`);
+    app.setLang('pt-BR');
+    assert.notEqual(app.t(key), key, `missing pt-BR translation for ${key}`);
+  }
+
+  // normalizeWorkspace preserves pt-BR for legacy workspaces saved before settings.lang existed,
+  // keeps explicit 'en'/'pt-BR', and falls back to 'en' for unsupported explicit values.
+  const snap = JSON.parse(JSON.stringify(state));
+  delete snap.settings.lang;
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'pt-BR');
+  snap.settings.lang = 'en';
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
+  snap.settings.lang = 'pt-BR';
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'pt-BR');
+  snap.settings.lang = 'fr';
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
+});
+
+test('i18n dictionaries have identical keys and cover every t(), tr(), and data-i18n* usage in src/', async () => {
+  const { STRINGS } = await import(new URL('../src/app/i18n.js', import.meta.url));
+  const enKeys = Object.keys(STRINGS.en).sort();
+  const ptKeys = Object.keys(STRINGS['pt-BR']).sort();
+  assert.deepEqual(enKeys, ptKeys, 'en and pt-BR dictionaries must define the exact same keys');
+
+  const keySet = new Set(enKeys);
+  const srcFiles = [
+    'src/shell.html',
+    'src/city.js',
+    ...fs.readdirSync(path.join(ROOT, 'src/app')).filter(f => f.endsWith('.js')).map(f => path.join('src/app', f)),
+  ];
+  const missing = [];
+  for (const rel of srcFiles) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const m of content.matchAll(/\b(?:t|tr)\(\s*['"]([a-z][a-zA-Z0-9._-]+)['"]/g)) {
+      if (!keySet.has(m[1])) missing.push(`${rel}: ${m[1]}`);
+    }
+    for (const m of content.matchAll(/data-i18n(?:-[a-z]+)?="([a-z][a-zA-Z0-9._-]+)"/g)) {
+      if (!keySet.has(m[1])) missing.push(`${rel}: ${m[1]}`);
+    }
+  }
+  assert.deepEqual(missing, [], `undefined i18n keys: ${missing.join(', ')}`);
 });

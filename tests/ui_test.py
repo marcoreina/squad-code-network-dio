@@ -52,7 +52,7 @@ with sync_playwright() as pw:
     page.wait_for_timeout(200)
     try:
         test('Boots with six agents, the approved setup and six sample features', len(snap(page)['agents']) == 6 and len(snap(page)['projects'][0]['features']) == 7 and snap(page)['projects'][0]['features'][0]['setup'])
-        test('Demo mode banner is visible when running without bridge', page.locator('#demoBanner').is_visible() and 'MODO DEMONSTRAÇÃO' in page.locator('#demoBanner').inner_text())
+        test('Demo mode banner is visible when running without bridge', page.locator('#demoBanner').is_visible() and 'DEMO MODE' in page.locator('#demoBanner').inner_text())
         page.evaluate("ui.bridge.online = true; state.settings.runtime.mode = 'claude'; renderIndicator();")
         test('Demo mode banner hides when live Claude mode is active', not page.locator('#demoBanner').is_visible())
         page.evaluate("ui.bridge.online = false; state.settings.runtime.mode = 'demo'; renderIndicator();")
@@ -196,7 +196,7 @@ with sync_playwright() as pw:
         page.locator(f'.ops-feature [data-action="feature-open"][data-id="{f1}"]').first.click()
         click(page, 'feature-approve', '#opsFeatureDetail')
         test('Human approval marks only reviewed feature complete', next(f for f in snap(page)['projects'] if p['id'] == pid for f in f['features'] if f['id'] == f1)['status'] == 'done')
-        test('Demo approval toast includes demonstracao wording', 'Entrega aprovada na demonstracao.' in page.locator('#toastRoot .toast').last.inner_text())
+        test('Demo approval toast includes demo wording', 'Demo delivery approved.' in page.locator('#toastRoot .toast').last.inner_text())
 
         click(page, 'distribute', '#projectsView')
         click(page, 'plan-apply', '#opsPlan')
@@ -248,9 +248,11 @@ with sync_playwright() as pw:
             render();
         }})()""")
         page.locator(f'.ops-feature [data-action="feature-open"][data-id="{f1}"]').first.click()
-        test('Real deliverable review button omits demo label', page.locator('#opsFeatureDetail [data-action=feature-approve]').inner_text().strip() == 'Aprovar entrega')
+        test('Real deliverable review button and heading use English without demo label',
+             page.locator('#opsFeatureDetail .ops-detail-head h3').inner_text().strip() == 'Delivery review'
+             and page.locator('#opsFeatureDetail [data-action=feature-approve]').inner_text().strip() == 'Approve delivery')
         click(page, 'feature-approve', '#opsFeatureDetail')
-        test('Real deliverable approval toast omits demonstracao', page.locator('#toastRoot .toast').last.inner_text().strip() == 'Entrega aprovada. Dependências liberadas.')
+        test('Real deliverable approval toast omits demo', page.locator('#toastRoot .toast').last.inner_text().strip() == 'Delivery approved. Dependencies unlocked.')
 
         # Zoom, pan, repositioning and visualization controls (in city view).
         click(page, 'ops-open-squad', '#projectsView')
@@ -333,6 +335,33 @@ with sync_playwright() as pw:
         test('Live account models populate Agent Studio selector', page.locator('#agentModel option[value="fable"]').inner_text().find('Fable 5.2') >= 0)
         page.locator('#agentModel').select_option('haiku')
         test('Haiku 5.5 with supportsEffort keeps effort pills enabled', not page.locator('#agentForm input[name=effort]').first.is_disabled())
+        close(page)
+
+        # i18n phase 1: default English UI and switching to Portuguese and back in Settings.
+        click(page, 'settings', '.topbar')
+        test('Default UI language is English',
+             page.evaluate('document.documentElement.lang') == 'en'
+             and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'DASHBOARD'
+             and 'DEMO MODE' in page.locator('#demoBanner').inner_text()
+             and 'WORKSPACE SETTINGS' in page.locator('#modalRoot').inner_text()
+             and 'Fast / 0.6 s' in page.locator('#demoSpeed').inner_text()
+             and page.locator('[data-setting="motion"]').get_attribute('aria-label') == 'Enable motion'
+             and 'Squad map' in (page.locator('#mapViewport').get_attribute('aria-label') or ''))
+        page.locator('#settingLang').select_option('pt-BR')
+        test('Language switch updates html lang, shell nav, demo banner, and settings modal to Portuguese',
+             page.evaluate('document.documentElement.lang') == 'pt-BR'
+             and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'PAINEL'
+             and 'MODO DEMONSTRAÇÃO' in page.locator('#demoBanner').inner_text()
+             and 'CONFIGURAÇÕES DO WORKSPACE' in page.locator('#modalRoot').inner_text()
+             and 'Rápida / 0,6 s' in page.locator('#demoSpeed').inner_text()
+             and page.locator('[data-setting="motion"]').get_attribute('aria-label') == 'Ativar movimento'
+             and 'Mapa do squad' in (page.locator('#mapViewport').get_attribute('aria-label') or ''))
+        page.locator('#settingLang').select_option('en')
+        test('Language switch restores English UI',
+             page.evaluate('document.documentElement.lang') == 'en'
+             and page.locator('.mode-nav [data-view=home]').inner_text().strip() == 'DASHBOARD'
+             and 'DEMO MODE' in page.locator('#demoBanner').inner_text()
+             and 'Fast / 0.6 s' in page.locator('#demoSpeed').inner_text())
         close(page)
 
         # State output and re-hydration are checked with a storage fixture, not OS persistence.

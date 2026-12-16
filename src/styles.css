@@ -317,17 +317,19 @@ body:not(.reduce-motion) .home-project:hover{transform:translateY(-2px)}
 /* Office room labels, projected on the floor */
 #officeLabels{position:absolute;inset:0;pointer-events:none;z-index:2}
 #officeLabels[hidden]{display:none}
-.office-label{position:absolute;transform:translate(0,-50%);font:9px var(--mono);letter-spacing:1.6px;color:#8fabb8;opacity:.7;white-space:nowrap;background:#070a0bb3;padding:2px 6px;border-left:2px solid #30c5e866}
+.office-label{position:absolute;transform:translate(0,-50%);font:9px var(--mono);letter-spacing:1.6px;text-transform:uppercase;color:#8fabb8;opacity:.7;white-space:nowrap;background:#070a0bb3;padding:2px 6px;border-left:2px solid #30c5e866}
 /* War Room label: red; live while an operation is planned or runs; on hover it tells what a click does (city.js warAt). */
 .office-label[data-room=WAR]{color:#ff8a92;border-left-color:#ff4655aa}
 .office-label[data-room=WAR].live{opacity:1}
 .office-label[data-room=WAR].live:before{content:'';display:inline-block;width:5px;height:5px;margin:0 6px 1px 0;border-radius:50%;background:#ff4655;box-shadow:0 0 6px #ff4655;vertical-align:middle}
-.office-label[data-room=WAR].live:after{content:' · AO VIVO';color:#ffb3b9}
+.office-label[data-room=WAR].live:after{content:' · LIVE';color:#ffb3b9}
+html[lang="pt-BR"] .office-label[data-room=WAR].live:after{content:' · AO VIVO'}
 body:not(.reduce-motion) .office-label[data-room=WAR].live:before{animation:war-blink 1.2s ease-in-out infinite}
 @keyframes war-blink{50%{opacity:.25}}
 #mapViewport.war-hover{cursor:pointer}
 #mapViewport.war-hover .office-label[data-room=WAR]{opacity:1;color:#ffd0d4;border-left-color:#ff4655}
-#mapViewport.war-hover .office-label[data-room=WAR]:after{content:' · ABRIR CHAT DA OPERAÇÃO';color:#ffd0d4}
+#mapViewport.war-hover .office-label[data-room=WAR]:after{content:' · OPEN OPERATION CHAT';color:#ffd0d4}
+html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{content:' · ABRIR CHAT DA OPERAÇÃO'}
 /* Office view: green check on the marker of whoever already passed the baton in the active feature (renderNodes). */
 .map-node .node-check{position:absolute;z-index:2;top:-8px;right:-2px;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;background:#7fcf9d;color:#05110a;box-shadow:0 0 0 3px #070a0b,0 0 12px #7fcf9d55}
 .map-node .node-check .icon{width:11px;height:11px;stroke-width:2.6}

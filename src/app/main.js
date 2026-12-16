@@ -6,13 +6,16 @@ import { $, $$, clone, download, id, toast } from './dom.js';
 import { exportAgent, exportProject, projectExportFiles } from './export.js';
 import { deskRoomName, hexKey, takenDesks, takenHexes, validDesk, validHex } from './grid.js';
 import { ICONS, agentIcon, closeLookPicker, icon, openLookPicker, pickAgentIcon, refreshPortraitPicker } from './icons.js';
+import { applyShellI18n, lang, setLang, t } from './i18n.js';
 import { claudeModelGroups, modelEffortSupport, modelFieldHTML, modelHint, modelInfo, modelLabel, setClaudeModels, syncEffortField } from './models.js';
 import { advanceRoute, applyPlan, approveFeature, latestSessionFor, launchNext, openDistribution, openHandoffForm, openHandoffHistory, openOpsChat, openReworkModal, openSpawn, opsChatClose, opsChatMin, opsChatSideSet, opsChatSplitDrag, opsChatSplitKey, renderOpsChat, roomApprove, roomFlush, saveHandoff, spawnAgent, startRun, stopRun, submitRework } from './runner.js';
 import { clickPickItem, confirmPick, deleteSquad, moveCursor, newSquad, openPick, openSquadStudio, pickBack, pickMore, removeOperator, renderSquadStatus, saveSquad, selectSquad } from './squads.js';
 import { activeFeature, agentById, diskFlush, diskMeta, diskRefresh, diskSync, featureById, guardMutation, initState, loadNotice, log, normalizeRuntime, normalizeWorkspace, portrait, project, runner, save, seedWorkspace, setRunner, setState, setupOf, sprintById, squad, state, ui } from './state.js';
 import { ADR_SKELETON, adrBlockHTML, closeModal, confirmAction, dbSetupCreate, dbSetupFresh, dbSetupImport, dbSetupLocal, deleteAgent, deleteProject, deleteSprint, duplicateAgent, editorTab, goView, helloRowHTML, homeAgent, homeOpenProject, homeOpenReview, homeOpenTeams, importWorkspace, loadClaudeSettings, moveFeatureToSprint, nextView, opNewCreate, opNewNewSquad, opNewNext, opNewPickStep, opNewSquadStep, openAgentEditor, openBriefing, openDbSetup, openFeature, openFeatures, openHelp, openLogs, openOpNew, openProjectEditor, openProjects, openSettings, openSprintEditor, openSquadView, profileDismissed, refreshFeatureModal, render, renumberAdrs, renumberHellos, restoreVersion, rollCodename, saveAgent, saveClaudeSettings, saveProject, saveRuntime, saveSprint, selectAgent, setSprintOpen, squadViewOp, switchProject, syncGenericHellos, toggleFocus, validateSettingsText } from './views.js';
 
+globalThis.t = t;
 initState();
+applyShellI18n();
 window.addEventListener('pagehide',()=>{if(diskSync.timer)diskFlush(true);roomFlush(true);chatFlush(true);});
 window.addEventListener('focus',diskRefresh);document.addEventListener('visibilitychange',diskRefresh);
 if(migrateCatalogAgents(state))save();
@@ -115,6 +118,7 @@ document.addEventListener('input',event=>{
 document.addEventListener('change',event=>{
  if(event.target.id==='importInput')importWorkspace(event.target.files?.[0]);
  if(event.target.id==='dbSetupImport'){const file=event.target.files?.[0];event.target.value='';dbSetupImport(file);}
+ if(event.target.id==='settingLang'){state.settings.lang=setLang(event.target.value);applyShellI18n();save();renderIndicator();render();openSettings('workspace');return;}
  if(event.target.id==='demoSpeed'){const n=Number(event.target.value);if([600,1000,1800,3200].includes(n)){state.settings.stepMs=n;save();}}
  if(event.target.id==='agentRole'&&ui.draft?.kind==='agent'){
   const old=ROLES[ui.draft.roleShown||ui.draft.agent.role],role=ROLES[event.target.value];
@@ -179,7 +183,7 @@ Object.assign(globalThis, {
   ui, ICONS, ROLES, CLAUDE_MODELS,
   claudeModelGroups, setClaudeModels, modelInfo, modelLabel, modelHint, modelEffortSupport, modelFieldHTML,
   normalizeWorkspace, normalizeRuntime, projectExportFiles, exportProject, approveFeature, openReworkModal, latestSessionFor,
-  launchNext, advanceRoute, applyPlan, buildStepPrompt, renderIndicator,
+  launchNext, advanceRoute, applyPlan, buildStepPrompt, renderIndicator, t, lang, setLang, applyShellI18n,
   docOwner, chatFamily, docWriteChanges, applyDocWrite,
   setupOf, activeFeature, save, render,
 });

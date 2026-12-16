@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SQUAD/CODE is a single-page web app for organizing a squad of software-development
 agents (commander, ADR/PRD "reconhecedores", operators) that execute features through headless Claude
-Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text is Portuguese (pt-BR); code identifiers are English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text defaults to English for new workspaces (`settings.lang`, supporting `en` and `pt-BR`, while legacy workspaces saved without `settings.lang` preserve `pt-BR`; remaining legacy views/prompts are being migrated from pt-BR); code identifiers are English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
 
 ## Commands
 
@@ -43,7 +43,8 @@ Consequences:
   `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `claudeModelGroups`,
   `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`, `modelFieldHTML`,
   `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
-  `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `docOwner`, `chatFamily`,
+  `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `t`, `lang`,
+  `setLang`, `applyShellI18n`, `docOwner`, `chatFamily`,
   `docWriteChanges`, `applyDocWrite`, `setupOf`, `activeFeature`, `save`, `render`, plus
   `window.SquadCode.getSnapshot()`) for headless-browser tests and page debugging.
 - Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png`, `assets/*.jpg`, and `assets/*.jpeg` into 320px JPEG data URLs in
@@ -105,7 +106,7 @@ to a temp file passed as `--agents <file>`, and `forwardSubagents:true` adds `--
 report (framed as "[Subagent hand-back] ... The report follows:" with indented lines; `subagentReport` unwraps it).
 
 **`src/app/*.js` (state, UI, orchestration).**
-- Module map: `dom.js` (DOM/format helpers), `icons.js` (SVG icons + look picker), `catalog.js` (roles, scopes, agent presets & migrations), `grid.js` (hex/desk layout), `models.js` (Claude model catalog & effort), `state.js` (workspace normalization, `diskSync`, `ui`, `save()`), `conventions-ui.js` (DIRETRIZES editor), `export.js` (Markdown/ZIP export), `bridge.js` (SSE/API bridge & console), `chat.js` (feature co-writing, Agent Teams & agent chat), `runner.js` (commander planning, demo/live execution, operation room), `squads.js` (Squad Studio), `views.js` (HUD, modals, Painel & Projetos pages), `main.js` (boot, delegated events, compatibility globals).
+- Module map: `dom.js` (DOM/format helpers), `i18n.js` (`pt-BR`/`en` dictionaries, `t()`, `applyShellI18n()`), `icons.js` (SVG icons + look picker), `catalog.js` (roles, scopes, agent presets & migrations), `grid.js` (hex/desk layout), `models.js` (Claude model catalog & effort), `state.js` (workspace normalization, `diskSync`, `ui`, `save()`), `conventions-ui.js` (DIRETRIZES editor), `export.js` (Markdown/ZIP export), `bridge.js` (SSE/API bridge & console), `chat.js` (feature co-writing, Agent Teams & agent chat), `runner.js` (commander planning, demo/live execution, operation room), `squads.js` (Squad Studio), `views.js` (HUD, modals, Painel & Projetos pages), `main.js` (boot, delegated events, compatibility globals).
 - One persisted `state` object (localStorage key `squad-code.network.v2`, export/import as JSON). Served by the bridge, the database
   copy is the truth (`diskSync`): the boot block takes `#squad-disk` unless the browser copy has pending saves on that same rev
   (`STORE_DISK` = `{rev, pending}` per origin); both changed or a never-synced browser copy that differs: the newer `wsActivity` wins and

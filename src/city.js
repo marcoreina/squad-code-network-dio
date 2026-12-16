@@ -28,11 +28,12 @@ const MapNetwork = (() => {
   /* ---------- office layout: 8 rooms, 24 desks + 6 meeting seats (single source of truth, also used by the app) ---------- */
   // Back row along the window wall (north), front row across the corridor (z = 0), which ends at the War Room door (east wing,
   // full depth, no seats: a click on it opens the operation room). Commander in CMD, ADR/PRD in REC (app).
+  const tr = (k, d, v) => { if (typeof globalThis.t !== 'function') return d; const out = globalThis.t(k, v); return out === k ? d : out; };
   const OFFICE = { x0: -16, x1: 16, z0: -9, z1: 9, corridor: [-1.5, 1.5], wallH: 2.4 };
   const ROOMS = [
-    { code: 'CMD', name: 'Sala de Comando', x: -16, z: -9, w: 6, d: 7.5, cols: 2, rows: 1, glass: true },
-    { code: 'REC', name: 'Reconhecimento', x: -10, z: -9, w: 6, d: 7.5, cols: 2, rows: 1, glass: true },
-    { code: 'R', name: 'Sala de Reunião', x: -4, z: -9, w: 7, d: 7.5, round: 6, glass: true },
+    { code: 'CMD', name: 'Command Room', x: -16, z: -9, w: 6, d: 7.5, cols: 2, rows: 1, glass: true },
+    { code: 'REC', name: 'Recon Room', x: -10, z: -9, w: 6, d: 7.5, cols: 2, rows: 1, glass: true },
+    { code: 'R', name: 'Meeting Room', x: -4, z: -9, w: 7, d: 7.5, round: 6, glass: true },
     { code: 'B', name: 'Open Space B', x: 3, z: -9, w: 6, d: 7.5, cols: 2, rows: 2, pad: 2 },
     { code: 'A', name: 'Open Space A', x: -16, z: 1.5, w: 11, d: 7.5, cols: 4, rows: 2, pad: 2 },
     { code: 'LAB', name: 'Lab', x: -5, z: 1.5, w: 7, d: 7.5, cols: 2, rows: 2 },
@@ -108,7 +109,7 @@ const MapNetwork = (() => {
   // Flat (x, z) under a point on the finished planet (b = 1).
   function planetUnmap(px, py, pz) { const hz = Math.hypot(px, pz); if (hz < 1e-9) return { x: 0, z: 0 }; const rho = Math.atan2(hz, py + PLANET_R) * PLANET_R; return { x: px / hz * rho, z: pz / hz * rho }; }
   const labels = document.createElement('div'); labels.id = 'officeLabels'; labels.hidden = true; viewport.append(labels);
-  labels.innerHTML = ROOMS.map((r, i) => `<span class="office-label" data-room="${r.code}" style="--i:${i}">${String(i + 1).padStart(2, '0')} / ${r.name.toUpperCase()}</span>`).join('');
+  labels.innerHTML = ROOMS.map((r, i) => `<span class="office-label" data-room="${r.code}" style="--i:${i}">${String(i + 1).padStart(2, '0')} / <span data-i18n="city.room.${r.code}">${r.name}</span></span>`).join('');
   // What the squad is doing (running.phase): the War Room's look follows it (syncOffice).
   const squadState = () => running.phase === 'planning' ? 'planning' : running.phase === 'awaiting' ? 'awaiting' : running.paused ? 'paused' : running.id || running.phase === 'running' ? 'running' : 'idle';
 
@@ -1136,7 +1137,7 @@ vFcT = position.y + 0.5;
     applyQuality();
   } catch (error) {
     gl = null; viewport.classList.add('no-webgl');
-    const note = document.createElement('div'); note.className = 'map-fallback'; note.textContent = 'VISUALIZAÇÃO 3D INDISPONÍVEL NESTE NAVEGADOR (WEBGL)'; viewport.append(note);
+    const note = document.createElement('div'); note.className = 'map-fallback'; note.dataset.i18n = 'city.noWebgl'; note.textContent = tr('city.noWebgl', '3D VIEW UNAVAILABLE IN THIS BROWSER (WEBGL)'); viewport.append(note);
   }
 
   /* ---------- projection helpers (WebGL or 2D fallback with the same camera) ---------- */
@@ -1503,7 +1504,7 @@ vFcT = position.y + 0.5;
      break, with a transmission badge over their heads and arcs between who is talking. Their real desks never change. ---------- */
   const LIFE_SPEED = 4.5, LIFE_KINDS = [['meeting', .4], ['visit', .3], ['call', .15], ['pause', .15]];
   const LIFE_DUR = { meeting: [8000, 14000], visit: [5000, 8000], call: [6000, 10000], pause: [5000, 9000] };
-  const LIFE_LABEL = { meeting: 'REUNIÃO', visit: 'CONVERSA', call: 'EM CALL', pause: 'PAUSA' };
+  const lifeLabel = kind => tr(`city.life.${kind}`, { meeting: 'MEETING', visit: 'CHAT', call: 'ON CALL', pause: 'BREAK' }[kind] || kind);
   const LIFE_ICON = {
     meeting: '<path d="M5.5 11a6.5 6.5 0 0 1 13 0M8.5 11a3.5 3.5 0 0 1 7 0"/><circle cx="12" cy="11" r="1.2"/><path d="M12 12.2V20M9 20h6"/>',
     visit: '<path d="M4 5h10v7H9l-3 3v-3H4Z"/><path d="M14 9h6v7h-2v3l-3-3h-3v-2"/>',
@@ -1737,7 +1738,7 @@ vFcT = position.y + 0.5;
     for (const [id, el] of life.els) if (want.get(id) !== el.dataset.kind) { el.remove(); life.els.delete(id); }
     for (const [id, kind] of want) {
       let el = life.els.get(id);
-      if (!el) { el = document.createElement('div'); el.className = `life-badge ${kind}`; el.dataset.kind = kind; el.innerHTML = `<i></i><svg viewBox="0 0 24 24">${LIFE_ICON[kind]}</svg><b>DEMO</b><span>${LIFE_LABEL[kind]}</span>`; life.layer.appendChild(el); life.els.set(id, el); }
+      if (!el) { el = document.createElement('div'); el.className = `life-badge ${kind}`; el.dataset.kind = kind; el.innerHTML = `<i></i><svg viewBox="0 0 24 24">${LIFE_ICON[kind]}</svg><b>DEMO</b><span>${lifeLabel(kind)}</span>`; life.layer.appendChild(el); life.els.set(id, el); }
       const a = scene.find(x => x.id === id), p = a && agentPoint(a);
       if (!p || p.behind || mode !== 'office') { el.style.visibility = 'hidden'; continue; }
       el.style.visibility = ''; el.style.left = `${p.x.toFixed(1)}px`; el.style.top = `${p.y.toFixed(1)}px`;
@@ -1762,7 +1763,7 @@ vFcT = position.y + 0.5;
       moveHint.addEventListener('click', e => { if (e.target.closest('[data-move-cancel]')) cancelMove(); });
       moveTip = document.createElement('div'); moveTip.className = 'map-move-tip'; moveTip.hidden = true; viewport.appendChild(moveTip);
     }
-    moveHint.innerHTML = `${MOVE_SVG}<strong>DESLOCANDO ${escHtml(a.name)}</strong><span>Clique em ${mode === 'office' ? 'uma mesa livre' : 'um hexágono livre'}</span><button type="button" data-move-cancel>Cancelar</button>`;
+    moveHint.innerHTML = `${MOVE_SVG}<strong>${escHtml(tr('city.move.title', `MOVING ${a.name}`, { name: a.name }))}</strong><span>${escHtml(mode === 'office' ? tr('city.move.pickDesk', 'Click an open desk') : tr('city.move.pickHex', 'Click an open hex'))}</span><button type="button" data-move-cancel>${escHtml(tr('city.move.cancel', 'Cancel'))}</button>`;
     moveHint.hidden = false; viewport.classList.add('map-moving'); gl?.sync(); updatePositions(); invalidate();
   }
   function cancelMove() {
@@ -1772,8 +1773,13 @@ vFcT = position.y + 0.5;
   }
   function moveTipText(target, valid) {
     const self = scene.find(x => x.id === moving.id), mine = !!self && (mode === 'office' ? self.desk === target : inGrid(self.hex) && hexKey(self.hex) === hexKey(target)), who = !valid && whoAt(target);
-    if (mode === 'office') { const sl = SLOT_BY_ID.get(target), room = ROOM_BY_CODE.get(sl.room)?.name || sl.room; return `Mesa ${target} · ${room} · ${mine ? 'posição atual' : valid ? 'livre' : 'ocupada' + (who ? ' por ' + who : '')}`; }
-    return mine ? 'Posição atual' : valid ? 'Slot livre' : 'Ocupado' + (who ? ' por ' + who : '');
+    const byWho = who ? tr('city.tip.by', ` by ${who}`, { who }) : '';
+    if (mode === 'office') {
+      const sl = SLOT_BY_ID.get(target), room = tr(`city.room.${sl.room}`, ROOM_BY_CODE.get(sl.room)?.name || sl.room);
+      const status = mine ? tr('city.tip.current', 'current spot') : valid ? tr('city.tip.free', 'open') : tr('city.tip.occupied', 'occupied') + byWho;
+      return tr('city.tip.desk', `Desk ${target} · ${room} · ${status}`, { target, room, status });
+    }
+    return mine ? tr('city.tip.currentCap', 'Current spot') : valid ? tr('city.tip.freeSlot', 'Open slot') : tr('city.tip.occupiedCap', 'Occupied') + byWho;
   }
   // Hover in move mode: the agent previews the free target under the cursor, and a tip names the spot.
   function moveHover(p, target) {
@@ -1959,7 +1965,7 @@ vFcT = position.y + 0.5;
     deskAt(sx, sy) { return deskAtScreen(sx, sy); },
     deskStatus(id) { return gl?.deskStatus(id) || null; },
     officeSlots() { return SLOTS.map(sl => ({ id: sl.id, room: sl.room })); },
-    officeRooms() { return ROOMS.map(r => ({ code: r.code, name: r.name })); },
+    officeRooms() { return ROOMS.map(r => ({ code: r.code, name: tr(`city.room.${r.code}`, r.name) })); },
     pulse(agentId) { const a = scene.find(x => x.id === agentId); if (a && gl && mode === 'city' && inGrid(a.hex)) gl.pulseAt(a.hex); },
     onPosition(fn) { onPosition = fn; },
     onCreateAt(fn) { onCreateAt = fn; },

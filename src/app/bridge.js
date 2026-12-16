@@ -2,6 +2,7 @@ import { SCOPES, TOOLS, roleLabel, roleShort } from './catalog.js';
 import { agentSystemPrompt } from './conventions-ui.js';
 import { $, E, clock, id, nowISO, splitList, toast } from './dom.js';
 import { icon } from './icons.js';
+import { t } from './i18n.js';
 import { agentEffort, setClaudeModels } from './models.js';
 import { roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
 import { DEFAULT_RUNTIME, agentById, featureById, log, normalizeRuntime, project, projectDirLabel, runner, save, sprintOf, squad, state, ui } from './state.js';
@@ -15,10 +16,10 @@ export const runTag=()=>liveMode()?'CLAUDE':'DEMO';
 // Who ran it and where, for the bridge's run history (console > Histórico).
 export function runMeta(p,a,f,kind){return{projectId:p?.id||null,agentId:a?.id||null,featureId:f&&f.id!=='new'?f.id:null,kind};}
 export async function bridgeFetch(path,init={}){
- if(!BRIDGE_TOKEN)throw Error('Bridge indisponível. Inicie com "node server.js" e abra http://127.0.0.1:4317.');
+ if(!BRIDGE_TOKEN)throw Error(t('bridge.err.unavailable'));
  const res=await fetch(path,{...init,headers:{'content-type':'application/json','x-squad-token':BRIDGE_TOKEN,...(init.headers||{})}});
  let body={};try{body=await res.json();}catch{}
- if(!res.ok||body.ok===false)throw Object.assign(Error(body.error||`Bridge respondeu ${res.status}.`),{status:res.status});
+ if(!res.ok||body.ok===false)throw Object.assign(Error(body.error||t('bridge.err.http',{status:res.status})),{status:res.status});
  return body;
 }
 export async function loadClaudeModels(refresh=false){
@@ -31,13 +32,13 @@ export async function loadClaudeModels(refresh=false){
  return null;
 }
 export async function checkBridge(notify=false){
- if(!BRIDGE_TOKEN){ui.bridge={online:false,checked:true,version:null,error:'Página aberta sem o bridge.',models:null,account:null,modelsAt:0};renderIndicator();return ui.bridge;}
+ if(!BRIDGE_TOKEN){ui.bridge={online:false,checked:true,version:null,error:t('bridge.err.noBridge'),models:null,account:null,modelsAt:0};renderIndicator();return ui.bridge;}
  try{
   const h=await bridgeFetch('/api/health'+(runtime().claudePath?'?claudePath='+encodeURIComponent(runtime().claudePath):''));
   ui.bridge={...ui.bridge,online:!!h.claudeVersion,checked:true,version:h.claudeVersion,path:h.claudePath,error:h.claudeError,defaultCwd:h.defaultCwd,projectsDir:h.projectsDir,home:h.home,platform:h.platform};
   bridgeFetch('/api/config',{method:'POST',body:JSON.stringify({concurrency:runtime().concurrency})}).catch(()=>{});
   if(h.claudeVersion)await loadClaudeModels(notify);
-  if(notify)toast(h.claudeVersion?`Claude Code ${h.claudeVersion} conectado.`:`Bridge ativo, mas o Claude Code falhou: ${h.claudeError}`,h.claudeVersion?'ok':'error');
+  if(notify)toast(h.claudeVersion?t('bridge.toastConnected',{version:h.claudeVersion}):t('bridge.toastClaudeFailed',{error:h.claudeError||''}),h.claudeVersion?'ok':'error');
  }catch(error){ui.bridge={...ui.bridge,online:false,checked:true,version:null,error:error.message};if(notify)toast(error.message,'error');}
  const setupStatus=$('#dbSetupStatus');if(setupStatus)setupStatus.innerHTML=dbSetupStatusHTML();
  renderIndicator();if(!runner)render();return ui.bridge;
@@ -45,14 +46,14 @@ export async function checkBridge(notify=false){
 export function renderIndicator(){
  const el=$('#modeIndicator');if(!el)return;const live=liveMode(),b=ui.bridge,version=String(b.version||'').split(' ')[0];
  el.classList.toggle('live',live);el.classList.toggle('warn',b.online&&!live);el.classList.toggle('offline',!b.online);
- const status=!b.checked?'VERIFICANDO':live?`v${version} / ${runtime().permissionMode.toUpperCase()}`:b.online?`v${version} / EXECUÇÃO DESLIGADA`:BRIDGE_TOKEN?'NÃO ENCONTRADO':'NÃO CONECTADO';
+ const status=!b.checked?t('bridge.checking'):live?`v${version} / ${runtime().permissionMode.toUpperCase()}`:b.online?`v${version} / ${t('bridge.off')}`:BRIDGE_TOKEN?t('bridge.missing'):t('bridge.disconnected');
  el.innerHTML=`<i></i>CLAUDE CODE / ${E(status)}`;
- el.title=live?`Claude Code ${b.version} em ${b.path}. Clique para configurar.`:(b.error||'Clique para configurar o Claude Code');
+ el.title=live?t('bridge.titleLive',{version:b.version,path:b.path}):(b.error||t('bridge.titleDefault'));
  const banner=$('#demoBanner'),ws=$('#workspace'),showDemo=b.checked&&!live;
  if(banner){
   banner.hidden=!showDemo;
   const txt=banner.querySelector('.demo-banner-text');
-  if(txt)txt.textContent=b.online?'MODO DEMONSTRAÇÃO — EXECUÇÃO REAL DESLIGADA (DADOS SIMULADOS)':'MODO DEMONSTRAÇÃO — DADOS SIMULADOS (SEM BRIDGE ATIVO)';
+  if(txt)txt.textContent=b.online?t('demo.paused'):t('demo.offline');
  }
  if(ws){
   const had=ws.classList.contains('demo-mode');
@@ -63,13 +64,13 @@ export function renderIndicator(){
 /** Reads a text/event-stream through fetch (keeps the token in a header) and resolves on the exit event. */
 export async function streamRun(runId,onEvent){
  const res=await fetch(`/api/runs/${encodeURIComponent(runId)}/events`,{headers:{'x-squad-token':BRIDGE_TOKEN}});
- if(!res.ok||!res.body)throw Error('Não foi possível acompanhar a execução.');
+ if(!res.ok||!res.body)throw Error(t('bridge.err.streamStart'));
  const reader=res.body.getReader(),decoder=new TextDecoder();let buffer='',exit=null;
  for(;;){
   const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});
   let cut;while((cut=buffer.indexOf('\n\n'))>=0){const chunk=buffer.slice(0,cut);buffer=buffer.slice(cut+2);const data=chunk.split('\n').filter(l=>l.startsWith('data: ')).map(l=>l.slice(6)).join('\n');if(!data)continue;let evt;try{evt=JSON.parse(data);}catch{continue;}onEvent(evt);if(evt.type==='exit')exit=evt;}
  }
- if(!exit)throw Error('Conexão com o bridge encerrada antes do fim da execução.');
+ if(!exit)throw Error(t('bridge.err.streamClosed'));
  return exit;
 }
 export function runOptionsFor(a,r=runtime(),p=project()){
@@ -98,10 +99,10 @@ export function shellQuote(value,shell){
  return shell==='bash'?`'${v.replace(/'/g,`'\\''`)}'`:`'${v.replace(/'/g,"''")}'`;
 }
 export function commandPreview(a,r,shell){
- const o=stepRunOptions(a,project(),r).options,bin=r.claudePath||'claude',cwd=projectDirLabel(),slug=a.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'agente';
+ const o=stepRunOptions(a,project(),r).options,bin=r.claudePath||'claude',cwd=projectDirLabel(),slug=a.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'agent';
  const sys=agentSystemPrompt(a).trim()?`${slug}.system.md`:'',q=v=>shellQuote(v,shell),cont=shell==='bash'?' \\':' `';
  const flags=claudeArgs(o,sys).map(pair=>'  '+pair.map((t,i)=>i===0?`<b>${E(t)}</b>`:`<i>${E(q(t))}</i>`).join(' '));
- const lines=[`<em># ${E(a.name)} / ${E(roleLabel(a))} / modelo ${E(o.model||'padrão do Claude Code')} / limite ${E(o.timeoutSec)}s</em>`];
+ const lines=[`<em># ${E(a.name)} / ${E(roleLabel(a))} / ${E(t('bridge.preview.model'))} ${E(o.model||t('bridge.preview.defaultModel'))} / ${E(t('bridge.preview.timeout'))} ${E(o.timeoutSec)}s</em>`];
  lines.push(`<span>cd ${E(q(cwd))}</span>`);
  const head=shell==='bash'?`<span>${E(q(bin))}</span>`:`<span>Get-Content .\\${E(slug)}.prompt.md -Raw | ${bin.includes(' ')?'& ':''}${E(q(bin))}</span>`;
  const body=[head,...flags];
@@ -111,14 +112,15 @@ export function commandPreview(a,r,shell){
 }
 export function previewDraftRuntime(){const form=$('#runtimeForm');if(!form)return runtime();const d=new FormData(form),raw=Object.fromEntries(d.entries());raw.restrictTools=d.has('restrictTools');return normalizeRuntime(raw);}
 export function refreshCommandPreview(){
- const out=$('#cmdPreview');if(!out)return;const a=agentById($('#cmdAgent')?.value)||agentById(ui.selectedId)||squad()[0];if(!a){out.innerHTML='<em># Nenhum agente no squad.</em>';return;}
+ const out=$('#cmdPreview');if(!out)return;const a=agentById($('#cmdAgent')?.value)||agentById(ui.selectedId)||squad()[0];if(!a){out.innerHTML=`<em># ${E(t('bridge.preview.noAgent'))}</em>`;return;}
  const shell=$('#cmdShell')?.value||'powershell',r=previewDraftRuntime();
  out.innerHTML=commandPreview(a,r,shell);
- const note=$('#cmdNote');if(note)note.textContent=r.mode==='demo'?'Modo demo: nenhum comando é executado. Este é o comando que rodaria no modo Claude Code real.':`O bridge envia o prompt da etapa por stdin e grava as instruções de ${a.name} em um arquivo temporário. Em squad.settings.json vai o claudeMdExcludes que tira o CLAUDE.md do SQUAD/CODE do contexto dos agentes. Para testar manualmente, crie ${a.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')}.prompt.md, .system.md e squad.settings.json.`;
+ const slug=a.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'agent';
+ const note=$('#cmdNote');if(note)note.textContent=r.mode==='demo'?t('bridge.preview.noteDemo'):t('bridge.preview.noteLive',{name:a.name,slug});
 }
 export function commandPreviewHTML(){
  const team=squad(),sel=team.some(a=>a.id===ui.selectedId)?ui.selectedId:team[0]?.id,win=(ui.bridge.platform||navigator.platform||'').toLowerCase().startsWith('win');
- return`<div class="cmd-preview"><div class="cmd-preview-head"><span class="eyebrow">PREVIEW DA CHAMADA NO TERMINAL</span><div class="flex wrap"><select id="cmdAgent" aria-label="Agente do preview">${team.map(a=>`<option value="${E(a.id)}" ${a.id===sel?'selected':''}>${E(a.name)} / ${E(roleShort(a))}</option>`).join('')}</select><select id="cmdShell" aria-label="Shell do preview"><option value="powershell" ${win?'selected':''}>PowerShell</option><option value="bash" ${win?'':'selected'}>Bash</option></select><button type="button" class="btn ghost sm" data-action="cmd-copy">${icon('copy')}Copiar</button></div></div><pre id="cmdPreview" class="cmd-lines"></pre><span class="hint" id="cmdNote"></span></div>`;
+ return`<div class="cmd-preview"><div class="cmd-preview-head"><span class="eyebrow">${E(t('bridge.preview.heading'))}</span><div class="flex wrap"><select id="cmdAgent" aria-label="${E(t('bridge.preview.agentAria'))}">${team.map(a=>`<option value="${E(a.id)}" ${a.id===sel?'selected':''}>${E(a.name)} / ${E(roleShort(a))}</option>`).join('')}</select><select id="cmdShell" aria-label="${E(t('bridge.preview.shellAria'))}"><option value="powershell" ${win?'selected':''}>PowerShell</option><option value="bash" ${win?'':'selected'}>Bash</option></select><button type="button" class="btn ghost sm" data-action="cmd-copy">${icon('copy')}${E(t('bridge.preview.copy'))}</button></div></div><pre id="cmdPreview" class="cmd-lines"></pre><span class="hint" id="cmdNote"></span></div>`;
 }
 export function buildStepPrompt(f,a,p){
  const route=f.route.map(id=>agentById(id)),next=route[f.step+1],clip=(t,n)=>t.length>n?t.slice(0,n)+'\n[...]':t,sp=sprintOf(f,p);
