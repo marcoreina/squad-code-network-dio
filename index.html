@@ -1709,6 +1709,8 @@ body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .4
 .attn-row{display:flex;align-items:stretch;gap:6px}
 .attn-row .attn-item{flex:1;min-width:0}
 .attn-dismiss{flex:none}
+.map-side-controls .msc-follow.on{color:var(--cyan);border-color:#30c5e8aa;background:#30c5e81a}
+.map-side-controls .msc-follow:hover .icon{transform:scale(.9)}
 
 </style>
 </head>
@@ -1764,6 +1766,7 @@ body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .4
       <button class="msc-out" data-action="zoom-out" aria-label="Zoom out" data-i18n-aria="map.zoomOutAria"><span data-icon="map-zoom-out"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.zoomOutTip">Zoom out</b><kbd>&minus;</kbd></span></button>
     </div>
     <button class="msc-center" data-action="map-reset" aria-label="Center map" data-i18n-aria="map.resetAria"><span data-icon="map-center"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.resetTip">Center</b><kbd>0</kbd></span></button>
+    <button class="msc-follow" data-action="map-follow" aria-pressed="false" aria-label="Follow selected agent" data-i18n-aria="map.followAria"><span data-icon="map-follow"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.followTip">Follow agent</b><kbd>T</kbd></span></button>
     <button class="msc-rot-l" data-action="map-rotate" data-dir="-1" aria-label="Rotate map left" data-i18n-aria="map.rotLeftAria"><span data-icon="map-rot-left"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.rotLeftTip">Rotate left</b><kbd>[</kbd></span></button>
     <button class="msc-rot-r" data-action="map-rotate" data-dir="1" aria-label="Rotate map right" data-i18n-aria="map.rotRightAria"><span data-icon="map-rot-right"></span><span class="msc-tip" aria-hidden="true"><b data-i18n="map.rotRightTip">Rotate right</b><kbd>]</kbd></span></button>
     <span class="map-control-line"></span>
@@ -10311,7 +10314,7 @@ const MapNetwork = (() => {
   const life = { acts: [], actors: new Map(), nextAt: 0, last: 0, layer: null, els: new Map() }; // office life (lifeTick)
   const ops = { data: null, room: null, seen: -1, queue: [], layer: null, els: new Map(), sticky: new Map(), tags: new Map(), tagLayer: null, tagEls: new Map() }; // run in the office (applyOps)
   let runLinks = []; // city: two-way links of the open calls (applyOps)
-  let onPosition = () => {}, onCreateAt = () => {}, onEmptyClick = () => {}, onRoomClick = () => {};
+  let followOn = false, onFollowEnd = () => {}, onPosition = () => {}, onCreateAt = () => {}, onEmptyClick = () => {}, onRoomClick = () => {};
   const cam = { tx: 0, tz: 0, distance: 18, base: 18, theta: .62, phi: .96, offsetX: 0 };
   const ocam = { tx: .5, tz: 0, zoom: 1, base: 1, theta: Math.PI / 4, elev: .6155, offsetX: 0, offsetY: 0, viewH: 26 };
   // Left inset (the app's operation chat docked on the left, setInset): the scene is centred in the free area by a projection
@@ -11605,6 +11608,28 @@ vFcT = position.y + 0.5;
     if (reducedMotion()) { c0.tx = tx; c0.tz = tz; commitCamera(); return; }
     tween(650, k => { const e = 1 - Math.pow(1 - k, 3); c0.tx = fx + (tx - fx) * e; c0.tz = fz + (tz - fz) * e; if (gl) gl.applyCamera(); updatePositions(); });
   }
+  // Where the camera target sits to frame an agent (also while it walks in the office); null when it has no place on the map.
+  function focusPoint(a) {
+    if (mode === 'office') { const lp = lifePos(a), sl = SLOT_BY_ID.get(deskOf(a)), seat = lp || (sl && seatOf(sl)); return seat ? { tx: seat.x * .7, tz: seat.z * .7 } : null; }
+    const h = dragHexOf(a); if (!inGrid(h)) return null; const w = hexToWorld(h.q, h.r), f = planet.b > .999 ? 1 : .6; return { tx: w.x * f, tz: w.z * f };
+  }
+  // Follow mode: the camera target eases onto the selected agent every frame (it keeps up with agents walking between office rooms).
+  function followStep() {
+    const a = selected && scene.find(x => x.id === selected); if (!a) return;
+    const pt = focusPoint(a), c0 = mode === 'office' ? ocam : cam; if (!pt) return;
+    const dx = pt.tx - c0.tx, dz = pt.tz - c0.tz; if (Math.abs(dx) + Math.abs(dz) < .004) return;
+    const k = reducedMotion() ? 1 : .14; c0.tx += dx * k; c0.tz += dz * k; clampTarget(c0);
+    if (gl) gl.applyCamera(); updatePositions(); invalidate();
+  }
+  // A manual pan (drag, keys, Center) hands the camera back to the person; the app learns it through onFollowEnd.
+  function stopFollow() { if (!followOn) return; followOn = false; onFollowEnd(); }
+  // Free pan by a screen offset in pixels (arrow keys): the target moves to the ground point that far from the screen centre.
+  function panBy(dx, dy) {
+    if (morphing || curling) return; stopFollow();
+    const c0 = mode === 'office' ? ocam : cam, a = groundAt(width / 2, height / 2), b = groundAt(width / 2 + dx, height / 2 + dy);
+    if (a && b) { c0.tx += b.x - a.x; c0.tz += b.z - a.z; }
+    clampTarget(c0); commitCamera();
+  }
   // Rotate the camera around its target in 45° steps (buttons, [ and ] keys); right-drag still rotates freely.
   let rotateTween = null;
   function rotate(step) {
@@ -12101,10 +12126,12 @@ vFcT = position.y + 0.5;
       else { cam.theta = dragging.theta - dx * .006; cam.phi = Math.max(.5, Math.min(1.22, dragging.phi + dy * .004)); }
       commitCamera();
     } else if (!dragging.start && mode === 'city' && planet.b > .999) {
+      stopFollow();
       // Grabbed off the planet: spin it by the screen delta (right = world moves right, down = the surface rolls toward you).
       const k = cam.distance / height * 1.1, ddx = p.x - (dragging.lx ?? dragging.x), ddy = p.y - (dragging.ly ?? dragging.y), c = Math.cos(cam.theta), sn = Math.sin(cam.theta);
       dragging.lx = p.x; dragging.ly = p.y; cam.tx += (-ddx * c - ddy * sn) * k; cam.tz += (ddx * sn - ddy * c) * k; clampTarget(cam); commitCamera();
     } else if (dragging.start) {
+      stopFollow();
       if (gl) gl.applyCamera(); const at = groundAt(p.x, p.y), c0 = mode === 'office' ? ocam : cam;
       if (at) { c0.tx += dragging.start.x - at.x; c0.tz += dragging.start.z - at.z; clampTarget(c0); }
       commitCamera();
@@ -12153,6 +12180,7 @@ vFcT = position.y + 0.5;
     // A long frame (e.g. a first render compiling shaders) pauses the tweens instead of letting them skip to the end.
     for (const tw of tweens) { if (tw.last && t - tw.last > 100) tw.t0 += t - tw.last - 17; tw.last = t; }
     for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i], k = Math.min(1, (t - tw.t0) / tw.duration); tw.step(k); if (k >= 1) { tweens.splice(i, 1); tw.done?.(); } }
+    if (followOn && !morphing && !curling && !dragging && !paused) followStep();
     const continuous = gl && !reducedMotion();
     if (!needsRender && !tweens.length && !continuous) return;
     // Interaction and tweens draw on every frame; the ambient animations follow the pacing mode.
@@ -12173,7 +12201,7 @@ vFcT = position.y + 0.5;
 
   return {
     set(data) {
-      scene = data.agents; links = data.links || []; selected = data.selected; linkMode = !!data.handoffMode; motion = !!data.motion;
+      scene = data.agents; links = data.links || []; selected = data.selected; if (data.follow !== undefined) followOn = !!data.follow; linkMode = !!data.handoffMode; motion = !!data.motion;
       running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
       // The frame loop stops behind the Painel: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
@@ -12218,7 +12246,7 @@ vFcT = position.y + 0.5;
     // live: 'office' | 'city' while one is watched with motion (the demo spaces its beats); settled: nobody is still on the way.
     ops(d) { applyOps(d); updatePositions(); invalidate(); },
     officeOps: { live: () => document.hidden ? '' : lifeOn() ? 'office' : cityFxOn() ? 'city' : '', settled: opsSettled },
-    home() { if (!morphing && !curling) home(); }, resize: syncViewportSize, zoom, rotate, updatePositions, focus,
+    home() { if (!morphing && !curling) { stopFollow(); home(); } }, resize: syncViewportSize, zoom, rotate, updatePositions, focus, panBy, onFollowEnd(fn) { onFollowEnd = fn; },
     // Planet mode inspection / manual blend (tests and debugging).
     planet: { state: () => ({ b: planet.b, want: planet.want, curling }), blend(b) { if (!gl) return; finishCurl(); planet.b = Math.max(0, Math.min(1, b)); gl.setPlanet(planet.b); commitCamera(); } },
     hexCenter(q, r) { const w = hexToWorld(q, r); const p = projectWorld(w.x, TILE_H, w.z); return { x: p.x, y: p.y }; },
@@ -12315,6 +12343,14 @@ vFcT = position.y + 0.5;
     "map.zoomOutAria": "Zoom out",
     "map.zoomOutTip": "Zoom out",
     "map.resetAria": "Center map",
+    "map.followAria": "Follow selected agent",
+    "map.followTip": "Follow agent",
+    "map.followOffAria": "Stop following the agent",
+    "map.followOffTip": "Stop following",
+    "map.followNone": "Select an agent to follow it.",
+    "help.desc.t": "Follow or stop following the selected agent with the camera",
+    "help.key.arrows": "Arrows",
+    "help.desc.arrows": "Pan the camera (Shift = faster); panning stops follow mode",
     "map.resetTip": "Center",
     "map.rotLeftAria": "Rotate map left",
     "map.rotLeftTip": "Rotate left",
@@ -14404,6 +14440,14 @@ vFcT = position.y + 0.5;
     "map.zoomOutAria": "Reduzir mapa",
     "map.zoomOutTip": "Reduzir",
     "map.resetAria": "Centralizar mapa",
+    "map.followAria": "Seguir agente selecionado",
+    "map.followTip": "Seguir agente",
+    "map.followOffAria": "Parar de seguir o agente",
+    "map.followOffTip": "Parar de seguir",
+    "map.followNone": "Selecione um agente para segui-lo.",
+    "help.desc.t": "Seguir ou parar de seguir o agente selecionado com a câmera",
+    "help.key.arrows": "Setas",
+    "help.desc.arrows": "Mover a câmera (Shift = mais rápido); mover manualmente desliga o modo seguir",
     "map.resetTip": "Centralizar",
     "map.rotLeftAria": "Girar mapa para a esquerda",
     "map.rotLeftTip": "Girar à esquerda",
@@ -16798,6 +16842,7 @@ vFcT = position.y + 0.5;
       if (tip) tip.textContent = t("map.viewTipOther", { other });
       else el.title = t("map.viewTitleOther", { other });
     });
+    syncFollowUI();
     $$(".shape-toggle").forEach((el) => {
       const shape = state.settings.cityShape, planet = shape === "planet", on = state.settings.squadView !== "office" && !$("#mapViewport").classList.contains("no-webgl");
       el.classList.toggle("off", !on);
@@ -16815,9 +16860,19 @@ vFcT = position.y + 0.5;
     });
     const runActor = activeAgent() || (runner && ["planning", "awaiting"].includes(runner.phase) ? p.commanderId : "");
     const postActor = !runner ? orphanOf(p)?.agentId || (ui.lastRun?.projectId === p.id ? ui.lastRun.agentId : "") : "";
-    MapNetwork.set({ running: { id: runActor || "", lastAgentId: postActor || "", paused: !!runner?.paused, phase: runner?.phase || "", state: runStateOf(p) }, ops: officeMark(officeOps()), agents: team, links: nodeLinks(), selected: profileDismissed() ? "" : ui.selectedId, handoffMode: ui.view === "handoffs", paused: ["home", "projects", "squads"].includes(ui.view), cityShape: state.settings.cityShape, mapQuality: state.settings.mapQuality, motion: state.settings.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches });
+    MapNetwork.set({ running: { id: runActor || "", lastAgentId: postActor || "", paused: !!runner?.paused, phase: runner?.phase || "", state: runStateOf(p) }, ops: officeMark(officeOps()), agents: team, links: nodeLinks(), selected: profileDismissed() ? "" : ui.selectedId, follow: ui.follow, handoffMode: ui.view === "handoffs", paused: ["home", "projects", "squads"].includes(ui.view), cityShape: state.settings.cityShape, mapQuality: state.settings.mapQuality, motion: state.settings.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches });
     updateStorage();
     roomChrome();
+  }
+  function syncFollowUI() {
+    if (ui.follow && (!ui.selectedId || profileDismissed() || !["network", "handoffs"].includes(ui.view))) ui.follow = false;
+    $$(".msc-follow").forEach((el) => {
+      el.setAttribute("aria-pressed", String(ui.follow));
+      el.classList.toggle("on", ui.follow);
+      el.setAttribute("aria-label", t(ui.follow ? "map.followOffAria" : "map.followAria"));
+      const tip = el.querySelector(".msc-tip b");
+      if (tip) tip.textContent = t(ui.follow ? "map.followOffTip" : "map.followTip");
+    });
   }
   function renderLeft(p, team) {
     $("#leftHud").innerHTML = `<div class="project-topline"><span>${E(p.code)} / WORKSPACE</span>${icon("radio")}</div>${ui.view === "handoffs" ? `<h1>${t("hud.handoffTitle")}</h1>` : ""}<button class="project-chip" data-action="projects" title="${E(t("hud.switchProjectTip"))}">${icon("project")}<span class="grow"><strong>${E(p.name)}</strong><small>${E(t("hud.projectMeta", { agents: team.length, features: p.features.length }))}</small></span>${icon("chevron")}</button>${attentionCount() ? `<button class="attn-hud" data-action="attn-hud" title="${E(t("hud.attentionTip"))}">${icon("radio")}<span>${E(t("hud.attention", { count: attentionCount() }))}</span></button>` : ""}<div class="squad-head"><span>${E(squadById(p.squadId)?.name || "SQUAD")}</span><span>${pad(team.length)}</span></div><div class="roster">${team.map((a) => {
@@ -17611,7 +17666,7 @@ vFcT = position.y + 0.5;
     }, t("settings.sj.saveBtn"));
   }
   function openHelp() {
-    const shortcuts = [[t("help.key.mouse"), t("help.desc.mouse")], [t("help.key.wheel"), t("help.desc.wheel")], [t("help.key.click"), t("help.desc.click")], [t("help.key.dblclick"), t("help.desc.dblclick")], [t("help.key.shift"), t("help.desc.shift")], [t("help.key.rightClick"), t("help.desc.rightClick")], ["V", t("help.desc.v")], ["P", t("help.desc.p")], ["0", t("help.desc.zero")], ["Q / E", t("help.desc.qe")], ["A", t("help.desc.a")], ["B", t("help.desc.b")], ["F", t("help.desc.f")], ["G", t("help.desc.g")], ["L", t("help.desc.l")], ["C", t("help.desc.c")], ["H", t("help.desc.h")], [t("help.key.space"), t("help.desc.space")], ["Esc", t("help.desc.esc")]];
+    const shortcuts = [[t("help.key.mouse"), t("help.desc.mouse")], [t("help.key.wheel"), t("help.desc.wheel")], [t("help.key.click"), t("help.desc.click")], [t("help.key.dblclick"), t("help.desc.dblclick")], [t("help.key.shift"), t("help.desc.shift")], [t("help.key.rightClick"), t("help.desc.rightClick")], ["V", t("help.desc.v")], ["P", t("help.desc.p")], ["0", t("help.desc.zero")], ["T", t("help.desc.t")], [t("help.key.arrows"), t("help.desc.arrows")], ["Q / E", t("help.desc.qe")], ["A", t("help.desc.a")], ["B", t("help.desc.b")], ["F", t("help.desc.f")], ["G", t("help.desc.g")], ["L", t("help.desc.l")], ["C", t("help.desc.c")], ["H", t("help.desc.h")], [t("help.key.space"), t("help.desc.space")], ["Esc", t("help.desc.esc")]];
     showModal(t("help.title"), t("help.sub"), `<div class="shortcut-grid">${shortcuts.map(([key, text]) => `<div class="shortcut-row"><kbd>${E(key)}</kbd><span>${E(text)}</span></div>`).join("")}</div><div class="notice">${icon("info")}${E(t("help.notice1"))}</div><div class="notice purple">${icon("flow")}${E(t("help.notice2"))}</div>`, "", "", "help");
   }
   function restoreWorkspace(raw, label) {
@@ -22307,7 +22362,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       loadNotice = vars?.whereKey ? t(key, { where: t(vars.whereKey), error: vars.error }) : t(key, vars);
     }
   }
-  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0 }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, attnFilter: "all", orphanedRuns: {}, orphanProceed: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
+  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0 }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, follow: false, attnFilter: "all", orphanedRuns: {}, orphanProceed: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
   if (bootMemory?.chats) {
     ui.featureChats = bootMemory.chats.feature || {};
     ui.agentChats = bootMemory.chats.agent || {};
@@ -22613,6 +22668,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     "map-planet": '<circle cx="12" cy="12" r="5.5"/><path d="M6.8 10.2C4 11.3 2.6 12.6 3 13.6c.6 1.6 5.3 1.4 10.4-.5s8.7-4.4 8.1-6c-.3-.9-2-1.3-4.4-1"/>',
     "map-zoom-in": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 10.5h5M10.5 8v5"/>',
     "map-zoom-out": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 10.5h5"/>',
+    "map-follow": '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="8" stroke-dasharray="2 3"/>',
     "map-center": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
     "map-rot-left": '<path d="m12 6 6 3-6 3-6-3Z"/><path d="M19.5 13.5a9 4.5 0 0 1-13.8 5"/><path d="m8.2 21-2.9-2.3 2.2-3"/>',
     "map-rot-right": '<path d="m12 6 6 3-6 3-6-3Z"/><path d="M4.5 13.5a9 4.5 0 0 0 13.8 5"/><path d="m15.8 21 2.9-2.3-2.2-3"/>',
@@ -25310,7 +25366,12 @@ ${extra}` : ""}
         MapNetwork.zoom(1 / 1.18);
         break;
       case "map-reset":
+        ui.follow = false;
         MapNetwork.home();
+        syncFollowUI();
+        break;
+      case "map-follow":
+        toggleFollow();
         break;
       case "focus":
         toggleFocus();
@@ -25668,8 +25729,17 @@ ${extra}` : ""}
       case "e":
         nextView(1);
         break;
+      case "t":
+      case "arrowleft":
+      case "arrowright":
+      case "arrowup":
+      case "arrowdown":
+        cameraKey(event);
+        break;
       case "0":
+        ui.follow = false;
         MapNetwork.home();
+        syncFollowUI();
         break;
       case "+":
       case "=":
@@ -25708,6 +25778,33 @@ ${extra}` : ""}
     ui.dismissedId = ui.selectedId;
     render();
   });
+  MapNetwork.onFollowEnd(() => {
+    ui.follow = false;
+    syncFollowUI();
+  });
+  function cameraKey(event) {
+    const k = event.key.toLowerCase();
+    if (!["network", "handoffs"].includes(ui.view) || ui.modal) return false;
+    if (k === "t") {
+      toggleFollow();
+      return true;
+    }
+    const step = event.shiftKey ? 260 : 90, dx = k === "arrowleft" ? -step : k === "arrowright" ? step : 0, dy = k === "arrowup" ? -step : k === "arrowdown" ? step : 0;
+    if (!dx && !dy) return false;
+    event.preventDefault();
+    MapNetwork.panBy(dx, dy);
+    return true;
+  }
+  function toggleFollow() {
+    if (!["network", "handoffs"].includes(ui.view) || ui.modal) return;
+    if (!ui.follow && (!ui.selectedId || profileDismissed())) {
+      toast(t("map.followNone"), "error");
+      return;
+    }
+    ui.follow = !ui.follow;
+    syncFollowUI();
+    render();
+  }
   MapNetwork.onRoomClick((code) => {
     if (code === "WAR") openOpsChat();
   });
@@ -25826,6 +25923,7 @@ ${extra}` : ""}
     newConsole,
     streamRun,
     runStateOf,
+    cameraKey,
     attentionItems,
     attentionCount,
     homeAttentionHTML,

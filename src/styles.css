@@ -1696,3 +1696,5 @@ body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .4
 .attn-row{display:flex;align-items:stretch;gap:6px}
 .attn-row .attn-item{flex:1;min-width:0}
 .attn-dismiss{flex:none}
+.map-side-controls .msc-follow.on{color:var(--cyan);border-color:#30c5e8aa;background:#30c5e81a}
+.map-side-controls .msc-follow:hover .icon{transform:scale(.9)}

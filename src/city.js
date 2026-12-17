@@ -71,7 +71,7 @@ const MapNetwork = (() => {
   const life = { acts: [], actors: new Map(), nextAt: 0, last: 0, layer: null, els: new Map() }; // office life (lifeTick)
   const ops = { data: null, room: null, seen: -1, queue: [], layer: null, els: new Map(), sticky: new Map(), tags: new Map(), tagLayer: null, tagEls: new Map() }; // run in the office (applyOps)
   let runLinks = []; // city: two-way links of the open calls (applyOps)
-  let onPosition = () => {}, onCreateAt = () => {}, onEmptyClick = () => {}, onRoomClick = () => {};
+  let followOn = false, onFollowEnd = () => {}, onPosition = () => {}, onCreateAt = () => {}, onEmptyClick = () => {}, onRoomClick = () => {};
   const cam = { tx: 0, tz: 0, distance: 18, base: 18, theta: .62, phi: .96, offsetX: 0 };
   const ocam = { tx: .5, tz: 0, zoom: 1, base: 1, theta: Math.PI / 4, elev: .6155, offsetX: 0, offsetY: 0, viewH: 26 };
   // Left inset (the app's operation chat docked on the left, setInset): the scene is centred in the free area by a projection
@@ -1365,6 +1365,28 @@ vFcT = position.y + 0.5;
     if (reducedMotion()) { c0.tx = tx; c0.tz = tz; commitCamera(); return; }
     tween(650, k => { const e = 1 - Math.pow(1 - k, 3); c0.tx = fx + (tx - fx) * e; c0.tz = fz + (tz - fz) * e; if (gl) gl.applyCamera(); updatePositions(); });
   }
+  // Where the camera target sits to frame an agent (also while it walks in the office); null when it has no place on the map.
+  function focusPoint(a) {
+    if (mode === 'office') { const lp = lifePos(a), sl = SLOT_BY_ID.get(deskOf(a)), seat = lp || (sl && seatOf(sl)); return seat ? { tx: seat.x * .7, tz: seat.z * .7 } : null; }
+    const h = dragHexOf(a); if (!inGrid(h)) return null; const w = hexToWorld(h.q, h.r), f = planet.b > .999 ? 1 : .6; return { tx: w.x * f, tz: w.z * f };
+  }
+  // Follow mode: the camera target eases onto the selected agent every frame (it keeps up with agents walking between office rooms).
+  function followStep() {
+    const a = selected && scene.find(x => x.id === selected); if (!a) return;
+    const pt = focusPoint(a), c0 = mode === 'office' ? ocam : cam; if (!pt) return;
+    const dx = pt.tx - c0.tx, dz = pt.tz - c0.tz; if (Math.abs(dx) + Math.abs(dz) < .004) return;
+    const k = reducedMotion() ? 1 : .14; c0.tx += dx * k; c0.tz += dz * k; clampTarget(c0);
+    if (gl) gl.applyCamera(); updatePositions(); invalidate();
+  }
+  // A manual pan (drag, keys, Center) hands the camera back to the person; the app learns it through onFollowEnd.
+  function stopFollow() { if (!followOn) return; followOn = false; onFollowEnd(); }
+  // Free pan by a screen offset in pixels (arrow keys): the target moves to the ground point that far from the screen centre.
+  function panBy(dx, dy) {
+    if (morphing || curling) return; stopFollow();
+    const c0 = mode === 'office' ? ocam : cam, a = groundAt(width / 2, height / 2), b = groundAt(width / 2 + dx, height / 2 + dy);
+    if (a && b) { c0.tx += b.x - a.x; c0.tz += b.z - a.z; }
+    clampTarget(c0); commitCamera();
+  }
   // Rotate the camera around its target in 45° steps (buttons, [ and ] keys); right-drag still rotates freely.
   let rotateTween = null;
   function rotate(step) {
@@ -1861,10 +1883,12 @@ vFcT = position.y + 0.5;
       else { cam.theta = dragging.theta - dx * .006; cam.phi = Math.max(.5, Math.min(1.22, dragging.phi + dy * .004)); }
       commitCamera();
     } else if (!dragging.start && mode === 'city' && planet.b > .999) {
+      stopFollow();
       // Grabbed off the planet: spin it by the screen delta (right = world moves right, down = the surface rolls toward you).
       const k = cam.distance / height * 1.1, ddx = p.x - (dragging.lx ?? dragging.x), ddy = p.y - (dragging.ly ?? dragging.y), c = Math.cos(cam.theta), sn = Math.sin(cam.theta);
       dragging.lx = p.x; dragging.ly = p.y; cam.tx += (-ddx * c - ddy * sn) * k; cam.tz += (ddx * sn - ddy * c) * k; clampTarget(cam); commitCamera();
     } else if (dragging.start) {
+      stopFollow();
       if (gl) gl.applyCamera(); const at = groundAt(p.x, p.y), c0 = mode === 'office' ? ocam : cam;
       if (at) { c0.tx += dragging.start.x - at.x; c0.tz += dragging.start.z - at.z; clampTarget(c0); }
       commitCamera();
@@ -1913,6 +1937,7 @@ vFcT = position.y + 0.5;
     // A long frame (e.g. a first render compiling shaders) pauses the tweens instead of letting them skip to the end.
     for (const tw of tweens) { if (tw.last && t - tw.last > 100) tw.t0 += t - tw.last - 17; tw.last = t; }
     for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i], k = Math.min(1, (t - tw.t0) / tw.duration); tw.step(k); if (k >= 1) { tweens.splice(i, 1); tw.done?.(); } }
+    if (followOn && !morphing && !curling && !dragging && !paused) followStep();
     const continuous = gl && !reducedMotion();
     if (!needsRender && !tweens.length && !continuous) return;
     // Interaction and tweens draw on every frame; the ambient animations follow the pacing mode.
@@ -1933,7 +1958,7 @@ vFcT = position.y + 0.5;
 
   return {
     set(data) {
-      scene = data.agents; links = data.links || []; selected = data.selected; linkMode = !!data.handoffMode; motion = !!data.motion;
+      scene = data.agents; links = data.links || []; selected = data.selected; if (data.follow !== undefined) followOn = !!data.follow; linkMode = !!data.handoffMode; motion = !!data.motion;
       running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
       // The frame loop stops behind the Painel: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
@@ -1978,7 +2003,7 @@ vFcT = position.y + 0.5;
     // live: 'office' | 'city' while one is watched with motion (the demo spaces its beats); settled: nobody is still on the way.
     ops(d) { applyOps(d); updatePositions(); invalidate(); },
     officeOps: { live: () => document.hidden ? '' : lifeOn() ? 'office' : cityFxOn() ? 'city' : '', settled: opsSettled },
-    home() { if (!morphing && !curling) home(); }, resize: syncViewportSize, zoom, rotate, updatePositions, focus,
+    home() { if (!morphing && !curling) { stopFollow(); home(); } }, resize: syncViewportSize, zoom, rotate, updatePositions, focus, panBy, onFollowEnd(fn) { onFollowEnd = fn; },
     // Planet mode inspection / manual blend (tests and debugging).
     planet: { state: () => ({ b: planet.b, want: planet.want, curling }), blend(b) { if (!gl) return; finishCurl(); planet.b = Math.max(0, Math.min(1, b)); gl.setPlanet(planet.b); commitCamera(); } },
     hexCenter(q, r) { const w = hexToWorld(q, r); const p = projectWorld(w.x, TILE_H, w.z); return { x: p.x, y: p.y }; },
