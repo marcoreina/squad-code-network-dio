@@ -41,7 +41,7 @@ Consequences:
   `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via setters exported from
   `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
-  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `RUN_STATES`, `STREAM_SILENCE_MS`, `RELOAD_REPLAY_TAIL`,
+  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `RUN_STATES`, `STREAM_SILENCE_MS`, `RELOAD_REPLAY_TAIL`, `attentionItems`, `attentionCount`, `homeAttentionHTML`,
   `migrateCatalogAgents`, `claudeModelGroups`, `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`,
   `modelFieldHTML`, `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
   `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `t`, `lang`, `setLang`,
@@ -440,3 +440,6 @@ from sender to receiver, which pulses with `pulseAt({color})`) plus a temporary 
 
 ## Shared work with other agents (Gemini)
 Before starting, read `docs/TASKS.md`: reserve the task (`doing`), work on a `claude/<id>` branch and mark `review` when done, following the protocol in that file.
+
+
+**Attention queue (T3-6).** `attentionItems()` in `src/app/views.js` builds the Home "needs attention" list across projects, ranked: failed/disconnected runs, silent (`unknown`) runs, plans awaiting approval (`runner.phase==='awaiting'`), then features in `review`. `ui.attnFilter` (`all|run|plan|review`) filters it; the left HUD shows a badge with `attentionCount()`.

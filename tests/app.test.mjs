@@ -170,6 +170,9 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
   vm.runInContext(
     `globalThis.__exports = {
       RELOAD_REPLAY_TAIL,
+      attentionItems,
+      attentionCount,
+      homeAttentionHTML,
       ROLES,
       ROLES_PT,
       LEGACY_ROLES,
@@ -1673,4 +1676,33 @@ test('hydrateOrphanRuns bounds the reload replay tail and flags runs streamed by
   assert.equal(orphan.otherWindow, true);
   assert.equal(orphan.lastSeq, 250 - app.RELOAD_REPLAY_TAIL);
   assert.equal(orphan.reloadedTail, app.RELOAD_REPLAY_TAIL);
+});
+
+test('attention queue ranks failed/disconnected/silent runs before plans and reviews, and filters by kind', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const ui = app.getUi();
+  const p = state.projects[0];
+  const f = p.features.find(x => !x.setup);
+  f.status = 'review';
+  assert.equal(app.attentionItems().map(i => i.kind).join(), 'review');
+  assert.equal(app.attentionCount(), 1);
+
+  ui.lastRun = { state: 'error', projectId: p.id, featureId: f.id, featureKey: f.key, agentId: '', message: 'boom' };
+  const items = app.attentionItems();
+  assert.equal(items.map(i => i.kind).join(), 'run,review');
+  assert.equal(items[0].state, 'error');
+
+  assert.match(app.homeAttentionHTML(), /RUN FAILED/);
+  ui.attnFilter = 'review';
+  const html = app.homeAttentionHTML();
+  assert.doesNotMatch(html, /RUN FAILED/);
+  assert.match(html, /IN REVIEW/);
+  ui.attnFilter = 'plan';
+  assert.match(app.homeAttentionHTML(), /Nothing needs your attention/);
+
+  ui.lastRun = null;
+  f.status = 'done';
+  ui.attnFilter = 'all';
+  assert.equal(app.attentionCount(), 0);
 });
