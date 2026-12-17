@@ -1698,6 +1698,18 @@ body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .4
 .home-run.state-error{border-color:#ff6b7466;background:#ff6b740c}.home-run.state-error .eyebrow,.home-run.state-error>.icon{color:#ff6b74}
 .home-run.state-done{border-color:#7fcf9d55;background:#7fcf9d08}.home-run.state-done .eyebrow,.home-run.state-done>.icon{color:#7fcf9d}
 
+.attn-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.attn-chip{padding:4px 9px;background:#ffffff05;border:1px solid #ffffff14;color:var(--muted);font-size:10px;letter-spacing:.08em;cursor:pointer}
+.attn-chip.active,.attn-chip:hover{border-color:#30c5e880;color:var(--ink);background:#30c5e80d}
+.attn-item.state-error,.attn-item.state-disconnected{border-left:3px solid var(--red,#ff5d6c)}
+.attn-item.state-unknown{border-left:3px solid var(--amber,#f2b84b)}
+.attn-item.state-waiting{border-left:3px solid var(--cyan)}
+.attn-hud{display:flex;align-items:center;gap:8px;width:100%;margin:8px 0;padding:7px 10px;background:#ff5d6c14;border:1px solid #ff5d6c55;color:var(--ink);font-size:11px;cursor:pointer}
+.attn-hud .icon{width:13px;height:13px}
+.attn-row{display:flex;align-items:stretch;gap:6px}
+.attn-row .attn-item{flex:1;min-width:0}
+.attn-dismiss{flex:none}
+
 </style>
 </head>
 <body>
@@ -13137,7 +13149,21 @@ vFcT = position.y + 0.5;
     "home.chatBtn": "Chat",
     "home.consoleBtn": "Console",
     "home.stopBtn": "Stop",
-    "home.noReviews": "No deliverables awaiting approval.",
+    "home.sectionAttention": "NEEDS ATTENTION",
+    "home.noAttention": "Nothing needs your attention right now.",
+    "home.attnFilterAria": "Filter the attention queue",
+    "home.attnFilter.all": "ALL",
+    "home.attnFilter.run": "RUNS",
+    "home.attnFilter.plan": "PLANS",
+    "home.attnFilter.review": "REVIEWS",
+    "home.attnTag.error": "RUN FAILED",
+    "home.attnTag.disconnected": "DISCONNECTED",
+    "home.attnTag.unknown": "SILENT",
+    "home.attnTag.plan": "APPROVE PLAN",
+    "home.attnTag.review": "IN REVIEW",
+    "hud.attention": "{count} need attention",
+    "hud.attentionTip": "Open the attention queue on Home",
+    "home.attnDismissAria": "Dismiss this run alert",
     "home.noDelivery": "no deliverable",
     "home.noActivity": "Silent channel.",
     "home.title": "GENERAL <span>DASHBOARD.</span>",
@@ -13150,7 +13176,6 @@ vFcT = position.y + 0.5;
     "home.newOpCardDesc": "Project name and squad.",
     "home.sectionSquads": "SQUADS",
     "home.sectionActiveRun": "ACTIVE OPERATION",
-    "home.sectionReviews": "AWAITING REVIEW",
     "home.sectionActivity": "RECENT ACTIVITY",
     "home.viewLogs": "VIEW TRANSMISSIONS",
     // Projects & Operations page, Operation Wizard, Sprints, Kanban, Docs
@@ -15213,7 +15238,21 @@ vFcT = position.y + 0.5;
     "home.chatBtn": "Chat",
     "home.consoleBtn": "Console",
     "home.stopBtn": "Encerrar",
-    "home.noReviews": "Nenhuma entrega aguardando aprovação.",
+    "home.sectionAttention": "PRECISA DE ATENÇÃO",
+    "home.noAttention": "Nada precisa da sua atenção agora.",
+    "home.attnFilterAria": "Filtrar a fila de atenção",
+    "home.attnFilter.all": "TUDO",
+    "home.attnFilter.run": "EXECUÇÕES",
+    "home.attnFilter.plan": "PLANOS",
+    "home.attnFilter.review": "REVISÕES",
+    "home.attnTag.error": "EXECUÇÃO FALHOU",
+    "home.attnTag.disconnected": "DESCONECTADA",
+    "home.attnTag.unknown": "SILENCIOSA",
+    "home.attnTag.plan": "APROVAR PLANO",
+    "home.attnTag.review": "EM REVISÃO",
+    "hud.attention": "{count} precisam de atenção",
+    "hud.attentionTip": "Abrir a fila de atenção na Home",
+    "home.attnDismissAria": "Dispensar este alerta de execução",
     "home.noDelivery": "sem entrega",
     "home.noActivity": "Canal em silêncio.",
     "home.title": "PAINEL <span>GERAL.</span>",
@@ -15226,7 +15265,6 @@ vFcT = position.y + 0.5;
     "home.newOpCardDesc": "Nome do projeto e squad.",
     "home.sectionSquads": "SQUADS",
     "home.sectionActiveRun": "OPERAÇÃO ATIVA",
-    "home.sectionReviews": "AGUARDANDO REVISÃO",
     "home.sectionActivity": "ATIVIDADE RECENTE",
     "home.viewLogs": "VER TRANSMISSÕES",
     // Projects & Operations page, Operation Wizard, Sprints, Kanban, Docs
@@ -16782,7 +16820,7 @@ vFcT = position.y + 0.5;
     roomChrome();
   }
   function renderLeft(p, team) {
-    $("#leftHud").innerHTML = `<div class="project-topline"><span>${E(p.code)} / WORKSPACE</span>${icon("radio")}</div>${ui.view === "handoffs" ? `<h1>${t("hud.handoffTitle")}</h1>` : ""}<button class="project-chip" data-action="projects" title="${E(t("hud.switchProjectTip"))}">${icon("project")}<span class="grow"><strong>${E(p.name)}</strong><small>${E(t("hud.projectMeta", { agents: team.length, features: p.features.length }))}</small></span>${icon("chevron")}</button><div class="squad-head"><span>${E(squadById(p.squadId)?.name || "SQUAD")}</span><span>${pad(team.length)}</span></div><div class="roster">${team.map((a) => {
+    $("#leftHud").innerHTML = `<div class="project-topline"><span>${E(p.code)} / WORKSPACE</span>${icon("radio")}</div>${ui.view === "handoffs" ? `<h1>${t("hud.handoffTitle")}</h1>` : ""}<button class="project-chip" data-action="projects" title="${E(t("hud.switchProjectTip"))}">${icon("project")}<span class="grow"><strong>${E(p.name)}</strong><small>${E(t("hud.projectMeta", { agents: team.length, features: p.features.length }))}</small></span>${icon("chevron")}</button>${attentionCount() ? `<button class="attn-hud" data-action="attn-hud" title="${E(t("hud.attentionTip"))}">${icon("radio")}<span>${E(t("hud.attention", { count: attentionCount() }))}</span></button>` : ""}<div class="squad-head"><span>${E(squadById(p.squadId)?.name || "SQUAD")}</span><span>${pad(team.length)}</span></div><div class="roster">${team.map((a) => {
       const ast = agentRunState(a, p), dot = ["working", "waiting", "unknown", "disconnected", "error"].includes(ast);
       return `<button class="roster-item ${isShownSelected(a.id) ? "selected" : ""}" data-action="select-agent" data-id="${E(a.id)}" aria-label="${E(t("hud.selectAgentAria", { name: a.name }))}"${ui.view === "network" ? ` title="${E(t("hud.dblClickChatTip"))}"` : ""} aria-pressed="${isShownSelected(a.id)}"><img class="roster-avatar" src="${portrait(a)}" alt=""><div><div class="roster-name">${E(a.name)}</div><div class="roster-role">${E(roleLabel(a))}</div></div><div class="roster-end ${ast !== "idle" ? `busy state-${ast}` : ""}" data-state="${ast}">${dot ? '<i class="dot"></i>' : icon(agentIcon(a))}<span class="role-short">${roleShort(a)}</span></div></button>`;
     }).join("") || `<div class="mission-empty">${E(t("hud.emptySquad"))}</div>`}</div><div class="roster-add"><button data-action="agent-new">${icon("plus")} ${E(t("hud.newAgent"))}</button><button data-action="briefing">${icon("file")} ${E(t("hud.briefing"))}</button><button data-action="squad-studio">${icon("squad")} ${E(t("hud.squadStudio"))}</button></div>`;
@@ -17783,13 +17821,48 @@ vFcT = position.y + 0.5;
     const state_ = rst === "disconnected" ? t("home.stateDisconnected") : rst === "unknown" ? t("home.stateUnknown", { secs }) : t(runner.phase === "planning" ? "home.statePlanning" : runner.phase === "awaiting" ? "home.stateAwaiting" : runner.paused ? runner.inFlight ? "home.statePausing" : "home.statePaused" : runner.inFlight || !liveMode() ? "home.stateRunning" : "home.statePreparing");
     return `<div class="home-run live state-${rst}" data-state="${rst}">${a ? `<img src="${portrait(a)}" alt="">` : icon("radio")}<div class="grow"><span class="eyebrow">${E(state_)} / ${sprintById(runner.sprintId) ? E(sprintById(runner.sprintId).name.toUpperCase()) + " / " : ""}${liveMode() ? "CLAUDE CODE" : "DEMO"}</span><strong>${f ? `${E(f.key)} / ${E(f.title)}` : E(t(runner.phase === "planning" ? "home.livePlanningMsg" : runner.phase === "awaiting" ? "home.liveAwaitingMsg" : "home.liveSelectingMsg"))}</strong><span>${a && f ? `${E(a.name)} / ${E(roleLabel(a))} / ${E(t("home.stepOfLower", { step: f.step + 1, total: f.route.length }))}` : E(p.name)}</span></div><div class="flex wrap"><button class="btn ghost sm" data-action="room">${icon("chat")}${E(t("home.chatBtn"))}</button>${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}<button class="btn sm" data-action="run">${icon(runControl().icon)}${E(runControl().label)}</button><button class="btn danger sm" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button></div></div>`;
   }
-  function homeReviewHTML() {
-    const items = state.projects.flatMap((p) => p.features.filter((f) => f.status === "review").map((f) => ({ p, f })));
-    if (!items.length) return `<div class="home-empty">${icon("check")}${E(t("home.noReviews"))}</div>`;
-    return items.map(({ p, f }) => {
-      const last = f.outputs.at(-1), real = f.outputs.some((o) => o.simulated === false), cost = realOutputs(f).reduce((s, o) => s + (o.costUsd || 0), 0);
-      return `<button class="home-review" data-action="home-open-review" data-id="${E(f.id)}" data-project="${E(p.id)}"><span class="plan-key">${E(f.key)}</span><span class="grow"><strong>${E(f.title)}</strong><small>${E(p.name)} / ${E(agentById(last?.agentId)?.name || t("home.noDelivery"))}${cost ? " / " + money(cost) : ""}</small></span><span class="tag ${real ? "accent" : ""}">${real ? "CLAUDE" : "DEMO"}</span>${icon("chevron")}</button>`;
+  var ATTENTION_FILTERS = ["all", "run", "plan", "review"];
+  function attentionItems(now = Date.now()) {
+    const items = [], cur = project();
+    for (const p of state.projects) {
+      const orph = orphanOf(p), lr = ui.lastRun?.projectId === p.id ? ui.lastRun : null, rst = p.id === cur?.id ? runStateOf(p, now) : "idle";
+      const runState = orph ? "disconnected" : lr && ["error", "disconnected"].includes(lr.state) ? lr.state : runner && p.id === cur?.id && rst === "unknown" ? "unknown" : "";
+      if (runState) {
+        const src = orph || lr || runner, f = p.features.find((x) => x.id === (src?.featureId || activeFeature()?.id));
+        items.push({ kind: "run", rank: runState === "unknown" ? 2 : 1, state: runState, p, f: f || null, key: f?.key || src?.featureKey || p.code, title: f?.title || src?.label || p.name });
+      }
+      if (runner?.phase === "awaiting" && p.id === cur?.id) items.push({ kind: "plan", rank: 0, state: "waiting", p, f: null, key: p.code, title: runner.label || p.name });
+      for (const f of p.features) if (f.status === "review") items.push({ kind: "review", rank: 3, state: "review", p, f, key: f.key, title: f.title });
+    }
+    return items.sort((a, b) => a.rank - b.rank);
+  }
+  function attentionCount() {
+    return attentionItems().length;
+  }
+  function homeAttentionHTML() {
+    const all = attentionItems(), count = (k) => k === "all" ? all.length : all.filter((i) => i.kind === k).length, filterLabels = { all: t("home.attnFilter.all"), run: t("home.attnFilter.run"), plan: t("home.attnFilter.plan"), review: t("home.attnFilter.review") }, flt = ATTENTION_FILTERS.includes(ui.attnFilter) ? ui.attnFilter : "all", items = flt === "all" ? all : all.filter((i) => i.kind === flt);
+    const chips = `<div class="attn-filters" role="group" aria-label="${E(t("home.attnFilterAria"))}">${ATTENTION_FILTERS.map((k) => `<button class="attn-chip${k === flt ? " active" : ""}" data-action="attn-filter" data-filter="${k}" aria-pressed="${k === flt}">${E(filterLabels[k])} ${pad(count(k))}</button>`).join("")}</div>`;
+    if (!items.length) return `${chips}<div class="home-empty">${icon("check")}${E(t("home.noAttention"))}</div>`;
+    return chips + items.map(({ kind, state: state2, p, f, key, title }) => {
+      const tagLabels = { error: t("home.attnTag.error"), disconnected: t("home.attnTag.disconnected"), unknown: t("home.attnTag.unknown"), waiting: t("home.attnTag.plan"), review: t("home.attnTag.review") }, real = f?.outputs?.some((o) => o.simulated === false), cost = f ? realOutputs(f).reduce((s, o) => s + (o.costUsd || 0), 0) : 0, last = f?.outputs?.at(-1);
+      const meta = kind === "review" ? `${E(p.name)} / ${E(agentById(last?.agentId)?.name || t("home.noDelivery"))}${cost ? " / " + money(cost) : ""}` : E(p.name);
+      const dismiss = kind === "run" && state2 !== "unknown" && !orphanOf(p) ? `<button class="icon-button small attn-dismiss" data-action="attn-dismiss" aria-label="${E(t("home.attnDismissAria"))}" title="${E(t("home.attnDismissAria"))}">${icon("close")}</button>` : "";
+      return `<div class="attn-row"><button class="home-review attn-item attn-${kind} state-${state2}" data-state="${state2}" data-action="attn-open" data-kind="${kind}" data-project="${E(p.id)}" data-id="${E(f?.id || "")}"><span class="plan-key">${E(key)}</span><span class="grow"><strong>${E(title)}</strong><small>${meta}</small></span><span class="tag ${kind === "review" && real ? "accent" : ""}">${E(tagLabels[state2])}</span>${icon("chevron")}</button>${dismiss}</div>`;
     }).join("");
+  }
+  function attentionOpen(kind, projectId, featureId) {
+    if (kind === "review") return homeOpenReview(projectId, featureId);
+    if (!homeSwitch(projectId)) return;
+    if (kind === "plan") {
+      render();
+      return openOpsChat();
+    }
+    if (orphanOf() || ui.consoles.length) {
+      render();
+      return openConsole();
+    }
+    goView("home");
+    render();
   }
   function homeActivityHTML() {
     const rows = state.projects.flatMap((p) => p.logs.map((l) => ({ p, l }))).sort((x, y) => y.l.at.localeCompare(x.l.at)).slice(0, 14);
@@ -17804,7 +17877,7 @@ vFcT = position.y + 0.5;
     const today = (/* @__PURE__ */ new Date()).toLocaleDateString(lang(), { weekday: "long", day: "2-digit", month: "long" });
     root.innerHTML = `<div class="home-inner"><header class="home-head"><div><div class="eyebrow">SQUAD CODE / ${E(today)}</div><h1>${t("home.title")}</h1><p>${t("home.summary", { projects: state.projects.length, agents: state.agents.length, review: review ? t("home.summaryReview", { count: review }) : "" })}</p></div><div class="flex wrap home-actions"><button class="btn ghost" data-action="agent-new">${icon("plus")}${E(t("home.newAgentBtn"))}</button><button class="btn ghost" data-action="project-new">${icon("project")}${E(t("home.newOpBtn"))}</button><button class="btn primary" data-action="view" data-view="network">${icon("arrow")}${E(t("home.openSquadBtn"))}</button></div></header>
 <section class="home-section home-projects-wrap"><div class="home-section-head"><span>${E(t("home.sectionOps"))}</span><span>${pad(state.projects.length)}</span></div><div class="home-projects">${state.projects.map(homeProjectCard).join("")}<button class="home-project new" data-action="project-new">${icon("plus")}<strong>${E(t("home.newOpBtn"))}</strong><small>${E(t("home.newOpCardDesc"))}</small></button></div></section><section class="home-section home-squads-wrap"><div class="home-section-head"><span>${E(t("home.sectionSquads"))}</span><span class="flex">${pad(state.squads.length)}<button class="link-button" data-action="squad-studio">SQUAD STUDIO ${icon("chevron")}</button></span></div><div class="home-squads">${homeSquadsHTML()}</div></section>
-<div class="home-grid"><section class="home-section"><div class="home-section-head"><span>${E(t("home.sectionActiveRun"))}</span>${runner ? '<i class="dot"></i>' : ""}</div>${homeRunHTML()}<div class="home-section-head" style="margin-top:22px"><span>${E(t("home.sectionReviews"))}</span><span>${pad(review)}</span></div><div class="home-list">${homeReviewHTML()}</div></section>
+<div class="home-grid"><section class="home-section"><div class="home-section-head"><span>${E(t("home.sectionActiveRun"))}</span>${runner ? '<i class="dot"></i>' : ""}</div>${homeRunHTML()}<div class="home-section-head" style="margin-top:22px"><span>${E(t("home.sectionAttention"))}</span><span>${pad(attentionCount())}</span></div><div class="home-list">${homeAttentionHTML()}</div></section>
 <section class="home-section"><div class="home-section-head"><span>${E(t("home.sectionActivity"))}</span><button class="link-button" data-action="logs">${E(t("home.viewLogs"))} ${icon("chevron")}</button></div><div class="home-list home-activity-list">${homeActivityHTML()}</div></section></div></div>`;
     root.scrollTop = scroll;
   }
@@ -22234,7 +22307,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       loadNotice = vars?.whereKey ? t(key, { where: t(vars.whereKey), error: vars.error }) : t(key, vars);
     }
   }
-  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0 }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, orphanedRuns: {}, orphanProceed: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
+  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0 }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, attnFilter: "all", orphanedRuns: {}, orphanProceed: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
   if (bootMemory?.chats) {
     ui.featureChats = bootMemory.chats.feature || {};
     ui.agentChats = bootMemory.chats.agent || {};
@@ -25126,6 +25199,21 @@ ${extra}` : ""}
       case "home-open-teams":
         homeOpenTeams(agentId);
         break;
+      case "attn-filter":
+        ui.attnFilter = control.dataset.filter;
+        render();
+        break;
+      case "attn-hud":
+        ui.attnFilter = "all";
+        goView("home");
+        break;
+      case "attn-dismiss":
+        setLastRun(null);
+        render();
+        break;
+      case "attn-open":
+        attentionOpen(control.dataset.kind, control.dataset.project, control.dataset.id);
+        break;
       case "home-open-review":
         homeOpenReview(control.dataset.project, agentId);
         break;
@@ -25738,6 +25826,9 @@ ${extra}` : ""}
     newConsole,
     streamRun,
     runStateOf,
+    attentionItems,
+    attentionCount,
+    homeAttentionHTML,
     agentRunState,
     crewStatus,
     officeOps,

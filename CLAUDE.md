@@ -41,7 +41,7 @@ Consequences:
   `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via setters exported from
   `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
-  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `RUN_STATES`, `STREAM_SILENCE_MS`, `RELOAD_REPLAY_TAIL`,
+  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `RUN_STATES`, `STREAM_SILENCE_MS`, `RELOAD_REPLAY_TAIL`, `attentionItems`, `attentionCount`, `homeAttentionHTML`,
   `migrateCatalogAgents`, `claudeModelGroups`, `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`,
   `modelFieldHTML`, `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
   `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `t`, `lang`, `setLang`,
@@ -440,3 +440,6 @@ from sender to receiver, which pulses with `pulseAt({color})`) plus a temporary 
 
 ## Shared work with other agents (Gemini)
 Before starting, read `docs/TASKS.md`: reserve the task (`doing`), work on a `claude/<id>` branch and mark `review` when done, following the protocol in that file.
+
+
+**Attention queue (T3-6).** `attentionItems()` in `src/app/views.js` builds the Home "needs attention" list across projects, ranked: plans awaiting approval (`runner.phase==='awaiting'`), failed/disconnected runs, silent (`unknown`) runs, then features in `review`. `ui.attnFilter` (`all|run|plan|review`) filters it; the left HUD shows a badge with `attentionCount()`. Reviews and reconnected orphans span all projects; failed runs (`ui.lastRun`, transient, lost on reload), silent runs, and plans awaiting approval only exist for the open project because the runner is global. Failed runs can be dismissed (`attn-dismiss` clears `ui.lastRun`); orphans must be re-attached or cancelled. Opening a run item opens the Console (with Re-attach/Cancel for orphans) when one exists, else Home.
