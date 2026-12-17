@@ -1706,6 +1706,9 @@ body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .4
 .attn-item.state-waiting{border-left:3px solid var(--cyan)}
 .attn-hud{display:flex;align-items:center;gap:8px;width:100%;margin:8px 0;padding:7px 10px;background:#ff5d6c14;border:1px solid #ff5d6c55;color:var(--ink);font-size:11px;cursor:pointer}
 .attn-hud .icon{width:13px;height:13px}
+.attn-row{display:flex;align-items:stretch;gap:6px}
+.attn-row .attn-item{flex:1;min-width:0}
+.attn-dismiss{flex:none}
 
 </style>
 </head>
@@ -13160,6 +13163,7 @@ vFcT = position.y + 0.5;
     "home.attnTag.review": "IN REVIEW",
     "hud.attention": "{count} need attention",
     "hud.attentionTip": "Open the attention queue on Home",
+    "home.attnDismissAria": "Dismiss this run alert",
     "home.noDelivery": "no deliverable",
     "home.noActivity": "Silent channel.",
     "home.title": "GENERAL <span>DASHBOARD.</span>",
@@ -15248,6 +15252,7 @@ vFcT = position.y + 0.5;
     "home.attnTag.review": "EM REVISÃO",
     "hud.attention": "{count} precisam de atenção",
     "hud.attentionTip": "Abrir a fila de atenção na Home",
+    "home.attnDismissAria": "Dispensar este alerta de execução",
     "home.noDelivery": "sem entrega",
     "home.noActivity": "Canal em silêncio.",
     "home.title": "PAINEL <span>GERAL.</span>",
@@ -17841,7 +17846,8 @@ vFcT = position.y + 0.5;
     return chips + items.map(({ kind, state: state2, p, f, key, title }) => {
       const tagLabels = { error: t("home.attnTag.error"), disconnected: t("home.attnTag.disconnected"), unknown: t("home.attnTag.unknown"), waiting: t("home.attnTag.plan"), review: t("home.attnTag.review") }, real = f?.outputs?.some((o) => o.simulated === false), cost = f ? realOutputs(f).reduce((s, o) => s + (o.costUsd || 0), 0) : 0, last = f?.outputs?.at(-1);
       const meta = kind === "review" ? `${E(p.name)} / ${E(agentById(last?.agentId)?.name || t("home.noDelivery"))}${cost ? " / " + money(cost) : ""}` : E(p.name);
-      return `<button class="home-review attn-item attn-${kind} state-${state2}" data-state="${state2}" data-action="attn-open" data-kind="${kind}" data-project="${E(p.id)}" data-id="${E(f?.id || "")}"><span class="plan-key">${E(key)}</span><span class="grow"><strong>${E(title)}</strong><small>${meta}</small></span><span class="tag ${kind === "review" && real ? "accent" : ""}">${E(tagLabels[state2])}</span>${icon("chevron")}</button>`;
+      const dismiss = kind === "run" && !orphanOf(p) ? `<button class="icon-button small attn-dismiss" data-action="attn-dismiss" aria-label="${E(t("home.attnDismissAria"))}" title="${E(t("home.attnDismissAria"))}">${icon("close")}</button>` : "";
+      return `<div class="attn-row"><button class="home-review attn-item attn-${kind} state-${state2}" data-state="${state2}" data-action="attn-open" data-kind="${kind}" data-project="${E(p.id)}" data-id="${E(f?.id || "")}"><span class="plan-key">${E(key)}</span><span class="grow"><strong>${E(title)}</strong><small>${meta}</small></span><span class="tag ${kind === "review" && real ? "accent" : ""}">${E(tagLabels[state2])}</span>${icon("chevron")}</button>${dismiss}</div>`;
     }).join("");
   }
   function attentionOpen(kind, projectId, featureId) {
@@ -17850,6 +17856,10 @@ vFcT = position.y + 0.5;
     if (kind === "plan") {
       render();
       return openOpsChat();
+    }
+    if (orphanOf() || ui.consoles.length) {
+      render();
+      return openConsole();
     }
     goView("home");
     render();
@@ -25196,6 +25206,10 @@ ${extra}` : ""}
       case "attn-hud":
         ui.attnFilter = "all";
         goView("home");
+        break;
+      case "attn-dismiss":
+        setLastRun(null);
+        render();
         break;
       case "attn-open":
         attentionOpen(control.dataset.kind, control.dataset.project, control.dataset.id);

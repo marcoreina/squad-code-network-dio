@@ -933,6 +933,7 @@ export default {
   'home.attnTag.review': 'IN REVIEW',
   'hud.attention': '{count} need attention',
   'hud.attentionTip': 'Open the attention queue on Home',
+  'home.attnDismissAria': 'Dismiss this run alert',
   'home.noDelivery': 'no deliverable',
   'home.noActivity': 'Silent channel.',
   'home.title': 'GENERAL <span>DASHBOARD.</span>',

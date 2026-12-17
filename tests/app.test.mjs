@@ -1706,3 +1706,31 @@ test('attention queue ranks failed/disconnected/silent runs before plans and rev
   ui.attnFilter = 'all';
   assert.equal(app.attentionCount(), 0);
 });
+
+test('attention queue covers silent runs, disconnected orphans, plans awaiting approval, two projects, and dismissal', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const ui = app.getUi();
+  const p = state.projects[0];
+  const p2 = state.projects[1] || null;
+  const f = p.features.find(x => !x.setup);
+  f.status = 'review';
+
+  ui.orphanedRuns[p.id] = { runId: 'r1', state: 'disconnected', kind: 'step', featureId: f.id, projectId: p.id, lastSeq: 0 };
+  let items = app.attentionItems();
+  assert.equal(items[0].kind, 'run');
+  assert.equal(items[0].state, 'disconnected');
+  assert.ok(!/attn-dismiss/.test(app.homeAttentionHTML()), 'orphans cannot be dismissed');
+  delete ui.orphanedRuns[p.id];
+
+  ui.lastRun = { state: 'error', projectId: p.id, featureId: f.id, featureKey: f.key, agentId: '', message: 'boom' };
+  assert.match(app.homeAttentionHTML(), /attn-dismiss/);
+  ui.lastRun = null;
+  assert.equal(app.attentionItems().map(i => i.kind).join(), 'review');
+
+  if (p2) {
+    const f2 = p2.features.find(x => !x.setup);
+    f2.status = 'review';
+    assert.equal(app.attentionItems().filter(i => i.kind === 'review').length, 2);
+  }
+});

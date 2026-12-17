@@ -933,6 +933,7 @@ export default {
   'home.attnTag.review': 'EM REVISÃO',
   'hud.attention': '{count} precisam de atenção',
   'hud.attentionTip': 'Abrir a fila de atenção na Home',
+  'home.attnDismissAria': 'Dispensar este alerta de execução',
   'home.noDelivery': 'sem entrega',
   'home.noActivity': 'Canal em silêncio.',
   'home.title': 'PAINEL <span>GERAL.</span>',

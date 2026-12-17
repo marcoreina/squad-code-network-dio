@@ -1693,3 +1693,6 @@ body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .4
 .attn-item.state-waiting{border-left:3px solid var(--cyan)}
 .attn-hud{display:flex;align-items:center;gap:8px;width:100%;margin:8px 0;padding:7px 10px;background:#ff5d6c14;border:1px solid #ff5d6c55;color:var(--ink);font-size:11px;cursor:pointer}
 .attn-hud .icon{width:13px;height:13px}
+.attn-row{display:flex;align-items:stretch;gap:6px}
+.attn-row .attn-item{flex:1;min-width:0}
+.attn-dismiss{flex:none}
