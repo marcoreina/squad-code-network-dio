@@ -498,7 +498,7 @@ export function homeAttentionHTML(){
  return chips+items.map(({kind,state,p,f,key,title})=>{
   const tagLabels={error:t('home.attnTag.error'),disconnected:t('home.attnTag.disconnected'),unknown:t('home.attnTag.unknown'),waiting:t('home.attnTag.plan'),review:t('home.attnTag.review')},real=f?.outputs?.some(o=>o.simulated===false),cost=f?realOutputs(f).reduce((s,o)=>s+(o.costUsd||0),0):0,last=f?.outputs?.at(-1);
   const meta=kind==='review'?`${E(p.name)} / ${E(agentById(last?.agentId)?.name||t('home.noDelivery'))}${cost?' / '+money(cost):''}`:E(p.name);
-  const dismiss=kind==='run'&&!orphanOf(p)?`<button class="icon-button small attn-dismiss" data-action="attn-dismiss" aria-label="${E(t('home.attnDismissAria'))}" title="${E(t('home.attnDismissAria'))}">${icon('close')}</button>`:'';
+  const dismiss=kind==='run'&&state!=='unknown'&&!orphanOf(p)?`<button class="icon-button small attn-dismiss" data-action="attn-dismiss" aria-label="${E(t('home.attnDismissAria'))}" title="${E(t('home.attnDismissAria'))}">${icon('close')}</button>`:'';
   return`<div class="attn-row"><button class="home-review attn-item attn-${kind} state-${state}" data-state="${state}" data-action="attn-open" data-kind="${kind}" data-project="${E(p.id)}" data-id="${E(f?.id||'')}"><span class="plan-key">${E(key)}</span><span class="grow"><strong>${E(title)}</strong><small>${meta}</small></span><span class="tag ${kind==='review'&&real?'accent':''}">${E(tagLabels[state])}</span>${icon('chevron')}</button>${dismiss}</div>`;
  }).join('');
 }

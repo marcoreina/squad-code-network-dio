@@ -1752,6 +1752,7 @@ test('attention queue lists plans awaiting approval and silent live runs ahead o
   assert.equal(items.map(i => i.kind).join(), 'run,review');
   assert.equal(items[0].state, 'unknown');
   assert.match(app.homeAttentionHTML(), /SILENT/);
+  assert.ok(!/attn-dismiss/.test(app.homeAttentionHTML()), 'silent runs come from the live runner and cannot be dismissed');
 
   app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, runId: 'run-s', lastActivityAt: Date.now(), streamState: 'working', sprintId: f.sprintId, roomSeq: -1 });
   assert.equal(app.attentionItems().map(i => i.kind).join(), 'review', 'a fresh stream is not an attention item');
