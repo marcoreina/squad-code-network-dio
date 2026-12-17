@@ -13940,6 +13940,7 @@ vFcT = position.y + 0.5;
     "orphan.modalDoneTitle": "Disconnected run finished on bridge",
     "orphan.modalDoneBody": "{agent} finished {key} on the bridge while the stream was disconnected. Apply the completed result or discard it to start a new run.",
     "orphan.lastActivity": "Last activity {secs}s ago",
+    "orphan.reloadedMsg": "Active bridge process detected after page reload. Re-attach or cancel it before starting a new run.",
     "orphan.notFoundToast": "The disconnected run is no longer available on the bridge.",
     "orphan.cancelledToast": "Orphaned run for {key} cancelled.",
     "room.stepReattachedSys": "Re-attached to {agent} on {key}. Resuming live stream.",
@@ -16010,6 +16011,7 @@ vFcT = position.y + 0.5;
     "orphan.modalDoneTitle": "Run desconectado concluiu no bridge",
     "orphan.modalDoneBody": "{agent} concluiu {key} no bridge enquanto o stream estava desconectado. Aplique o resultado concluído ou descarte-o para iniciar um novo run.",
     "orphan.lastActivity": "Última atividade há {secs}s",
+    "orphan.reloadedMsg": "Processo ativo detectado no bridge após recarregar a página. Reconecte ou cancele antes de iniciar um novo run.",
     "orphan.notFoundToast": "O run desconectado não está mais disponível no bridge.",
     "orphan.cancelledToast": "Run órfão de {key} cancelado.",
     "room.stepReattachedSys": "Reconectado a {agent} em {key}. Retomando stream ao vivo.",
@@ -23606,6 +23608,51 @@ ${g}` : base).slice(0, 99e3);
     }
     return null;
   }
+  async function hydrateOrphanRuns() {
+    if (!BRIDGE_TOKEN) return 0;
+    let d;
+    try {
+      d = await bridgeFetch("/api/runs?limit=50");
+    } catch {
+      return 0;
+    }
+    if (!Array.isArray(d?.runs)) return 0;
+    let found = 0;
+    for (const r of d.runs) {
+      if (!(r?.alive || r?.status === "running") || !["step", "spawn", "plan"].includes(r.kind)) continue;
+      if (runner && (r.id === runner.runId || r.id === runner.planRunId)) continue;
+      const p = state?.projects?.find((x) => x.id === r.projectId);
+      if (!p || orphanOf(p)) continue;
+      const f = r.featureId ? p.features.find((x) => x.id === r.featureId) : null;
+      const route = Array.isArray(f?.route) ? f.route : [];
+      const step = f ? Number.isInteger(f.resumeStep) && f.resumeStep >= 0 && f.resumeStep < route.length ? f.resumeStep : r.agentId && route.includes(r.agentId) ? route.indexOf(r.agentId) : 0 : 0;
+      const rec = {
+        state: "disconnected",
+        runId: r.id,
+        lastSeq: 0,
+        kind: r.kind === "spawn" ? "spawn" : r.kind === "plan" ? "plan" : "feature",
+        single: true,
+        sprintId: f ? sprintOf(f, p)?.id || "" : "",
+        label: r.label || f?.key || p.code,
+        step,
+        projectId: p.id,
+        featureId: f?.id || r.featureId || null,
+        featureKey: f?.key || r.label || p.code,
+        agentId: r.agentId || p.commanderId || null,
+        at: r.lastActivityAt || r.startedAt || nowISO(),
+        message: t("orphan.reloadedMsg")
+      };
+      setOrphanRun(p.id, rec);
+      if (p.id === state.projectId && !ui.lastRun) setLastRun(rec);
+      found++;
+    }
+    if (found && !runner) {
+      render();
+      refreshFeatureModal();
+      refreshConsole();
+    }
+    return found;
+  }
   async function checkBridge(notify = false) {
     if (!BRIDGE_TOKEN) {
       ui.bridge = { online: false, checked: true, version: null, error: t("bridge.err.noBridge"), models: null, account: null, modelsAt: 0 };
@@ -23618,6 +23665,7 @@ ${g}` : base).slice(0, 99e3);
       bridgeFetch("/api/config", { method: "POST", body: JSON.stringify({ concurrency: runtime().concurrency }) }).catch(() => {
       });
       if (h.claudeVersion) await loadClaudeModels(notify);
+      await hydrateOrphanRuns();
       if (notify) toast(h.claudeVersion ? t("bridge.toastConnected", { version: h.claudeVersion }) : t("bridge.toastClaudeFailed", { error: h.claudeError || "" }), h.claudeVersion ? "ok" : "error");
     } catch (error) {
       ui.bridge = { ...ui.bridge, online: false, checked: true, version: null, error: error.message };
@@ -25665,6 +25713,7 @@ ${extra}` : ""}
     consoleState,
     consoleHTML,
     handleRunEvent,
+    hydrateOrphanRuns,
     newConsole,
     streamRun,
     runStateOf,

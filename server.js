@@ -644,10 +644,22 @@ async function handle(req, res) {
       return json(res, 200, { ok: true, maxConcurrent });
     }
     if (url.pathname === '/api/runs' && req.method === 'GET') {
-      // The history comes from the database; runs still in memory report their current status.
-      if (!store) return json(res, 200, { ok: true, runs: [] });
-      const list = store.listRuns({ projectId: url.searchParams.get('projectId') || '', limit: url.searchParams.get('limit') });
-      return json(res, 200, { ok: true, runs: list.map(r => { const live = runs.get(r.id); return live ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live) } : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false }; }) });
+      // The history comes from the database; runs still in memory report their live status, pid, and eventSeq (even without a DB).
+      const pid = url.searchParams.get('projectId') || '';
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 300);
+      const list = store ? store.listRuns({ projectId: pid, limit }) : [];
+      const seen = new Set(list.map(r => r.id));
+      const merged = list.map(r => {
+        const live = runs.get(r.id);
+        return live
+          ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live), pid: live.child?.pid ?? null, eventSeq: live.eventSeq || 0 }
+          : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false, pid: null };
+      });
+      for (const live of [...runs.values()].reverse()) {
+        if (seen.has(live.id) || (pid && live.meta?.projectId !== pid)) continue;
+        merged.unshift({ costUsd: live.result?.costUsd ?? null, durationMs: live.result?.durationMs ?? null, sessionId: live.result?.sessionId ?? null, ...runSummary(live) });
+      }
+      return json(res, 200, { ok: true, runs: merged.slice(0, limit) });
     }
     if (url.pathname === '/api/runs' && req.method === 'POST') {
       const run = await startRun(await readBody(req));

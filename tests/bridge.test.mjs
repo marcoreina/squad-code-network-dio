@@ -759,6 +759,8 @@ test('silent child process keeps status running with alive=true and stable lastA
   assert.ok(listed);
   assert.equal(listed.status, 'running');
   assert.equal(listed.alive, true);
+  assert.equal(listed.pid, mid1.run.pid);
+  assert.ok(listed.eventSeq >= 2);
   assert.equal(listed.lastActivityAt, silentActivityAt);
 
   // Resume SSE stream from after the initial events (?after=mid1.run.eventSeq): receives only subsequent events without duplicates

@@ -1,4 +1,4 @@
-import { buildStepPrompt, checkBridge, checkStreamSilence, consoleHTML, consoleState, handleRunEvent, liveMode, newConsole, openConsole, openConsoleHistory, refreshCommandPreview, refreshConsole, renderIndicator, replayRun, runtime, stopSilenceWatch, streamRun } from './bridge.js';
+import { buildStepPrompt, checkBridge, checkStreamSilence, consoleHTML, consoleState, handleRunEvent, hydrateOrphanRuns, liveMode, newConsole, openConsole, openConsoleHistory, refreshCommandPreview, refreshConsole, renderIndicator, replayRun, runtime, stopSilenceWatch, streamRun } from './bridge.js';
 import { AGENT_PRESETS, CLAUDE_MODELS, LEGACY_ROLES, LEGACY_ROLES_PT, OP_CATEGORIES, PRESETS_PT, ROLES, ROLES_PT, SETUP_FEATURE, SETUP_FEATURE_PT, TEMPLATE_AVATARS, codenameTaken, createPresetAgent, defaultSoul, migrateCatalogAgents, presetByName, presetDefaults, presetPrompt, presetText, restoreAgentDefaults, roleDescription, rolePrompt, roleText, setupFeature } from './catalog.js';
 import { FE_FIELD_ID, agentChatChoose, agentChatStop, applyDocWrite, autoGrow, chatFamily, chatFlush, chatNow, deleteFeature, docChatStop, docOwner, docWriteChanges, feCount, feMdMode, feMdTool, feNearBottom, feScroll, feSendState, featureChatStop, openAgentChat, openAgentTeams, openFeatureEditor, refreshDocAgents, retryCoWrite, saveFeature, saveProjectDoc, sendAgentChat, sendFeatureChat, teamsAgendaOpen, teamsLeave, teamsMentionClose, teamsMentionInsert, teamsMentionMenu, teamsMentionPick, teamsSideSet, teamsSplitDrag, teamsSplitKey, teamsSync, teamsTab, undoCoWrite } from './chat.js';
 import { convAddSubset, convApplyValue, convCursor, convDeleteLibrary, convFlat, convSaveSubset, convSaveTemplate, convTheme, convUndo, defaultConventions, markConvCursor, refreshConvPicker, refreshConvTemplates, renderConvResults, setConvCursor, setConvTheme, syncConvFamily, toggleConvPicker, updateConvPreview } from './conventions-ui.js';
@@ -189,7 +189,7 @@ Object.assign(globalThis, {
   launchNext, advanceRoute, applyPlan, buildStepPrompt, renderIndicator, t, lang, setLang, applyShellI18n,
   docOwner, chatFamily, docWriteChanges, applyDocWrite,
   silenceThresholdMs, silentDurationMs, isStreamSilent, setLastRun, orphanOf, setOrphanRun, checkStreamSilence, stopSilenceWatch,
-  consoleState, consoleHTML, handleRunEvent, newConsole, streamRun,
+  consoleState, consoleHTML, handleRunEvent, hydrateOrphanRuns, newConsole, streamRun,
   runStateOf, agentRunState, crewStatus, officeOps, roomStatus, liveStep, startRun, stopRun, reattachRun, cancelOrphanedRun, probeOrphanBeforeStart, homeRunHTML,
   setupOf, activeFeature, save, render,
 });

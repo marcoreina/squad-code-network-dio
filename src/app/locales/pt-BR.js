@@ -1727,6 +1727,7 @@ export default {
   'orphan.modalDoneTitle': 'Run desconectado concluiu no bridge',
   'orphan.modalDoneBody': '{agent} concluiu {key} no bridge enquanto o stream estava desconectado. Aplique o resultado concluído ou descarte-o para iniciar um novo run.',
   'orphan.lastActivity': 'Última atividade há {secs}s',
+  'orphan.reloadedMsg': 'Processo ativo detectado no bridge após recarregar a página. Reconecte ou cancele antes de iniciar um novo run.',
   'orphan.notFoundToast': 'O run desconectado não está mais disponível no bridge.',
   'orphan.cancelledToast': 'Run órfão de {key} cancelado.',
   'room.stepReattachedSys': 'Reconectado a {agent} em {key}. Retomando stream ao vivo.',

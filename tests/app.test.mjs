@@ -238,6 +238,7 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       consoleState,
       consoleHTML,
       handleRunEvent,
+      hydrateOrphanRuns,
       newConsole,
       streamRun,
       runStateOf,
@@ -1549,6 +1550,102 @@ test('disconnected liveStep tracks orphaned run, guards startRun while alive, su
   assert.equal(ui.consoles.find(c => c.id === 'run-orphan-2').status, 'cancelled');
   assert.equal(app.getRunner()?.phase, 'awaiting', 'fresh commander plan started after cancelling orphaned run');
 });
+
+test('boot checkBridge hydrates alive orphaned runs from GET /api/runs after a page reload, blocking startRun and allowing re-attach', async () => {
+  const enc = new TextEncoder();
+  const sseFrame = (seq, obj) => enc.encode(`id: ${seq}\ndata: ${JSON.stringify(obj)}\n\n`);
+  const nowIso = new Date().toISOString();
+  const calls = [];
+
+  const liveRunRow = {
+    id: 'run-reloaded-1',
+    status: 'running',
+    alive: true,
+    pid: 910,
+    eventSeq: 3,
+    kind: 'step',
+    label: '',
+    projectId: '',
+    agentId: '',
+    featureId: '',
+    startedAt: nowIso,
+    lastActivityAt: nowIso,
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+    if (url.startsWith('/api/health')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, claudeVersion: '2.1.0' }) };
+    }
+    if (url.startsWith('/api/runs?')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, runs: [liveRunRow] }) };
+    }
+    if (url === '/api/runs/run-reloaded-1') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, run: liveRunRow }) };
+    }
+    if (url.startsWith('/api/runs/run-reloaded-1/events')) {
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 910, cwd: '/tmp/op', args: ['-p'] }));
+          c.enqueue(sseFrame(2, { type: 'assistant', message: { content: [{ type: 'text', text: 'buffered output from before reload' }] } }));
+          c.enqueue(sseFrame(3, { type: 'exit', status: 'done', code: 0, isError: false, result: 'finished after page reload reattach', costUsd: 0.004, durationMs: 900, numTurns: 1 }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  // Boot a fresh page session (simulating browser reload while run-reloaded-1 is still alive on the bridge)
+  const app = loadApp({ bridgeToken: 'tok-reload', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  state.settings.runtime.mode = 'claude';
+  const p = state.projects[0];
+  const po = state.agents.find(a => a.role === 'po');
+  const arch = state.agents.find(a => a.role === 'architect');
+  const f = p.features.find(x => !x.setup && x.status !== 'done');
+  f.route = [po.id, arch.id];
+  f.status = 'ready';
+  Object.assign(liveRunRow, { projectId: p.id, agentId: arch.id, featureId: f.id, label: `${arch.name} / ${f.key}` });
+
+  // Let boot checkBridge() + hydrateOrphanRuns() finish
+  for (let i = 0; i < 6 && !app.orphanOf(p); i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.equal(app.orphanOf(p)?.runId, 'run-reloaded-1', 'boot checkBridge automatically restored alive orphan on page load');
+
+  // Re-run hydration once route is configured to verify step index derivation too
+  delete ui.orphanedRuns[p.id];
+  await app.hydrateOrphanRuns();
+
+  const orphan = app.orphanOf(p);
+  assert.ok(orphan, 'boot hydration restored alive run into ui.orphanedRuns');
+  assert.equal(orphan.runId, 'run-reloaded-1');
+  assert.equal(orphan.lastSeq, 0);
+  assert.equal(orphan.step, 1, 'derived active route step from agentId on reload');
+  assert.equal(app.runStateOf(p), 'disconnected');
+  assert.match(app.homeRunHTML(), /data-action="run-reattach"/);
+  assert.match(app.homeRunHTML(), /Active bridge process detected after page reload/);
+
+  // Starting a new run after reload is blocked by the orphan guard
+  app.startRun({ featureId: f.id });
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.getRunner(), null);
+  assert.equal(ui.modal, 'orphan');
+  assert.match(app.getElement('modalRoot').innerHTML, /PID 910/);
+
+  // Re-attaching replays buffered stream from after=0 into a fresh console and completes the feature
+  await app.reattachRun();
+  assert.ok(calls.includes('GET /api/runs/run-reloaded-1/events'));
+  assert.equal(app.orphanOf(p), null);
+  assert.equal(f.status, 'review');
+  assert.equal(f.outputs.at(-1).text, 'finished after page reload reattach');
+  const c = ui.consoles.find(x => x.id === 'run-reloaded-1');
+  assert.ok(c.lines.some(l => /buffered output from before reload/.test(l.text)));
+});
+
 
 
 

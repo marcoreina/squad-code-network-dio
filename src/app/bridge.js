@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { scopeLabel, t } from './i18n.js';
 import { agentEffort, setClaudeModels } from './models.js';
 import { roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
-import { DEFAULT_RUNTIME, agentById, featureById, isStreamSilent, log, normalizeRuntime, orphanOf, project, projectDirLabel, runner, save, silenceThresholdMs, silentDurationMs, sprintOf, squad, state, ui } from './state.js';
+import { DEFAULT_RUNTIME, agentById, featureById, isStreamSilent, log, normalizeRuntime, orphanOf, project, projectDirLabel, runner, save, setLastRun, setOrphanRun, silenceThresholdMs, silentDurationMs, sprintOf, squad, state, ui } from './state.js';
 import { dbSetupStatusHTML, emptyPanel, refreshFeatureModal, render, showModal, versionWhen } from './views.js';
 
 /* Claude Code bridge (server.js). The page talks to it only when it was served by the bridge. */
@@ -31,6 +31,44 @@ export async function loadClaudeModels(refresh=false){
  }catch{}
  return null;
 }
+/* Boot-time recovery: if the browser reloaded while a step/spawn/plan process was still alive on the bridge, restore its orphan
+   record from GET /api/runs so the UI surfaces Re-attach / Cancel and startRun refuses to spawn a duplicate process. */
+export async function hydrateOrphanRuns(){
+ if(!BRIDGE_TOKEN)return 0;
+ let d;try{d=await bridgeFetch('/api/runs?limit=50');}catch{return 0;}
+ if(!Array.isArray(d?.runs))return 0;
+ let found=0;
+ for(const r of d.runs){
+  if(!(r?.alive||r?.status==='running')||!['step','spawn','plan'].includes(r.kind))continue;
+  if(runner&&(r.id===runner.runId||r.id===runner.planRunId))continue;
+  const p=state?.projects?.find(x=>x.id===r.projectId);
+  if(!p||orphanOf(p))continue;
+  const f=r.featureId?p.features.find(x=>x.id===r.featureId):null;
+  const route=Array.isArray(f?.route)?f.route:[];
+  const step=f?(Number.isInteger(f.resumeStep)&&f.resumeStep>=0&&f.resumeStep<route.length?f.resumeStep:(r.agentId&&route.includes(r.agentId)?route.indexOf(r.agentId):0)):0;
+  const rec={
+   state:'disconnected',
+   runId:r.id,
+   lastSeq:0,
+   kind:r.kind==='spawn'?'spawn':r.kind==='plan'?'plan':'feature',
+   single:true,
+   sprintId:f?(sprintOf(f,p)?.id||''):'',
+   label:r.label||f?.key||p.code,
+   step,
+   projectId:p.id,
+   featureId:f?.id||r.featureId||null,
+   featureKey:f?.key||r.label||p.code,
+   agentId:r.agentId||p.commanderId||null,
+   at:r.lastActivityAt||r.startedAt||nowISO(),
+   message:t('orphan.reloadedMsg'),
+  };
+  setOrphanRun(p.id,rec);
+  if(p.id===state.projectId&&!ui.lastRun)setLastRun(rec);
+  found++;
+ }
+ if(found&&!runner){render();refreshFeatureModal();refreshConsole();}
+ return found;
+}
 export async function checkBridge(notify=false){
  if(!BRIDGE_TOKEN){ui.bridge={online:false,checked:true,version:null,error:t('bridge.err.noBridge'),models:null,account:null,modelsAt:0};renderIndicator();return ui.bridge;}
  try{
@@ -38,6 +76,7 @@ export async function checkBridge(notify=false){
   ui.bridge={...ui.bridge,online:!!h.claudeVersion,checked:true,version:h.claudeVersion,path:h.claudePath,error:h.claudeError,defaultCwd:h.defaultCwd,projectsDir:h.projectsDir,home:h.home,platform:h.platform};
   bridgeFetch('/api/config',{method:'POST',body:JSON.stringify({concurrency:runtime().concurrency})}).catch(()=>{});
   if(h.claudeVersion)await loadClaudeModels(notify);
+  await hydrateOrphanRuns();
   if(notify)toast(h.claudeVersion?t('bridge.toastConnected',{version:h.claudeVersion}):t('bridge.toastClaudeFailed',{error:h.claudeError||''}),h.claudeVersion?'ok':'error');
  }catch(error){ui.bridge={...ui.bridge,online:false,checked:true,version:null,error:error.message};if(notify)toast(error.message,'error');}
  const setupStatus=$('#dbSetupStatus');if(setupStatus)setupStatus.innerHTML=dbSetupStatusHTML();
