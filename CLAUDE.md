@@ -46,9 +46,10 @@ Consequences:
   `modelFieldHTML`, `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
   `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `t`, `lang`, `setLang`,
   `applyShellI18n`, `docOwner`, `chatFamily`, `docWriteChanges`, `applyDocWrite`, `silenceThresholdMs`, `silentDurationMs`,
-  `isStreamSilent`, `setLastRun`, `checkStreamSilence`, `stopSilenceWatch`, `consoleState`, `consoleHTML`, `handleRunEvent`,
-  `newConsole`, `streamRun`, `runStateOf`, `agentRunState`, `crewStatus`, `officeOps`, `roomStatus`, `liveStep`, `stopRun`,
-  `homeRunHTML`, `setupOf`, `activeFeature`, `save`, `render`, plus
+  `isStreamSilent`, `setLastRun`, `orphanOf`, `setOrphanRun`, `checkStreamSilence`, `stopSilenceWatch`, `consoleState`, `consoleHTML`,
+  `handleRunEvent`, `newConsole`, `streamRun`, `runStateOf`, `agentRunState`, `crewStatus`, `officeOps`, `roomStatus`, `liveStep`,
+  `startRun`, `stopRun`, `reattachRun`, `cancelOrphanedRun`, `probeOrphanBeforeStart`, `homeRunHTML`, `setupOf`, `activeFeature`,
+  `save`, `render`, plus
   `window.SquadCode.getSnapshot()`) for headless-browser tests and page debugging.
 - Asset pipeline: `scripts/build-avatars.py` turns `assets/*.png`, `assets/*.jpg`, and `assets/*.jpeg` into 320px JPEG data URLs in
   `src/avatars.js` (`avatar-<file-name>` keys merged into `PORTRAITS`). `src/portraits.js` holds the
@@ -101,7 +102,7 @@ text, so browsers still match) and the files move to `data/legacy-json/`. A seco
 /api/chats/:kind/:key` (feature, agent, doc; 300 messages kept). Runs: `insertRun` at spawn (`body.meta` whitelisted by `runMeta`:
 projectId, agentId, featureId, kind), events batched every 200 ms (`persistEvent`; no `stream_event`, tool results cut at 4000, exit
 always kept), `finishRun` on close; at start runs left `running` become `interrupted` with a synthetic exit event; newest 300 kept.
-Each real child/lifecycle event increments `run.eventSeq`, updates `run.lastActivityAt` (never touched by SSE `: ping` keepalives), and streams `id: <seq>\ndata: <json>\n\n`; `runSummary` / `GET /api/runs[:id]` expose `lastActivityAt`, `alive`, `pid`, and `eventSeq`, and `GET /api/runs/:id/events` supports `?after=<seq>` (and `Last-Event-ID`) to resume live or persisted runs without duplicating events. `GET /api/runs` (`?projectId`, `limit`) lists the history, and `/api/runs/:id[/events]` fall back to it for runs not in memory; the
+Each real child/lifecycle event increments `run.eventSeq`, updates `run.lastActivityAt` (never touched by SSE `: ping` keepalives), streams `id: <seq>\ndata: <json>\n\n`, and persists that same live `seq` into `run_events.seq` (`store.runEventEntries`); `runSummary` / `GET /api/runs[:id]` expose `lastActivityAt`, `alive`, `pid`, and `eventSeq`, and `GET /api/runs/:id/events` supports `?after=<seq>` (and `Last-Event-ID`) to resume live or persisted runs without duplicating events (emitting a synthetic `{type:'bridge',subtype:'dropped',dropped}` notice if `MAX_EVENTS` trimmed older in-memory events, and always delivering the stored `exit` event when `after` exceeds the last persisted `seq` of a finished/interrupted run). `GET /api/runs` (`?projectId`, `limit`) lists the history, and `/api/runs/:id[/events]` fall back to it for runs not in memory; the
 console's **History** (`openConsoleHistory` → `replayRun`, client `runMeta` on the four `POST /api/runs`) replays them.
 Squad colleagues: the `agents` option (whitelisted CLI subagent fields: `description`, `prompt`, `tools`, `model`, `effort`) is written
 to a temp file passed as `--agents <file>`, and `forwardSubagents:true` adds `--forward-subagent-text`. Runs with agents get
@@ -288,10 +289,9 @@ consistently by `runStateOf(p)`, `agentRunState(a,p,f)`, and `consoleState(c)` a
 Operations page, and 3D City/Office (`MapNetwork.set` `running.state` + `officeOps` tones). During a live run (`bindStreamTracking` +
 `startSilenceWatch`), `checkStreamSilence` checks `isStreamSilent(lastActivityAt)` (`STREAM_SILENCE_MS = 30000`, overridable via
 `ui.silenceThresholdMs`) and transitions `working` ↔ `unknown` as output pauses and resumes — stream silence never cancels a run or
-marks it `error`. `streamRun` tracks `lastSeq` from SSE `id:` lines and reconnects with `?after=<lastSeq>`; if retries exhaust or the
-bridge is unreachable, it resolves `{status:'disconnected', disconnected:true, isError:false}`, and `liveStep` preserves `f.resumeStep`
-on `f.status = 'ready'` without recording a `[FAILED]` deliverable (`setLastRun({state:'disconnected'|'error'|'done'})` tracks the
-latest outcome in `ui.lastRun`).
+marks it `error`. `streamRun` tracks `lastSeq` from SSE `id:` lines (and accepts `opts.after`) and reconnects with `?after=<lastSeq>`; if retries exhaust or the
+bridge is unreachable, it resolves `{status:'disconnected', disconnected:true, isError:false, runId, lastSeq}`, and `liveStep` preserves `f.resumeStep`
+on `f.status = 'ready'` without recording a `[FAILED]` deliverable (`setLastRun` + `setOrphanRun(p.id, ...)` in `ui.orphanedRuns`). While an orphaned run exists (`orphanOf(p)`), the UI surfaces **Re-attach** (`reattachRun`, probing `GET /api/runs/:id` `alive`/`lastActivityAt` and resuming via `?after=<lastSeq>`) and **Cancel orphaned run** (`cancelOrphanedRun`), and `probeOrphanBeforeStart` blocks `startRun`/`startFeatureRun`/`spawnAgent` with a modal (`kind:'orphan'`) before spawning a duplicate `claude` process in the same project folder.
 Runs are scoped: `startRun({sprintId})` runs a sprint, `startRun()` the `currentSprint` (action `run`, space key, HUD, Dashboard,
 commander chat), `startRun({featureId})` one feature with its full route (`startFeatureRun`, `runner.single`, `kind:'feature'`).
 Nothing runs on an incomplete project: `runGate` (`projectGaps`: every saved field of the project form and documentation, a squad,

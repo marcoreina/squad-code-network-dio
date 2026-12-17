@@ -26,10 +26,10 @@ const extraDirs = [], bridges = [];
 let server, token, nextPort = PORT + 1;
 
 /** Starts a bridge on its own port with `dataDir` as the database folder; several starts on one folder test restarts. */
-async function startBridge(dataDir, port = nextPort++) {
+async function startBridge(dataDir, port = nextPort++, extraEnv = {}) {
   const proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--port', String(port)], {
     cwd: workdir,
-    env: { ...process.env, TEMP: tempRoot, TMP: tempRoot, TMPDIR: tempRoot, SQUAD_HOME: home, SQUAD_PROJECTS_DIR: projectsRoot, SQUAD_DATA_DIR: dataDir, SQUAD_CLAUDE_BIN: path.join(ROOT, 'tests', 'fake-claude.mjs'), SQUAD_PRINT_TOKEN: '1' },
+    env: { ...process.env, TEMP: tempRoot, TMP: tempRoot, TMPDIR: tempRoot, SQUAD_HOME: home, SQUAD_PROJECTS_DIR: projectsRoot, SQUAD_DATA_DIR: dataDir, SQUAD_CLAUDE_BIN: path.join(ROOT, 'tests', 'fake-claude.mjs'), SQUAD_PRINT_TOKEN: '1', ...extraEnv },
   });
   let out = '';
   const tok = await new Promise((resolve, reject) => {
@@ -777,5 +777,77 @@ test('silent child process keeps status running with alive=true and stable lastA
   assert.equal(after.run.alive, false);
   assert.ok(Date.parse(after.run.lastActivityAt) > Date.parse(silentActivityAt), 'lastActivityAt advances when child resumes output');
 });
+
+function parseSseFrames(raw) {
+  return raw.split('\n\n').map(chunk => {
+    const lines = chunk.split('\n');
+    const idLine = lines.find(l => l.startsWith('id: '));
+    const dataLine = lines.find(l => l.startsWith('data: '));
+    if (!dataLine) return null;
+    return { seq: idLine ? Number(idLine.slice(4)) : null, event: JSON.parse(dataLine.slice(6)) };
+  }).filter(Boolean);
+}
+
+test('history SSE replay matches live seq across unpersisted stream_event gaps, delivers exit when after exceeds stored seq, and reports MAX_EVENTS drops', async () => {
+  const dir = tmp('squad-seq-'); extraDirs.push(dir);
+  let b = await startBridge(dir, undefined, { SQUAD_MAX_EVENTS: '5' });
+  let res = await b.api('/api/setup', { method: 'POST', body: JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'SeqTest' }], squads: [] }) });
+  assert.equal(res.status, 201);
+
+  // 1) Run with partial:true emits 8 live events (including 2 unpersisted stream_event frames at seq 4 & 5); MAX_EVENTS=5 trims seq 1..3 in memory
+  res = await b.api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'hello', label: 'partial-seq', options: { cwd: workdir, partial: true }, meta: { projectId: 'p1', kind: 'step' } }) });
+  assert.equal(res.status, 201);
+  const doneId = (await res.json()).runId;
+  const liveRaw = await (await fetch(`${b.base}/api/runs/${doneId}/events?token=${b.token}`)).text();
+  const liveFrames = parseSseFrames(liveRaw);
+  const streamDeltaSeqs = liveFrames.filter(f => f.event.type === 'stream_event').map(f => f.seq);
+  assert.equal(streamDeltaSeqs.length, 2, 'live run emitted 2 unpersisted stream_event deltas');
+  const exitLiveSeq = liveFrames.at(-1).seq;
+  assert.equal(liveFrames.at(-1).event.type, 'exit');
+  assert.ok(exitLiveSeq >= 8);
+
+  // 2) Live in-memory reconnect with ?after=1 surfaces a synthetic bridge:dropped notice for trimmed events (seq 2..firstKept-1)
+  const trimmedRaw = await (await fetch(`${b.base}/api/runs/${doneId}/events?token=${b.token}&after=1`)).text();
+  const trimmedFrames = parseSseFrames(trimmedRaw);
+  assert.equal(trimmedFrames[0].event.type, 'bridge');
+  assert.equal(trimmedFrames[0].event.subtype, 'dropped');
+  assert.ok(trimmedFrames[0].event.dropped >= 1);
+  assert.equal(trimmedFrames.at(-1).event.type, 'exit');
+
+  // 3) Spawn a SLEEP run, wait for initial events to flush to SQLite, then SIGKILL the bridge to simulate an abrupt crash
+  res = await b.api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'SLEEP', options: { cwd: workdir, partial: true }, meta: { projectId: 'p1', kind: 'step' } }) });
+  const cutId = (await res.json()).runId;
+  await new Promise(r => setTimeout(r, 450));
+  const exited = new Promise(r => b.proc.once('exit', r));
+  b.proc.kill('SIGKILL');
+  await exited;
+
+  // 4) Restart bridge on the same database: runs are no longer in memory, so /events replays from SQLite history
+  b = await startBridge(dir);
+
+  // Reconnecting to doneId with ?after=<last stream_event seq> must still receive assistant, result, and exit with matching live seqs!
+  const midStreamSeq = streamDeltaSeqs.at(-1);
+  const histRaw = await (await fetch(`${b.base}/api/runs/${doneId}/events?token=${b.token}&after=${midStreamSeq}`)).text();
+  const histFrames = parseSseFrames(histRaw);
+  assert.ok(histFrames.some(f => f.event.type === 'assistant' && f.seq > midStreamSeq));
+  assert.equal(histFrames.at(-1).event.type, 'exit');
+  assert.equal(histFrames.at(-1).event.status, 'done');
+  assert.equal(histFrames.at(-1).seq, exitLiveSeq, 'persisted exit event preserves its exact live sequence number');
+
+  // Reconnecting to cutId with ?after=50 (past the stored interrupted seq, e.g. after unpersisted stream_event deltas) still delivers the interrupted exit!
+  const cutRaw = await (await fetch(`${b.base}/api/runs/${cutId}/events?token=${b.token}&after=50`)).text();
+  const cutFrames = parseSseFrames(cutRaw);
+  assert.equal(cutFrames.length, 1);
+  assert.equal(cutFrames[0].event.type, 'exit');
+  assert.equal(cutFrames[0].event.status, 'interrupted');
+  assert.ok(cutFrames[0].seq > 50);
+
+  // Clean up orphaned sleeping fake-claude child if still alive
+  const allCut = parseSseFrames(await (await fetch(`${b.base}/api/runs/${cutId}/events?token=${b.token}`)).text());
+  const cutPid = allCut.find(f => f.event.subtype === 'spawned')?.event.pid;
+  if (cutPid) { try { process.kill(cutPid, 'SIGKILL'); } catch {} }
+  await b.stop();
+});
+
 
 

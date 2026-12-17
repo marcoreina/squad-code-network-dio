@@ -74,7 +74,7 @@ const PERMISSION_MODES = ['acceptEdits', 'auto', 'bypassPermissions', 'manual', 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const TOOL_RE = /^[A-Za-z][A-Za-z0-9_]*(\([^()\r\n"]{0,200}\))?$|^mcp__[A-Za-z0-9_-]+(__[A-Za-z0-9_*-]+)?$/;
 const MODEL_RE = /^[A-Za-z0-9._\-\[\]]{1,80}$/;
-const MAX_EVENTS = 5000;
+const MAX_EVENTS = Math.max(5, Number(process.env.SQUAD_MAX_EVENTS) || 5000);
 const MAX_BODY = 2 * 1024 * 1024;
 
 const runs = new Map();
@@ -312,16 +312,16 @@ function pushEvent(run, event) {
   if (run.events.length > MAX_EVENTS) run.events.splice(0, run.events.length - MAX_EVENTS);
   const line = `id: ${seq}\ndata: ${JSON.stringify(event)}\n\n`;
   for (const res of run.clients) res.write(line);
-  persistEvent(run, event);
+  persistEvent(run, event, seq);
 }
 
-/* Run history (db.js): events go to the database in small batches. Partial text deltas are not kept (the console never shows
-   them) and long tool outputs are cut; the exit event is always kept, past MAX_EVENTS too. */
-function persistEvent(run, event) {
+/* Run history (db.js): events go to the database in small batches with their live `seq` so `?after=<seq>` matches across memory
+   eviction and restarts. Partial text deltas are not kept (the console never shows them) and long tool outputs are cut; exit is always kept. */
+function persistEvent(run, event, seq) {
   if (!run.persist || event.type === 'stream_event') return;
   if (run.saved >= MAX_EVENTS && event.type !== 'exit') return;
   run.saved++;
-  run.pending.push({ seq: run.saved, type: String(event.type || ''), data: JSON.stringify(storedEvent(event)) });
+  run.pending.push({ seq, count: run.saved, type: String(event.type || ''), data: JSON.stringify(storedEvent(event)) });
   if (event.type === 'exit') flushRun(run);
   else if (!run.flushTimer) run.flushTimer = setTimeout(() => flushRun(run), 200);
 }
@@ -664,17 +664,36 @@ async function handle(req, res) {
         if (req.method === 'GET' && parts[3] === 'events') {
           res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
           res.write(': connected\n\n');
-          const evts = store.runEvents(parts[2]);
-          for (let i = after; i < evts.length; i++) res.write(`id: ${i + 1}\ndata: ${JSON.stringify(evts[i])}\n\n`);
+          const entries = store.runEventEntries(parts[2]);
+          let sentExit = false;
+          for (const item of entries) {
+            if (item.seq > after) {
+              res.write(`id: ${item.seq}\ndata: ${JSON.stringify(item.event)}\n\n`);
+              if (item.event?.type === 'exit') sentExit = true;
+            }
+          }
+          // If live `stream_event` deltas advanced the client's `after` past the last persisted seq (e.g. before a bridge restart),
+          // always deliver the closing exit event of a finished run so reconnecting clients never end as disconnected.
+          if (!sentExit && saved.run.status !== 'running') {
+            const exitEntry = [...entries].reverse().find(x => x.event?.type === 'exit');
+            const exitEvt = exitEntry?.event || saved.result || { type: 'exit', status: saved.run.status, code: null, isError: saved.run.status !== 'done', result: '', costUsd: saved.run.costUsd ?? null, durationMs: saved.run.durationMs ?? null, numTurns: null, sessionId: saved.run.sessionId ?? null, error: saved.run.status === 'done' ? '' : `Run ended with status ${saved.run.status}.` };
+            const exitSeq = Math.max(after + 1, exitEntry?.seq || 1);
+            res.write(`id: ${exitSeq}\ndata: ${JSON.stringify(exitEvt)}\n\n`);
+          }
           return res.end();
         }
         if (req.method === 'POST' && parts[3] === 'cancel') return json(res, 200, { ok: true, status: saved.run.status });
-        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved, run: { ...saved.run, lastActivityAt: saved.run.endedAt || saved.run.startedAt, alive: false } });
+        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved, run: { ...saved.run, lastActivityAt: saved.run.endedAt || saved.run.startedAt, alive: false, eventSeq: store.runEventEntries(parts[2]).at(-1)?.seq || saved.run.events || 0 } });
         return fail(res, 404, 'Route not found.');
       }
       if (req.method === 'GET' && parts[3] === 'events') {
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
         res.write(': connected\n\n');
+        const firstSeq = run.events[0]?.seq || 0;
+        if (firstSeq > after + 1) {
+          const dropped = firstSeq - after - 1;
+          res.write(`id: ${firstSeq - 1}\ndata: ${JSON.stringify({ type: 'bridge', subtype: 'dropped', dropped, fromSeq: after + 1, toSeq: firstSeq - 1 })}\n\n`);
+        }
         for (const item of run.events) if (item.seq > after) res.write(`id: ${item.seq}\ndata: ${JSON.stringify(item.event)}\n\n`);
         if (run.status !== 'running') return res.end();
         run.clients.add(res);

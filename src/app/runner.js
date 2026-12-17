@@ -1,4 +1,4 @@
-import { BRIDGE_TOKEN, bindStreamTracking, bridgeFetch, executeLiveStep, handleRunEvent, liveMode, newConsole, refreshConsole, runMeta, runOptionsFor, runtime, startSilenceWatch, stopSilenceWatch, streamRun } from './bridge.js';
+import { BRIDGE_TOKEN, bindStreamTracking, bridgeFetch, consoleLine, executeLiveStep, handleRunEvent, liveMode, newConsole, refreshConsole, runMeta, runOptionsFor, runtime, startSilenceWatch, stopSilenceWatch, streamRun } from './bridge.js';
 import { ROLES, SCOPES, STATUS, roleLabel } from './catalog.js';
 import { CHAT_RUN, chatClean, feWait, lenientJSON, parseCoWrite, soulBlock } from './chat.js';
 import { agentSystemPrompt } from './conventions-ui.js';
@@ -6,7 +6,7 @@ import { $, E, clock, id, nowISO, renderMarkdown, slugOf, toast } from './dom.js
 import { icon } from './icons.js';
 import { roleName, scopeLabel, statusLabel, t } from './i18n.js';
 import { squadById } from './squads.js';
-import { RUN_STATES, activeFeature, agentById, agentSlug, bootMemory, currentSprint, diskSync, featureById, guardMutation, isStreamSilent, log, portrait, project, projectDirLabel, recordHandoff, runner, save, setLastRun, setRunner, setTimer, silentDurationMs, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, timer, ui } from './state.js';
+import { RUN_STATES, activeFeature, agentById, agentSlug, bootMemory, currentSprint, diskSync, featureById, guardMutation, isStreamSilent, log, orphanOf, portrait, project, projectDirLabel, recordHandoff, runner, save, setLastRun, setOrphanRun, setRunner, setTimer, silentDurationMs, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, timer, ui } from './state.js';
 import { cancelButton, closeModal, depsReady, emptyPanel, goView, openFeatures, openOpsFeature, openOpsSection, refreshBlocked, refreshFeatureModal, render, runGate, showModal } from './views.js';
 
 // Specialists of the same family can take a scope's step (e.g. a Node.js dev covers the backend step).
@@ -128,6 +128,7 @@ export function runStateOf(p=project(),now=Date.now()){
   if((runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now)))return'unknown';
   return'working';
  }
+ if(orphanOf(p))return'disconnected';
  if(ui.lastRun&&ui.lastRun.projectId===p?.id&&RUN_STATES.includes(ui.lastRun.state))return ui.lastRun.state;
  if(p?.features?.some(f=>f.status==='review'))return'waiting';
  if(p?.features?.length&&p.features.every(f=>f.status==='done'))return'done';
@@ -152,6 +153,7 @@ export function agentRunState(a,p=project(),f=activeFeature(),now=Date.now()){
   if(f&&f.route.indexOf(a.id)>f.step)return'waiting';
   return'idle';
  }
+ if(orphanOf(p)?.agentId===a.id)return'disconnected';
  if(ui.lastRun&&ui.lastRun.projectId===p?.id&&ui.lastRun.agentId===a.id&&['done','error','disconnected'].includes(ui.lastRun.state))return ui.lastRun.state;
  return'idle';
 }
@@ -185,6 +187,7 @@ export function crewStatus(a,p=project(),f=activeFeature(),now=Date.now()){
   if(a.id===p.commanderId)return['plan',t('room.crew.coord')];
   return['idle',t('room.crew.idle')];
  }
+ if(orphanOf(p)?.agentId===a.id)return['disconnected',t('room.crew.disconnected')];
  if(ui.lastRun&&ui.lastRun.projectId===p?.id&&ui.lastRun.agentId===a.id){
   if(ui.lastRun.state==='error')return['error',t('room.crew.error')];
   if(ui.lastRun.state==='disconnected')return['disconnected',t('room.crew.disconnected')];
@@ -198,6 +201,7 @@ export function roomCrewHTML(p=project()){
 }
 export function roomStatus(p=project(),now=Date.now()){
  if(!runner){
+  if(orphanOf(p))return t('room.status.disconnectedIdle');
   if(ui.lastRun&&ui.lastRun.projectId===p?.id){
    if(ui.lastRun.state==='error')return t('room.status.error',{key:ui.lastRun.featureKey||p?.code||''});
    if(ui.lastRun.state==='disconnected')return t('room.status.disconnectedIdle');
@@ -216,7 +220,7 @@ export function roomStatus(p=project(),now=Date.now()){
  const f=activeFeature(),a=agentById(f?.currentAgentId);
  return f&&a?t('room.status.step',{key:f.key,step:f.step+1,total:f.route.length,agent:a.name}):t('room.status.selecting');
 }
-export function roomControlsHTML(){const rc=runControl();return`${ui.consoles.length?`<button class="btn ghost sm" data-action="console">${icon('terminal')}${E(t('home.consoleBtn'))}</button>`:''}${rc?`<button class="btn sm${runner.phase==='awaiting'?' primary':''}" data-action="run" ${rc.busy?'disabled':''}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon('stop')}${E(t('home.stopBtn'))}</button>`:''}`;}
+export function roomControlsHTML(){const rc=runControl(),orph=!runner?orphanOf():null;return`${ui.consoles.length?`<button class="btn ghost sm" data-action="console">${icon('terminal')}${E(t('home.consoleBtn'))}</button>`:''}${orph?`${orph.kind!=='plan'?`<button class="btn primary sm" data-action="run-reattach">${icon('radio')}${E(t('orphan.reattachBtn'))}</button>`:''}<button class="btn danger sm" data-action="run-cancel-orphan">${icon('stop')}${E(t('orphan.cancelBtn'))}</button>`:''}${rc?`<button class="btn sm${runner.phase==='awaiting'?' primary':''}" data-action="run" ${rc.busy?'disabled':''}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon('stop')}${E(t('home.stopBtn'))}</button>`:''}`;}
 export function roomChrome(){officeFeed();if(!ui.opsChat.open)return;if(ui.opsChat.min)opsChatMini();const close=$('#opsChatClose');if(close)close.hidden=!!runner;const st=$('#roomStatus');if(st){const rs=runStateOf();st.textContent=roomStatus();st.parentElement.dataset.state=rs;st.parentElement.classList.toggle('idle',!runner&&rs==='idle');}const crew=$('#roomCrew');if(crew)crew.innerHTML=roomCrewHTML();const ctl=$('#roomControls'),html=roomControlsHTML();if(ctl&&ctl.dataset.html!==html){ctl.innerHTML=html;ctl.dataset.html=html;}}
 /* Office view of the run (MapNetwork.ops): a popup over each agent at work (who it is, what it is doing now) and the errands the
    office walks (the commander's briefing, the baton carried to the next desk, the delivery to the commander for review). Errands are
@@ -240,11 +244,12 @@ export function officeOps(now=Date.now()){
    crew.push(pop(a,{tone:disc?'disconnected':runner.paused?'wait':silent?'unknown':waiting?'call':'work',chip:disc?t('office.chipDisconnected'):runner.paused?t(runner.inFlight?'office.chipPausing':'office.chipPaused'):silent?t('office.chipUnknown',{secs}):waiting?t('office.chipCalled',{name:callee}):t('office.chipWorking'),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:waiting?{icon:'phone',doing:t('office.doingWaitCall',{name:callee})}:doing(said(a.id,m=>m.featureKey===f.key&&!m.thread),{icon:'radio',doing:officeText(defaultBrief(a,f))})),foot:t('office.footStep',{key:f.key,step:f.step+1,total:f.route.length,tag})}));
    for(const id of roomCalling){const b=agentById(id);if(!b||b.id===a.id)continue;const card=openCall(m=>m.to===id),caller=agentById(card?.from)||a;
     crew.push(pop(b,{tone:disc?'disconnected':silent?'unknown':'call',chip:disc?t('office.chipDisconnected'):silent?t('office.chipUnknown',{secs}):t('office.chipAnswering',{name:caller.name}),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:doing(card&&said(b.id,m=>m.thread===card.id),{icon:'phone',doing:officeText(card?.text||t('office.doingCalledBy',{name:caller.name}))})),foot:t('office.footCall',{key:f.key,tag}),hold:'call',peer:caller.id}));}}}
- if(!runner&&ui.lastRun&&ui.lastRun.projectId===p.id&&['error','disconnected'].includes(ui.lastRun.state)){
-  const a=agentById(ui.lastRun.agentId);
+ const postRun=!runner?(orphanOf(p)||(ui.lastRun?.projectId===p.id&&['error','disconnected'].includes(ui.lastRun.state)?ui.lastRun:null)):null;
+ if(postRun){
+  const a=agentById(postRun.agentId);
   if(a&&p.agentIds.includes(a.id)){
-   const isErr=ui.lastRun.state==='error';
-   crew.push(pop(a,{tone:isErr?'error':'disconnected',chip:t(isErr?'office.chipError':'office.chipDisconnected'),icon:isErr?'close':'radio',doing:officeText(ui.lastRun.message||t(isErr?'office.doingError':'office.doingDisconnected')),foot:`${ui.lastRun.featureKey||p.code} · CLAUDE`}));
+   const isErr=postRun.state==='error';
+   crew.push(pop(a,{tone:isErr?'error':'disconnected',chip:t(isErr?'office.chipError':'office.chipDisconnected'),icon:isErr?'close':'radio',doing:officeText(postRun.message||t(isErr?'office.doingError':'office.doingDisconnected')),foot:`${postRun.featureKey||p.code} · CLAUDE`}));
   }
  }
  const events=[];
@@ -397,14 +402,14 @@ export async function commanderPlanRun(owner,cmd,p,suggest){
  if(runner!==owner){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return{cancelled:true};}
  const now=Date.now();
  owner.planRunId=started.runId;owner.lastActivityAt=now;owner.streamState='working';
- const c=newConsole({runId:started.runId,agentId:cmd.id,featureId:null,lastActivityAt:now,streamState:'working'});let text='',bubble=null;
+ const c=newConsole({runId:started.runId,agentId:cmd.id,featureId:null,lastActivityAt:now,streamState:'working',lastSeq:0});let text='',bubble=null;
  startSilenceWatch();
  try{
   const exit=await streamRun(started.runId,evt=>{handleRunEvent(c,evt);const d=evt.type==='stream_event'&&evt.event?.delta?.type==='text_delta'?evt.event.delta.text:'';if(!d||runner!==owner)return;text+=d;const shown=chatClean(text.split('```')[0]);if(!shown)return;
    if(!bubble){roomTyping(null);bubble=roomPush({kind:'say',agentId:cmd.id,text:shown,live:true});roomTyping(cmd.id,t('room.typingPlanning'));}else{bubble.text=shown;roomUpdate(bubble);}},bindStreamTracking(c,owner));
-  if(exit.disconnected){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',t('console.evtDisconnected',{error:exit.error||t('bridge.err.streamDisconnected')}));return{disconnected:true,error:exit.error||t('bridge.err.streamDisconnected'),bubble};}
+  if(exit.disconnected){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',t('console.evtDisconnected',{error:exit.error||t('bridge.err.streamDisconnected')}));return{disconnected:true,runId:started.runId,lastSeq:exit.lastSeq||c.lastSeq||0,error:exit.error||t('bridge.err.streamDisconnected'),bubble};}
   return exit.isError||exit.error?{error:exit.error||t('chat.claudeFail'),bubble}:{text:exit.result||text,bubble,costUsd:exit.costUsd};
- }catch(error){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',error.message);return{disconnected:true,error:error.message,bubble};}
+ }catch(error){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',error.message);return{disconnected:true,runId:started.runId,lastSeq:c.lastSeq||0,error:error.message,bubble};}
  finally{if(owner.planRunId===started.runId)owner.planRunId=null;if(!runner||(!runner.runId&&!runner.planRunId))stopSilenceWatch();}
 }
 export async function planWithCommander(owner,pending){
@@ -415,7 +420,8 @@ export async function planWithCommander(owner,pending){
   const res=await commanderPlanRun(owner,cmd,p,suggest);if(runner!==owner||res.cancelled)return;bubble=res.bubble;
   if(res.disconnected){
    roomTyping(null);if(bubble){bubble.live=false;roomUpdate(bubble);}
-   setLastRun({state:'disconnected',projectId:p.id,featureId:null,featureKey:owner.label||'',agentId:cmd.id,at:nowISO(),message:res.error});
+   const rec={state:'disconnected',runId:res.runId||null,lastSeq:res.lastSeq||0,kind:'plan',single:!!owner.single,sprintId:owner.sprintId||'',label:owner.label||'',projectId:p.id,featureId:null,featureKey:owner.label||'',agentId:cmd.id,at:nowISO(),message:res.error};
+   setLastRun(rec);if(res.runId)setOrphanRun(p.id,rec);
    roomPush({kind:'system',text:t('room.planDisconnectedSys',{error:res.error}),tone:'warn'});
    setRunner(null);render();refreshConsole();toast(t('room.stepDisconnectedToast',{name:cmd.name}),'error');return;
   }
@@ -463,7 +469,9 @@ export function startRun(scope=null){
   if(runner.phase==='awaiting')return roomApprove();if(runner.phase==='planning'){if(!opsChatOn()||ui.opsChat.min)openOpsChat();return toast(t('room.stillPlanningToast'));}
   runner.paused=!runner.paused;clearTimeout(timer);log(t(runner.paused?'log.runPaused':'log.runResumed'),'system');roomPush({kind:'system',text:runner.paused?(runner.inFlight?t('room.pauseInFlightNote'):t('room.pausedNote')):t('room.resumedNote')});if(!runner.paused&&!runner.runId&&!runner.inFlight)scheduleStep(runner.featureId?simulationStep:launchNext);if(runner.paused&&runner.inFlight)toast(t('room.pauseInFlightToast'));save();render();if(ui.modal==='features')openFeatures();return;
  }
- if(!runGate())return;refreshBlocked();const p=project();if(scope?.featureId)return startFeatureRun(featureById(scope.featureId));
+ if(!runGate())return;refreshBlocked();const p=project();
+ if((liveMode()||(BRIDGE_TOKEN&&runtime().mode==='claude'))&&orphanOf(p)){probeOrphanBeforeStart(p,()=>startRun(scope));return;}
+ if(scope?.featureId)return startFeatureRun(featureById(scope.featureId));
  const s=sprintById(scope?.sprintId,p)||currentSprint(p);if(!s)return toast(t('room.needSprintToast'),'error');
  const fs=sprintFeatures(s,p);if(!fs.length)return toast(t('room.sprintEmptyToast',{name:s.name}),'error');if(fs.every(f=>f.status==='done'))return toast(t('room.sprintDoneToast',{name:s.name}));
  const pending=fs.filter(f=>['backlog','ready','blocked'].includes(f.status)),review=fs.filter(f=>f.status==='review');
@@ -472,6 +480,7 @@ export function startRun(scope=null){
 }
 export function startFeatureRun(f){
  if(!f)return;if(f.status==='done')return toast(t('room.featureDoneToast',{key:f.key}));if(f.status==='review')return openReview(f.id);if(!depsReady(f))return toast(blockedWhy(f),'error');
+ const p=project();if((liveMode()||(BRIDGE_TOKEN&&runtime().mode==='claude'))&&orphanOf(p)){probeOrphanBeforeStart(p,()=>startFeatureRun(f));return;}
  beginPlan({featureId:null,paused:false,single:true,sprintId:sprintOf(f)?.id||'',kind:'feature',label:f.key,onlyId:f.id},t('room.featureStarted',{key:f.key}),[f]);
 }
 export function beginRun(r,what){setLastRun(null);setRunner(r);r.roomSeq=roomOf().seq;if(liveMode()){log(t('log.runStartedLive',{what,version:ui.bridge.version}),'system');project().logs.at(-1).simulated=false;}else log(t('log.runStartedDemo',{what}),'system');closeModal();}
@@ -513,19 +522,19 @@ export function advanceRoute(f,a,text,real){
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:null,featureKey:f.key,text,simulated:!real,spawn:kind==='spawn'});if(kind!=='spawn')roomPush({kind:'say',agentId:p.commanderId,featureKey:f.key,text:t('room.cmdFinishedFeature',{key:f.key})});roomPush({kind:'review',featureId:f.id,featureKey:f.key});
   save();render();refreshFeatureModal();if(single){setLastRun({state:'done',projectId:p.id,featureId:f.id,featureKey:f.key,agentId:a.id,at:nowISO(),simulated:!real});setRunner(null);stopSilenceWatch();save();render();toast(kind==='feature'?t('room.singleFeatureDoneToast',{key:f.key,how:real?t('room.doneReal'):t('room.doneSim')}):real?t('room.spawnDoneReal'):t('room.spawnDoneSim'));}else scheduleStep(launchNext);}
 }
-export async function liveStep(f,a){
- const owner=runner,p=project();if(owner.inFlight)return;owner.inFlight=true;render();
- let exit;try{exit=await executeLiveStep(f,a,p,owner);}finally{owner.inFlight=false;}
+function finishLiveStep(f,a,p,owner,stepAtStart,exit){
  if(runner!==owner||exit.cancelled)return;
  if(exit.disconnected){
   const message=exit.error||t('bridge.err.streamDisconnected');
-  f.resumeStep=f.step;f.status='ready';f.currentAgentId=null;f.step=0;
-  setLastRun({state:'disconnected',projectId:p.id,featureId:f.id,featureKey:f.key,agentId:a.id,at:nowISO(),message});
+  f.resumeStep=stepAtStart;f.status='ready';f.currentAgentId=null;f.step=0;
+  const rec={state:'disconnected',runId:exit.runId||null,lastSeq:exit.lastSeq||0,kind:owner.kind||'step',single:!!owner.single,sprintId:owner.sprintId||'',label:owner.label||f.key,step:stepAtStart,projectId:p.id,featureId:f.id,featureKey:f.key,agentId:a.id,at:nowISO(),message};
+  setLastRun(rec);if(exit.runId)setOrphanRun(p.id,{...rec,roomCtx:exit.room||null});
   setRunner(null);clearTimeout(timer);stopSilenceWatch();
   log(t('log.stepDisconnected',{agent:a.name,key:f.key,error:message.slice(0,400)}),'agent',a.id,p);p.logs.at(-1).simulated=false;
   roomTyping(null);roomPush({kind:'system',text:t('room.stepDisconnectedSys',{agent:a.name,key:f.key}),tone:'warn'});
   save();render();refreshFeatureModal();refreshConsole();toast(t('room.stepDisconnectedToast',{name:a.name}),'error');return;
  }
+ setOrphanRun(p.id,null);
  if(exit.error||exit.isError){
   const message=exit.error||t('chat.claudeFail');
   f.outputs.push({agentId:a.id,at:nowISO(),text:`${t('room.failPrefix')} ${message}`,simulated:false,error:true,costUsd:exit.costUsd??null,durationMs:null,sessionId:exit.sessionId??null});
@@ -543,6 +552,103 @@ export async function liveStep(f,a){
  log(t('log.stepCompleted',{agent:a.name,key:f.key,cost:exit.costUsd!=null?` / US$ ${exit.costUsd.toFixed(4)}`:''}),'agent',a.id,p);p.logs.at(-1).simulated=false;
  advanceRoute(f,a,text,true);
 }
+export async function liveStep(f,a){
+ const owner=runner,p=project(),stepAtStart=f.step;if(owner.inFlight)return;owner.inFlight=true;render();
+ let exit;try{exit=await executeLiveStep(f,a,p,owner);}finally{owner.inFlight=false;}
+ finishLiveStep(f,a,p,owner,stepAtStart,exit);
+}
+export async function reattachRun(){
+ if(runner)return;
+ const p=project(),orphan=orphanOf(p);if(!orphan?.runId)return;
+ let detail;
+ try{detail=await bridgeFetch(`/api/runs/${encodeURIComponent(orphan.runId)}`);}
+ catch(error){
+  if(error?.status===404){
+   setOrphanRun(p.id,null);if(ui.lastRun?.runId===orphan.runId)setLastRun(null);
+   render();refreshConsole();return toast(t('orphan.notFoundToast'),'error');
+  }
+  return toast(error?.message||t('bridge.err.streamDisconnected'),'error');
+ }
+ if(runner)return;
+ if(orphan.kind==='plan')return cancelOrphanedRun(false);
+ const f=featureById(orphan.featureId),a=agentById(orphan.agentId);
+ if(!f||!a||['done','review'].includes(f.status)){
+  setOrphanRun(p.id,null);if(ui.lastRun?.runId===orphan.runId)setLastRun(null);
+  render();refreshConsole();return;
+ }
+ if(ui.modal==='orphan')closeModal();
+ const info=detail.run||{},actTs=Date.parse(info.lastActivityAt||'')||Date.now();
+ const initState=info.status==='running'&&isStreamSilent(actTs)?'unknown':'working';
+ const step=Number.isInteger(orphan.step)&&orphan.step>=0&&orphan.step<Math.max(1,f.route.length)?orphan.step:0;
+ f.status='running';f.step=step;f.currentAgentId=a.id;f.resumeStep=0;
+ let c=ui.consoles.find(x=>x.id===orphan.runId);
+ if(!c)c=newConsole({runId:orphan.runId,agentId:a.id,featureId:f.id,lastActivityAt:actTs,streamState:initState,lastSeq:orphan.lastSeq||0});
+ else{c.status='running';c.lastActivityAt=actTs;c.streamState=initState;ui.consoleId=c.id;}
+ consoleLine(c,'sys',t('console.evtReattached',{seq:orphan.lastSeq||0}));
+ const owner={featureId:f.id,paused:false,single:!!orphan.single,phase:'running',kind:orphan.kind||'step',label:orphan.label||f.key,sprintId:orphan.sprintId||'',runId:orphan.runId,lastActivityAt:actTs,streamState:initState,inFlight:true,roomSeq:roomOf(p).seq};
+ const ctx=orphan.roomCtx||roomCtx(a,f,squadSubagents(a,p).keys);
+ setOrphanRun(p.id,null);setLastRun(null);setRunner(owner);startSilenceWatch();
+ log(t('log.stepReattached',{agent:a.name,key:f.key}),'agent',a.id,p);p.logs.at(-1).simulated=false;
+ roomPush({kind:'system',text:t('room.stepReattachedSys',{agent:a.name,key:f.key})});
+ save();render();refreshFeatureModal();refreshConsole();
+ let exit;
+ try{
+  exit=await streamRun(orphan.runId,evt=>{handleRunEvent(c,evt);if(runner===owner)roomEvent(ctx,evt);},{...bindStreamTracking(c,owner),after:orphan.lastSeq||0});
+  if(exit.disconnected){exit.runId=orphan.runId;exit.lastSeq=exit.lastSeq||c.lastSeq||orphan.lastSeq||0;c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',t('console.evtDisconnected',{error:exit.error||t('bridge.err.streamDisconnected')}));}
+  exit.room=ctx;
+ }catch(error){
+  c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',error.message);
+  exit={disconnected:true,status:'disconnected',runId:orphan.runId,lastSeq:c.lastSeq||orphan.lastSeq||0,error:error.message,room:ctx};
+ }finally{
+  owner.inFlight=false;if(owner.runId===orphan.runId)owner.runId=null;
+  if(!runner||(!runner.runId&&!runner.planRunId))stopSilenceWatch();
+  ctx.calls.forEach(cid=>roomCalling.delete(cid));roomChrome();
+ }
+ finishLiveStep(f,a,p,owner,step,exit);
+}
+export async function cancelOrphanedRun(andStart=false){
+ const p=project(),orphan=orphanOf(p),proceed=andStart?ui.orphanProceed:null;
+ ui.orphanProceed=null;
+ if(!orphan?.runId){if(andStart){closeModal();proceed?.();}return;}
+ try{await bridgeFetch(`/api/runs/${encodeURIComponent(orphan.runId)}/cancel`,{method:'POST'});}
+ catch(error){if(error?.status!==404)return toast(error?.message||t('bridge.err.streamDisconnected'),'error');}
+ const c=ui.consoles.find(x=>x.id===orphan.runId);
+ if(c&&['running','disconnected'].includes(c.status)){c.status='cancelled';c.streamState='';consoleLine(c,'warn',t('console.evtCancel'));}
+ setOrphanRun(p.id,null);if(ui.lastRun?.runId===orphan.runId)setLastRun(null);
+ const label=orphan.featureKey||p.code;
+ log(t('log.orphanCancelled',{key:label}),'system',orphan.agentId||null,p);p.logs.at(-1).simulated=false;
+ roomPush({kind:'system',text:t('room.orphanCancelledSys',{key:label}),tone:'warn'});
+ if(ui.modal==='orphan'||andStart)closeModal();
+ save();render();refreshFeatureModal();refreshConsole();
+ toast(t('orphan.cancelledToast',{key:label}));
+ if(proceed)proceed();
+}
+export function openOrphanModal(orphan,info,proceed){
+ ui.orphanProceed=proceed||null;
+ const a=agentById(orphan.agentId),who=a?a.name:t('common.agentUpper'),key=orphan.featureKey||project().code;
+ const alive=!!info?.alive||info?.status==='running';
+ const actTs=Date.parse(info?.lastActivityAt||''),ageSec=Number.isFinite(actTs)?Math.max(0,Math.floor((Date.now()-actTs)/1000)):null;
+ const meta=[info?.pid?`PID ${info.pid}`:'',ageSec!=null?t('orphan.lastActivity',{secs:ageSec}):''].filter(Boolean).join(' · ');
+ const canReattach=orphan.kind!=='plan';
+ const body=`<p class="confirm-copy">${E(t(alive?'orphan.modalAliveBody':'orphan.modalDoneBody',{agent:who,key}))}</p>${meta?`<div class="notice warning" style="margin-top:12px">${icon('radio')}<span>${E(meta)}</span></div>`:''}`;
+ const footer=`${cancelButton()}<button class="btn ${alive?'danger':'ghost'}" data-action="orphan-cancel-start">${icon('stop')}${E(t(alive?'orphan.cancelAndStartBtn':'orphan.discardAndStartBtn'))}</button>${canReattach?`<button class="btn primary" data-action="orphan-reattach">${icon('radio')}${E(t(alive?'orphan.reattachBtn':'orphan.applyDoneBtn'))}</button>`:''}`;
+ showModal(E(t(alive?'orphan.modalAliveTitle':'orphan.modalDoneTitle')),`${project().code} / ${E(key)}`,body,footer,'narrow','orphan');
+}
+export async function probeOrphanBeforeStart(p,proceed){
+ const orphan=orphanOf(p);if(!orphan?.runId)return proceed?.();
+ let detail;
+ try{detail=await bridgeFetch(`/api/runs/${encodeURIComponent(orphan.runId)}`);}
+ catch(error){
+  if(error?.status===404){setOrphanRun(p.id,null);if(ui.lastRun?.runId===orphan.runId)setLastRun(null);return proceed?.();}
+  return toast(error?.message||t('bridge.err.streamDisconnected'),'error');
+ }
+ const info=detail?.run||{};
+ if(info.alive||info.status==='running'||(info.status==='done'&&orphan.kind!=='plan')){
+  return openOrphanModal(orphan,info,proceed);
+ }
+ setOrphanRun(p.id,null);if(ui.lastRun?.runId===orphan.runId)setLastRun(null);
+ return proceed?.();
+}
 export function stopRun(){
  if(!runner)return;clearTimeout(timer);stopSilenceWatch();setLastRun(null);const planning=['planning','awaiting'].includes(runner.phase);
  for(const id of [runner.runId,runner.planRunId])if(id)bridgeFetch(`/api/runs/${id}/cancel`,{method:'POST'}).catch(error=>toast(error.message,'error'));
@@ -559,7 +665,12 @@ export function openSpawn(agentId){
  const live=liveMode();
  showModal(t('spawn.title'),t(live?'spawn.subLive':'spawn.subDemo',{name:a.name}),`<form id="spawnForm"><div class="field"><label for="spawnFeature">${E(t('spawn.featureLabel',{name:a.name}))}</label><select id="spawnFeature" name="featureId">${candidates.map(f=>`<option value="${E(f.id)}">${E(f.key)} / ${E(f.title)}</option>`).join('')}</select></div><div class="notice warning">${icon('info')}${E(t('spawn.notice',{name:a.name,extra:live?t('spawn.noticeLive',{dir:projectDirLabel(),perm:runtime().permissionMode,model:runOptionsFor(a).model||t('spawn.defaultModel')}):t('spawn.noticeDemo')}))}</div><input type="hidden" name="agentId" value="${E(a.id)}"></form>`,cancelButton()+'<button class="btn primary" type="submit" form="spawnForm">'+icon('play')+E(t(live?'spawn.btnLive':'spawn.btnDemo'))+'</button>','narrow','spawn');
 }
-export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setLastRun(null);setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(t('log.spawnRequested',{agent:a.name,key:f.key}),'agent',a.id);roomPush({kind:'system',text:t('spawn.sysNote',{name:a.name,key:f.key})});openOpsChat();launchNext(f.id);}
+function runSpawn(fid,aid){
+ const p=project(),f=featureById(fid),a=agentById(aid);
+ if(!f||!a||!p.agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');
+ f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setLastRun(null);setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(t('log.spawnRequested',{agent:a.name,key:f.key}),'agent',a.id);roomPush({kind:'system',text:t('spawn.sysNote',{name:a.name,key:f.key})});openOpsChat();launchNext(f.id);
+}
+export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),fid=d.get('featureId'),aid=d.get('agentId'),p=project(),f=featureById(fid),a=agentById(aid);if(!f||!a||!p.agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');if(liveMode()&&orphanOf(p)){probeOrphanBeforeStart(p,()=>runSpawn(fid,aid));return;}runSpawn(fid,aid);}
 export function openReview(featureId){if(featureById(featureId))openOpsFeature(featureId);}
 // Check the latest route pass so an earlier live run followed by a demo rework does not count as real.
 export function hasRealDeliverable(f){

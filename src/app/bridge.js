@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { scopeLabel, t } from './i18n.js';
 import { agentEffort, setClaudeModels } from './models.js';
 import { roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
-import { DEFAULT_RUNTIME, agentById, featureById, isStreamSilent, log, normalizeRuntime, project, projectDirLabel, runner, save, silenceThresholdMs, silentDurationMs, sprintOf, squad, state, ui } from './state.js';
+import { DEFAULT_RUNTIME, agentById, featureById, isStreamSilent, log, normalizeRuntime, orphanOf, project, projectDirLabel, runner, save, silenceThresholdMs, silentDurationMs, sprintOf, squad, state, ui } from './state.js';
 import { dbSetupStatusHTML, emptyPanel, refreshFeatureModal, render, showModal, versionWhen } from './views.js';
 
 /* Claude Code bridge (server.js). The page talks to it only when it was served by the bridge. */
@@ -66,7 +66,7 @@ const streamWait=ms=>ms>0?new Promise(r=>setTimeout(r,ms)):Promise.resolve();
 export async function streamRun(runId,onEvent,opts={}){
  const maxRetries=Number.isInteger(opts.retries)?opts.retries:(Number.isInteger(ui.reconnectRetries)?ui.reconnectRetries:3);
  const baseDelay=Number.isFinite(opts.retryDelayMs)?opts.retryDelayMs:(Number.isFinite(ui.reconnectDelayMs)?ui.reconnectDelayMs:350);
- let lastSeq=0,exit=null,attempt=0,opened=false;
+ let lastSeq=Number.isInteger(opts.after)&&opts.after>0?opts.after:0,exit=null,attempt=0,opened=lastSeq>0;
  while(!exit){
   const q=lastSeq>0?`?after=${lastSeq}`:'';
   let res=null;
@@ -75,7 +75,7 @@ export async function streamRun(runId,onEvent,opts={}){
   if(!res||!res.ok||!res.body){
    if(!opened&&res&&res.status>=400&&res.status<500)throw Error(t('bridge.err.streamStart'));
    opts.onState?.('disconnected');
-   if(attempt>=maxRetries)return{type:'exit',status:'disconnected',disconnected:true,isError:false,result:'',error:t('bridge.err.streamDisconnected')};
+   if(attempt>=maxRetries)return{type:'exit',status:'disconnected',disconnected:true,isError:false,result:'',runId,lastSeq,error:t('bridge.err.streamDisconnected')};
    attempt++;await streamWait(baseDelay*attempt);continue;
   }
   opened=true;
@@ -92,7 +92,7 @@ export async function streamRun(runId,onEvent,opts={}){
      let evt;try{evt=JSON.parse(data);}catch{continue;}
      const parsedId=idLine?Number(idLine.slice(4)):NaN;
      lastSeq=Number.isInteger(parsedId)&&parsedId>lastSeq?parsedId:lastSeq+1;
-     opts.onActivity?.(evt);
+     opts.onActivity?.(evt,lastSeq);
      onEvent(evt);
      if(evt.type==='exit')exit=evt;
     }
@@ -100,10 +100,10 @@ export async function streamRun(runId,onEvent,opts={}){
   }catch{}
   if(exit)break;
   opts.onState?.('disconnected');
-  if(attempt>=maxRetries)return{type:'exit',status:'disconnected',disconnected:true,isError:false,result:'',error:t('bridge.err.streamDisconnected')};
+  if(attempt>=maxRetries)return{type:'exit',status:'disconnected',disconnected:true,isError:false,result:'',runId,lastSeq,error:t('bridge.err.streamDisconnected')};
   attempt++;await streamWait(baseDelay*attempt);
  }
- return exit;
+ return{...exit,lastSeq};
 }
 /* Stream silence watchdog: marks live runs as 'unknown' when no stream events arrive past silenceThresholdMs(),
    never cancelling or marking them 'error', and immediately restoring 'working' on the next stream event. */
@@ -136,7 +136,8 @@ export function stopSilenceWatch(){
 }
 export function bindStreamTracking(c,owner){
  return{
-  onActivity(){
+  onActivity(_evt,seq){
+   if(Number.isInteger(seq)&&seq>0)c.lastSeq=seq;
    const ts=Date.now(),wasC=c.streamState;
    c.lastActivityAt=ts;c.streamState='working';
    if(owner&&runner===owner){
@@ -252,6 +253,7 @@ export function consoleBadge(c,now=Date.now()){
 export function describeTool(block){const input=block.input||{};const hint=input.command||input.file_path||input.path||input.pattern||input.url||input.query||input.description||Object.values(input).find(v=>typeof v==='string')||'';return`${block.name}${hint?'  '+String(hint).replace(/\s+/g,' ').slice(0,160):''}`;}
 export function handleRunEvent(c,evt){
  if(evt.type==='bridge'&&evt.subtype==='spawned')consoleLine(c,'cmd',`$ claude ${evt.args.join(' ')}\n  cwd: ${evt.cwd} / pid ${evt.pid}`);
+ else if(evt.type==='bridge'&&evt.subtype==='dropped')consoleLine(c,'warn',t('console.evtDropped',{count:evt.dropped}));
  else if(evt.type==='bridge')consoleLine(c,'warn',evt.subtype==='timeout'?t('console.evtTimeout',{sec:evt.timeoutSec}):t('console.evtCancel'));
  else if(evt.type==='system'&&evt.subtype==='init'){c.sessionId=evt.session_id;consoleLine(c,'sys',t('console.evtInit',{id:evt.session_id,model:evt.model||'?',perm:evt.permissionMode||'?',tools:evt.tools?.length??0}));}
  else if(evt.type==='assistant')for(const b of evt.message?.content||[]){if(b.type==='text'&&b.text.trim())consoleLine(c,'text',b.text);else if(b.type==='tool_use')consoleLine(c,'tool',describeTool(b));}
@@ -275,10 +277,15 @@ export function refreshConsole(){
  root.innerHTML=ui.consoleHistory?consoleHistoryHTML(ui.consoleHistory):consoleHTML(ui.consoles.find(c=>c.id===ui.consoleId)||ui.consoles.at(-1));
  const next=$('#consoleLines');if(next&&stick)next.scrollTop=next.scrollHeight;
  const cancel=$('.modal-footer [data-action=stop]');if(cancel)cancel.hidden=!runner;
+ const orph=!runner?orphanOf():null;
+ const reBtn=$('.modal-footer [data-action=run-reattach]'),caBtn=$('.modal-footer [data-action=run-cancel-orphan]');
+ if(reBtn)reBtn.hidden=!orph||orph.kind==='plan';
+ if(caBtn)caBtn.hidden=!orph;
 }
 export function openConsole(consoleId){
  if(consoleId)ui.consoleId=consoleId;ui.consoleHistory=null;
- showModal(t('console.title'),project().code+' / claude -p / STREAM-JSON',`<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN?`<button class="btn ghost sm" data-action="console-history">${icon('clock')}${E(t('console.history'))}</button>`:''}<button class="btn ghost sm" data-action="logs">${icon('radio')}${E(t('console.logs'))}</button></div></div><div id="consoleRoot"></div>`,`<span class="footer-note">${E(liveMode()?t('console.footerLive',{dir:projectDirLabel()}):t('console.footerOff'))}</span><span class="grow"></span><button class="btn danger" data-action="stop" ${runner?'':'hidden'}>${icon('stop')}${E(t('console.stop'))}</button>`,'wide','console');
+ const orph=!runner?orphanOf():null;
+ showModal(t('console.title'),project().code+' / claude -p / STREAM-JSON',`<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN?`<button class="btn ghost sm" data-action="console-history">${icon('clock')}${E(t('console.history'))}</button>`:''}<button class="btn ghost sm" data-action="logs">${icon('radio')}${E(t('console.logs'))}</button></div></div><div id="consoleRoot"></div>`,`<span class="footer-note">${E(liveMode()?t('console.footerLive',{dir:projectDirLabel()}):t('console.footerOff'))}</span><span class="grow"></span><button class="btn ghost" data-action="run-cancel-orphan" ${orph?'':'hidden'}>${icon('stop')}${E(t('orphan.cancelBtn'))}</button><button class="btn primary" data-action="run-reattach" ${orph&&orph.kind!=='plan'?'':'hidden'}>${icon('radio')}${E(t('orphan.reattachBtn'))}</button><button class="btn danger" data-action="stop" ${runner?'':'hidden'}>${icon('stop')}${E(t('console.stop'))}</button>`,'wide','console');
  refreshConsole();
 }
 /* Run history from the bridge database: this operation's earlier runs (also from before a restart) replay into a console. */
@@ -325,13 +332,13 @@ export async function executeLiveStep(f,a,p,owner){
  if(runner!==owner){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return{cancelled:true};}
  const now=Date.now();
  owner.runId=started.runId;owner.lastActivityAt=now;owner.streamState='working';
- const c=newConsole({runId:started.runId,agentId:a.id,featureId:f.id,lastActivityAt:now,streamState:'working'});
+ const c=newConsole({runId:started.runId,agentId:a.id,featureId:f.id,lastActivityAt:now,streamState:'working',lastSeq:0});
  startSilenceWatch();
  log(t('log.claudeStepStarted',{name:a.name,key:f.key,model:options.model||t('bridge.preview.defaultModel'),perm:options.permissionMode}),'agent',a.id,p);p.logs.at(-1).simulated=false;save();render();refreshFeatureModal();refreshConsole();
  try{
   const exit=await streamRun(started.runId,evt=>{handleRunEvent(c,evt);if(runner===owner)roomEvent(ctx,evt);},bindStreamTracking(c,owner));
-  if(exit.disconnected){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',t('console.evtDisconnected',{error:exit.error||t('bridge.err.streamDisconnected')}));}
+  if(exit.disconnected){exit.runId=started.runId;exit.lastSeq=exit.lastSeq||c.lastSeq||0;c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',t('console.evtDisconnected',{error:exit.error||t('bridge.err.streamDisconnected')}));}
   exit.room=ctx;return exit;
- }catch(error){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',error.message);return{disconnected:true,status:'disconnected',error:error.message,room:ctx};}
+ }catch(error){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',error.message);return{disconnected:true,status:'disconnected',runId:started.runId,lastSeq:c.lastSeq||0,error:error.message,room:ctx};}
  finally{if(owner.runId===started.runId)owner.runId=null;if(!runner||(!runner.runId&&!runner.planRunId))stopSilenceWatch();ctx.calls.forEach(id=>roomCalling.delete(id));roomChrome();}
 }

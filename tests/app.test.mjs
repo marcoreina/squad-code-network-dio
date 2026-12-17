@@ -231,6 +231,8 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       silentDurationMs,
       isStreamSilent,
       setLastRun,
+      orphanOf,
+      setOrphanRun,
       checkStreamSilence,
       stopSilenceWatch,
       consoleState,
@@ -244,7 +246,11 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       officeOps,
       roomStatus,
       liveStep,
+      startRun,
       stopRun,
+      reattachRun,
+      cancelOrphanedRun,
+      probeOrphanBeforeStart,
       homeRunHTML,
       render,
       getState: () => state,
@@ -1390,6 +1396,160 @@ test('streamRun reconnects with ?after= without duplicating events, and liveStep
   assert.equal(f.outputs.at(-1).error, true);
   assert.match(f.outputs.at(-1).text, /claude exited with code 1/);
 });
+
+test('disconnected liveStep tracks orphaned run, guards startRun while alive, supports re-attach via ?after= and cancel-and-start, and logs dropped events', async () => {
+  const enc = new TextEncoder();
+  const sseFrame = (seq, obj) => enc.encode(`id: ${seq}\ndata: ${JSON.stringify(obj)}\n\n`);
+  const calls = [];
+  let runSeq = 0;
+  let orphan1Phase = 'drop'; // 'drop' -> 'finish'
+  const runStates = {
+    'run-orphan-1': { id: 'run-orphan-1', status: 'running', alive: true, pid: 701, lastActivityAt: new Date().toISOString() },
+    'run-orphan-2': { id: 'run-orphan-2', status: 'running', alive: true, pid: 702, lastActivityAt: new Date().toISOString() },
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+    if (url.startsWith('/api/health')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, claudeVersion: '2.1.0' }) };
+    }
+    if (url === '/api/runs' && init.method === 'POST') {
+      runSeq++;
+      const runId = runSeq === 1 ? 'run-orphan-1' : runSeq === 2 ? 'run-orphan-2' : `run-fresh-${runSeq}`;
+      return { ok: true, status: 201, json: async () => ({ ok: true, runId }) };
+    }
+    if (url === '/api/runs/run-orphan-1' && (!init.method || init.method === 'GET')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, run: runStates['run-orphan-1'] }) };
+    }
+    if (url === '/api/runs/run-orphan-2' && (!init.method || init.method === 'GET')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, run: runStates['run-orphan-2'] }) };
+    }
+    if (url === '/api/runs/run-orphan-2/cancel' && init.method === 'POST') {
+      runStates['run-orphan-2'].status = 'cancelled';
+      runStates['run-orphan-2'].alive = false;
+      return { ok: true, status: 200, json: async () => ({ ok: true, status: 'cancelled' }) };
+    }
+    if (url.startsWith('/api/runs/run-orphan-1/events')) {
+      if (orphan1Phase === 'drop') {
+        if (url.includes('after=')) throw new Error('network down');
+        const body = new ReadableStream({
+          start(c) {
+            c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 701, cwd: '/tmp/op', args: ['-p'] }));
+            c.enqueue(sseFrame(2, { type: 'assistant', message: { content: [{ type: 'text', text: 'partial work before drop' }] } }));
+            c.close();
+          },
+        });
+        return { ok: true, status: 200, body };
+      }
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(4, { type: 'bridge', subtype: 'dropped', dropped: 2, fromSeq: 3, toSeq: 4 }));
+          c.enqueue(sseFrame(5, { type: 'assistant', message: { content: [{ type: 'text', text: 'resumed work after reattach' }] } }));
+          c.enqueue(sseFrame(6, { type: 'exit', status: 'done', code: 0, isError: false, result: 'complete deliverable from reattached run', costUsd: 0.008, durationMs: 1500, numTurns: 2 }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    if (url.startsWith('/api/runs/run-orphan-2/events')) {
+      if (url.includes('after=')) throw new Error('network down');
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 702, cwd: '/tmp/op', args: ['-p'] }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    if (url.startsWith('/api/runs/run-fresh-3/events')) {
+      const planJson = 'Plan ready.\n```json\n{"plan":[{"feature":"F03","route":["FORGE"],"briefs":{"FORGE":"Implement endpoint"}}]}\n```';
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'exit', status: 'done', code: 0, isError: false, result: planJson, costUsd: 0.001, durationMs: 100, numTurns: 1 }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const app = loadApp({ bridgeToken: 'tok-orphan', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  state.settings.runtime.mode = 'claude';
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0' };
+  ui.reconnectRetries = 1;
+  ui.reconnectDelayMs = 0;
+
+  const p = state.projects[0];
+  const po = state.agents.find(a => a.role === 'po');
+  const backend = state.agents.find(a => a.role === 'backend');
+  const pendingFeatures = p.features.filter(x => !x.setup && x.status !== 'done');
+  const f = pendingFeatures[0];
+  f.route = [po.id, backend.id];
+  f.status = 'running';
+  f.step = 1;
+  f.currentAgentId = backend.id;
+
+  // 1) Disconnect mid-step: orphan is recorded with runId + lastSeq=2, UI offers Re-attach and Cancel orphaned run
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, single: true, kind: 'feature', label: f.key, sprintId: f.sprintId, roomSeq: 0 });
+  await app.liveStep(f, backend);
+
+  const orphan = app.orphanOf(p);
+  assert.ok(orphan);
+  assert.equal(orphan.runId, 'run-orphan-1');
+  assert.equal(orphan.lastSeq, 2);
+  assert.equal(orphan.step, 1);
+  assert.equal(app.runStateOf(p), 'disconnected');
+  assert.match(app.homeRunHTML(), /data-action="run-reattach"/);
+  assert.match(app.homeRunHTML(), /data-action="run-cancel-orphan"/);
+
+  // 2) Attempting to start a new run while orphan is alive on the bridge blocks and opens the orphan modal
+  app.startRun({ featureId: f.id });
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.getRunner(), null, 'must not spawn a duplicate run while orphaned process is still alive');
+  assert.equal(ui.modal, 'orphan');
+  assert.match(app.getElement('modalRoot').innerHTML, /PID 701/);
+  assert.match(app.getElement('modalRoot').innerHTML, /data-action="orphan-reattach"/);
+  assert.match(app.getElement('modalRoot').innerHTML, /data-action="orphan-cancel-start"/);
+
+  // 3) Re-attach resumes from ?after=2, records dropped-events warning, finishes the step, and advances f to review
+  orphan1Phase = 'finish';
+  await app.reattachRun();
+  assert.ok(calls.includes('GET /api/runs/run-orphan-1/events?after=2'));
+  assert.equal(app.orphanOf(p), null);
+  assert.equal(f.status, 'review');
+  assert.equal(f.outputs.at(-1).text, 'complete deliverable from reattached run');
+  const c1 = ui.consoles.find(c => c.id === 'run-orphan-1');
+  assert.ok(c1.lines.some(l => /trimmed 2 older event/.test(l.text)), 'console surfaces MAX_EVENTS dropped notice');
+
+  // 4) Cancel-and-start path: disconnect a second run, guard startRun, then cancel orphan and start fresh
+  const f2 = pendingFeatures[1] || f;
+  f2.key = 'F03';
+  f2.dependencies = p.features.filter(x => x.setup).map(x => x.id);
+  f2.route = [backend.id];
+  f2.status = 'running';
+  f2.step = 0;
+  f2.currentAgentId = backend.id;
+  app.setRunnerState({ featureId: f2.id, phase: 'running', paused: false, single: true, kind: 'feature', label: f2.key, sprintId: f2.sprintId, roomSeq: 0 });
+  await app.liveStep(f2, backend);
+  assert.equal(app.orphanOf(p)?.runId, 'run-orphan-2');
+
+  app.startRun({ featureId: f2.id });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ui.modal, 'orphan');
+
+  await app.cancelOrphanedRun(true);
+  for (let i = 0; i < 10 && app.getRunner()?.phase === 'planning'; i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.ok(calls.includes('POST /api/runs/run-orphan-2/cancel'));
+  assert.equal(app.orphanOf(p), null);
+  assert.equal(ui.consoles.find(c => c.id === 'run-orphan-2').status, 'cancelled');
+  assert.equal(app.getRunner()?.phase, 'awaiting', 'fresh commander plan started after cancelling orphaned run');
+});
+
 
 
 

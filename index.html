@@ -13918,12 +13918,32 @@ vFcT = position.y + 0.5;
     "log.sentForReview": "{key} sent for human review. No deliverable was auto-approved.",
     "log.stepFailed": "{agent} failed on {key}: {error}. Feature returned to Ready.",
     "log.stepDisconnected": "Bridge connection lost while {agent} ran {key}: {error}. Returned to Ready without failure record.",
+    "log.stepReattached": "{agent} re-attached to live bridge run on {key}.",
+    "log.orphanCancelled": "Orphaned bridge run for {key} cancelled.",
     "log.stepCompleted": "{agent} completed step for {key}{cost}.",
     "log.planCancelled": "Plan cancelled by operator. No feature was modified.",
     "log.runStopped": "Operation stopped by operator. Interrupted feature returned to Ready.",
     "log.spawnRequested": "Individual spawn of {agent} requested for {key}.",
     "log.featureApproved": "{key}: delivery approved by operator.",
     "log.featureRework": "{key}: changes requested by operator{notes}.",
+    "console.evtDropped": "Bridge trimmed {count} older event(s) from memory before reconnect.",
+    "console.evtReattached": "Re-attaching to live stream after event #{seq}...",
+    "orphan.reattachBtn": "Re-attach",
+    "orphan.cancelBtn": "Cancel orphaned run",
+    "orphan.reattachUpper": "RE-ATTACH TO RUN",
+    "orphan.cancelUpper": "CANCEL ORPHANED RUN",
+    "orphan.applyDoneBtn": "Apply finished run",
+    "orphan.cancelAndStartBtn": "Cancel orphaned run & start",
+    "orphan.discardAndStartBtn": "Discard & start fresh",
+    "orphan.modalAliveTitle": "Orphaned run still active",
+    "orphan.modalAliveBody": "{agent} is still running {key} on the bridge after the stream disconnected. Re-attach to keep its progress or cancel the orphaned process before starting a new run in this project folder.",
+    "orphan.modalDoneTitle": "Disconnected run finished on bridge",
+    "orphan.modalDoneBody": "{agent} finished {key} on the bridge while the stream was disconnected. Apply the completed result or discard it to start a new run.",
+    "orphan.lastActivity": "Last activity {secs}s ago",
+    "orphan.notFoundToast": "The disconnected run is no longer available on the bridge.",
+    "orphan.cancelledToast": "Orphaned run for {key} cancelled.",
+    "room.stepReattachedSys": "Re-attached to {agent} on {key}. Resuming live stream.",
+    "room.orphanCancelledSys": "Orphaned bridge process for {key} cancelled.",
     // Prompts: conventions header, step execution, commander planning, called colleagues, SOUL, co-writing, Agent Teams, agent chat
     "prompt.convHeader": "# Conventions and best practices (mandatory)\nFollow this guide in all code, naming, structure, tests, and deliverables for this step. If the repository already follows a different convention, follow the repository convention and note the divergence in your delivery.",
     "prompt.step.opTitle": "# Operation {code}: {name}",
@@ -15968,12 +15988,32 @@ vFcT = position.y + 0.5;
     "log.sentForReview": "{key} enviada para revisão humana. Nenhuma entrega foi aprovada automaticamente.",
     "log.stepFailed": "{agent} falhou em {key}: {error}. A feature voltou para Prontas.",
     "log.stepDisconnected": "Conexão com o bridge perdida enquanto {agent} executava {key}: {error}. Voltou para Prontas sem registro de falha.",
+    "log.stepReattached": "{agent} reconectado ao run ao vivo no bridge em {key}.",
+    "log.orphanCancelled": "Run órfão no bridge para {key} cancelado.",
     "log.stepCompleted": "{agent} concluiu a etapa de {key}{cost}.",
     "log.planCancelled": "Plano cancelado pelo operador. Nenhuma feature foi alterada.",
     "log.runStopped": "Operação encerrada pelo operador. A feature interrompida voltou para Prontas.",
     "log.spawnRequested": "Spawn individual de {agent} solicitado para {key}.",
     "log.featureApproved": "{key}: entrega aprovada pelo operador.",
     "log.featureRework": "{key}: ajustes solicitados pelo operador{notes}.",
+    "console.evtDropped": "O bridge descartou {count} evento(s) antigo(s) da memória antes da reconexão.",
+    "console.evtReattached": "Reconectando ao stream ao vivo após o evento #{seq}...",
+    "orphan.reattachBtn": "Reconectar",
+    "orphan.cancelBtn": "Cancelar run órfão",
+    "orphan.reattachUpper": "RECONECTAR AO RUN",
+    "orphan.cancelUpper": "CANCELAR RUN ÓRFÃO",
+    "orphan.applyDoneBtn": "Aplicar run concluído",
+    "orphan.cancelAndStartBtn": "Cancelar órfão e iniciar",
+    "orphan.discardAndStartBtn": "Descartar e iniciar novo",
+    "orphan.modalAliveTitle": "Run órfão ainda em execução",
+    "orphan.modalAliveBody": "{agent} ainda está executando {key} no bridge após a queda do stream. Reconecte para acompanhar o progresso ou cancele o processo órfão antes de iniciar um novo run na pasta deste projeto.",
+    "orphan.modalDoneTitle": "Run desconectado concluiu no bridge",
+    "orphan.modalDoneBody": "{agent} concluiu {key} no bridge enquanto o stream estava desconectado. Aplique o resultado concluído ou descarte-o para iniciar um novo run.",
+    "orphan.lastActivity": "Última atividade há {secs}s",
+    "orphan.notFoundToast": "O run desconectado não está mais disponível no bridge.",
+    "orphan.cancelledToast": "Run órfão de {key} cancelado.",
+    "room.stepReattachedSys": "Reconectado a {agent} em {key}. Retomando stream ao vivo.",
+    "room.orphanCancelledSys": "Processo órfão no bridge para {key} cancelado.",
     // Prompts: conventions header, step execution, commander planning, called colleagues, SOUL, co-writing, Agent Teams, agent chat
     "prompt.convHeader": "# Convenções e boas práticas (obrigatório)\nSiga este guia em todo código, nome, estrutura, teste e entrega desta etapa. Se o repositório já tiver um padrão diferente, siga o padrão do repositório e registre a divergência na entrega.",
     "prompt.step.opTitle": "# Operação {code}: {name}",
@@ -16724,7 +16764,8 @@ vFcT = position.y + 0.5;
       el.dataset.shape = shape;
     });
     const runActor = activeAgent() || (runner && ["planning", "awaiting"].includes(runner.phase) ? p.commanderId : "");
-    MapNetwork.set({ running: { id: runActor || "", lastAgentId: !runner && ui.lastRun?.projectId === p.id ? ui.lastRun.agentId || "" : "", paused: !!runner?.paused, phase: runner?.phase || "", state: runStateOf(p) }, ops: officeMark(officeOps()), agents: team, links: nodeLinks(), selected: profileDismissed() ? "" : ui.selectedId, handoffMode: ui.view === "handoffs", paused: ["home", "projects", "squads"].includes(ui.view), cityShape: state.settings.cityShape, mapQuality: state.settings.mapQuality, motion: state.settings.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches });
+    const postActor = !runner ? orphanOf(p)?.agentId || (ui.lastRun?.projectId === p.id ? ui.lastRun.agentId : "") : "";
+    MapNetwork.set({ running: { id: runActor || "", lastAgentId: postActor || "", paused: !!runner?.paused, phase: runner?.phase || "", state: runStateOf(p) }, ops: officeMark(officeOps()), agents: team, links: nodeLinks(), selected: profileDismissed() ? "" : ui.selectedId, handoffMode: ui.view === "handoffs", paused: ["home", "projects", "squads"].includes(ui.view), cityShape: state.settings.cityShape, mapQuality: state.settings.mapQuality, motion: state.settings.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches });
     updateStorage();
     roomChrome();
   }
@@ -16740,12 +16781,12 @@ vFcT = position.y + 0.5;
       return;
     }
     const busy = activeAgent() === a.id, f = activeFeature(), assigned = p.features.filter((f2) => f2.route.includes(a.id) && f2.status !== "done"), cs = currentSprint(p), hasPlan = (cs ? sprintFeatures(cs, p) : p.features).some((f2) => ["ready", "blocked"].includes(f2.status));
-    const ast = agentRunState(a, p, f), secs = Math.max(1, Math.floor(silentDurationMs(runner?.lastActivityAt) / 1e3));
+    const ast = agentRunState(a, p, f), secs = Math.max(1, Math.floor(silentDurationMs(runner?.lastActivityAt) / 1e3)), orph = !runner ? orphanOf(p) : null;
     const stateText = ast === "disconnected" ? t("hud.stateDisconnected") : ast === "unknown" ? t("hud.stateUnknown", { secs }) : ast === "error" ? t("hud.stateError") : ast === "waiting" ? runner?.phase === "awaiting" && a.id === p.commanderId ? t("hud.stateAwaiting") : runner?.paused ? t(runner.inFlight ? "hud.statePausing" : "hud.statePaused") : busy ? t("hud.stateWaitingCall") : t("hud.stateQueued") : ast === "working" ? runner?.phase === "planning" && a.id === p.commanderId ? t("hud.statePlanning") : t(liveMode() ? "hud.stateLive" : "hud.stateDemo") : ast === "done" ? t("hud.stateDone") : t("hud.stateReady");
     $("#rightHud").innerHTML = `<div class="section-cap"><span>${E(t("hud.agentProfile"))}</span><button class="icon-button small" data-action="agent-edit" data-id="${E(a.id)}" aria-label="${E(t("hud.editAgentAria"))}">${icon("edit")}</button></div><div class="identity"><div class="identity-portrait"><img src="${portrait(a)}" alt="${E(t("hud.portraitAlt", { name: a.name }))}"></div><div class="grow"><div class="identity-name">${E(a.name)}</div><span class="identity-role">${E(roleLabel(a))}</span><div class="identity-id">${roleShort(a)} // ${pad(state.agents.indexOf(a) + 1)} / AGENT</div></div></div><p class="agent-description">${E(a.description)}</p><dl>${(() => {
       const x = agentEffort(a), g = !!runtime().model;
       return `<div class="data-pair"><dt>${E(t("hud.modelLabel"))}</dt><dd>CLAUDE / ${E(modelLabel(x.model || a.model))}${g ? ` · ${E(t("common.globalUpper"))}` : ""}</dd></div><div class="data-pair"><dt>${E(t("hud.effortLabel"))}</dt><dd>${x.source === "none" ? "N/A" : x.effort ? E(x.effort.toUpperCase()) + (x.source === "global" ? ` · ${E(t("common.globalUpper"))}` : "") : E(t("common.defaultUpper"))}</dd></div>`;
-    })()}<div class="data-pair ${ast !== "idle" ? `active state-${ast}` : ""}" data-state="${ast}"><dt>${E(t("hud.stateLabel"))}</dt><dd>${E(stateText)}</dd></div><div class="data-pair"><dt>${E(t("hud.assignedLabel"))}</dt><dd>${pad(assigned.length)}</dd></div><div class="data-pair"><dt>${E(t("hud.stageLabel"))}</dt><dd>${E(stageLabel(a.productionStage).toUpperCase())}</dd></div></dl><div class="tool-tags">${a.tools.map((tool) => `<span class="tag">${E(tool.toUpperCase())}</span>`).join("")}</div><div class="profile-actions"><button class="action-text" data-action="squad-studio">${icon("squad")} SQUADS</button><button class="action-text" data-action="spawn" data-id="${E(a.id)}" title="${E(t("hud.spawnTip", { mode: liveMode() ? " (claude -p)" : " (demo)" }))}" aria-label="${E(t("hud.spawnAria"))}">${icon("play")}</button></div><section class="mission-block"><div class="between"><div class="eyebrow">${E(t(busy ? "hud.currentMission" : "hud.nextAssignment"))}</div><button class="icon-button small" data-action="features" aria-label="${E(t("hud.viewAllFeaturesAria"))}">${icon("board")}</button></div>${busy ? `<h3 class="mission-title">${E(f.key)} / ${E(f.title)}</h3><div class="mission-sub">${E(t("hud.stepOf", { step: f.step + 1, total: f.route.length }))} <span class="cyan">//</span> ${liveMode() ? "CLAUDE -P" : E(t("hud.simulation"))}</div>` : assigned.length ? `<h3 class="mission-title">${E(assigned[0].key)} / ${E(assigned[0].title)}</h3><div class="mission-sub">${E(statusLabel(assigned[0].status).toUpperCase())} // ${E(assigned[0].priority)}</div>` : `<div class="mission-empty">${icon("clock")}${t("hud.awaitingDist")}</div>`}</section><button class="primary-action" data-action="distribute" ${runner ? "disabled" : ""}>${E(t("hud.distribute"))} ${icon("flow")}</button><button class="secondary-action ${runner ? "run-active" : ""}" data-action="run">${runner ? E(runControl().label.toUpperCase()) : `${E(t(hasPlan ? "hud.startSprint" : "hud.planSprint"))} ${E((cs?.name || "sprint").toUpperCase())} / ${liveMode() ? "CLAUDE" : "DEMO"}`} ${icon(runner ? runControl().icon : "play")}</button>${runner ? `<button class="secondary-action" data-action="stop">${E(t(liveMode() ? "hud.stopLive" : "hud.stopDemo"))} ${icon("stop")}</button>` : ""}${runner || roomOf().messages.length ? `<button class="secondary-action" data-action="room">${E(t("hud.opsChat"))} ${icon("chat")}</button>` : ""}${ui.consoles.length ? `<button class="secondary-action" data-action="console">${E(t("hud.liveConsole"))} ${icon("terminal")}</button>` : ""}${liveMode() ? "" : `<div class="demo-note">${E(t("hud.demoNote"))}</div>`}`;
+    })()}<div class="data-pair ${ast !== "idle" ? `active state-${ast}` : ""}" data-state="${ast}"><dt>${E(t("hud.stateLabel"))}</dt><dd>${E(stateText)}</dd></div><div class="data-pair"><dt>${E(t("hud.assignedLabel"))}</dt><dd>${pad(assigned.length)}</dd></div><div class="data-pair"><dt>${E(t("hud.stageLabel"))}</dt><dd>${E(stageLabel(a.productionStage).toUpperCase())}</dd></div></dl><div class="tool-tags">${a.tools.map((tool) => `<span class="tag">${E(tool.toUpperCase())}</span>`).join("")}</div><div class="profile-actions"><button class="action-text" data-action="squad-studio">${icon("squad")} SQUADS</button><button class="action-text" data-action="spawn" data-id="${E(a.id)}" title="${E(t("hud.spawnTip", { mode: liveMode() ? " (claude -p)" : " (demo)" }))}" aria-label="${E(t("hud.spawnAria"))}">${icon("play")}</button></div><section class="mission-block"><div class="between"><div class="eyebrow">${E(t(busy ? "hud.currentMission" : "hud.nextAssignment"))}</div><button class="icon-button small" data-action="features" aria-label="${E(t("hud.viewAllFeaturesAria"))}">${icon("board")}</button></div>${busy ? `<h3 class="mission-title">${E(f.key)} / ${E(f.title)}</h3><div class="mission-sub">${E(t("hud.stepOf", { step: f.step + 1, total: f.route.length }))} <span class="cyan">//</span> ${liveMode() ? "CLAUDE -P" : E(t("hud.simulation"))}</div>` : assigned.length ? `<h3 class="mission-title">${E(assigned[0].key)} / ${E(assigned[0].title)}</h3><div class="mission-sub">${E(statusLabel(assigned[0].status).toUpperCase())} // ${E(assigned[0].priority)}</div>` : `<div class="mission-empty">${icon("clock")}${t("hud.awaitingDist")}</div>`}</section>${orph ? `${orph.kind !== "plan" ? `<button class="secondary-action run-active" data-action="run-reattach">${E(t("orphan.reattachUpper"))} ${icon("radio")}</button>` : ""}<button class="secondary-action" data-action="run-cancel-orphan">${E(t("orphan.cancelUpper"))} ${icon("stop")}</button>` : ""}<button class="primary-action" data-action="distribute" ${runner ? "disabled" : ""}>${E(t("hud.distribute"))} ${icon("flow")}</button><button class="secondary-action ${runner ? "run-active" : ""}" data-action="run">${runner ? E(runControl().label.toUpperCase()) : `${E(t(hasPlan ? "hud.startSprint" : "hud.planSprint"))} ${E((cs?.name || "sprint").toUpperCase())} / ${liveMode() ? "CLAUDE" : "DEMO"}`} ${icon(runner ? runControl().icon : "play")}</button>${runner ? `<button class="secondary-action" data-action="stop">${E(t(liveMode() ? "hud.stopLive" : "hud.stopDemo"))} ${icon("stop")}</button>` : ""}${runner || roomOf().messages.length ? `<button class="secondary-action" data-action="room">${E(t("hud.opsChat"))} ${icon("chat")}</button>` : ""}${ui.consoles.length ? `<button class="secondary-action" data-action="console">${E(t("hud.liveConsole"))} ${icon("terminal")}</button>` : ""}${liveMode() ? "" : `<div class="demo-note">${E(t("hud.demoNote"))}</div>`}`;
     if (ui.view === "handoffs" && a) {
       const primary = $("#rightHud .primary-action");
       if (primary) primary.insertAdjacentHTML("beforebegin", `<button class="secondary-action" data-action="handoff-new" ${runner ? "disabled" : ""}>${E(t("hud.configHandoff"))} ${icon("flow")}</button><button class="secondary-action" data-action="handoff-history">${E(t("hud.handoffHistory", { count: pad(p.handoffs.length) }))} ${icon("clock")}</button>`);
@@ -16815,6 +16856,7 @@ vFcT = position.y + 0.5;
     ui.draft = null;
     ui.pendingPlan = null;
     ui.confirm = null;
+    ui.orphanProceed = null;
     if (focus?.isConnected) focus.focus({ preventScroll: true });
   }
   function showModal(title, subtitle, body, footer = "", size = "", kind = "other") {
@@ -17717,10 +17759,11 @@ vFcT = position.y + 0.5;
     if (!runner) {
       const cs = currentSprint(p), fs = cs ? sprintFeatures(cs, p) : [], ready = fs.some((f2) => f2.status === "ready" && f2.route.length && depsReady(f2, p)), plan = !ready && fs.some((f2) => f2.status === "backlog"), name = cs?.name || "sprint";
       const cta = `<button class="btn ${ready ? "primary" : "ghost"} sm" data-action="${ready || plan ? "run" : "features"}">${icon(ready ? "play" : plan ? "flow" : "layers")}${ready ? `${E(t(liveMode() ? "home.runLivePrefix" : "home.runDemoPrefix"))} ${E(name)}` : plan ? `${E(t("home.planPrefix"))} ${E(name)}` : E(t("home.viewSprints"))}</button>`;
-      const last = ui.lastRun?.projectId === p.id ? ui.lastRun : null;
+      const orph = orphanOf(p), last = orph || (ui.lastRun?.projectId === p.id ? ui.lastRun : null);
       if (last && ["error", "disconnected", "done"].includes(last.state)) {
         const la = agentById(last.agentId), lf = featureById(last.featureId), stLbl = t(last.state === "error" ? "home.stateError" : last.state === "disconnected" ? "home.stateDisconnected" : "home.stateDone");
-        return `<div class="home-run idle state-${last.state}" data-state="${last.state}">${la ? `<img src="${portrait(la)}" alt="">` : icon(last.state === "done" ? "check" : "radio")}<div class="grow"><span class="eyebrow">${E(stLbl)} / ${last.simulated ? "DEMO" : "CLAUDE CODE"}</span><strong>${lf ? `${E(lf.key)} / ${E(lf.title)}` : E(p.name)}</strong><span>${E(last.message || (la ? `${la.name} / ${roleLabel(la)}` : `${p.name} / ${name}`))}</span></div><div class="flex wrap">${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}${cta}</div></div>`;
+        const orphBtns = orph ? `${orph.kind !== "plan" ? `<button class="btn primary sm" data-action="run-reattach">${icon("radio")}${E(t("orphan.reattachBtn"))}</button>` : ""}<button class="btn ghost sm" data-action="run-cancel-orphan">${icon("stop")}${E(t("orphan.cancelBtn"))}</button>` : "";
+        return `<div class="home-run idle state-${last.state}" data-state="${last.state}">${la ? `<img src="${portrait(la)}" alt="">` : icon(last.state === "done" ? "check" : "radio")}<div class="grow"><span class="eyebrow">${E(stLbl)} / ${last.simulated ? "DEMO" : "CLAUDE CODE"}</span><strong>${lf ? `${E(lf.key)} / ${E(lf.title)}` : E(p.name)}</strong><span>${E(last.message || (la ? `${la.name} / ${roleLabel(la)}` : `${p.name} / ${name}`))}</span></div><div class="flex wrap">${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}${orphBtns}${orph ? "" : cta}</div></div>`;
       }
       return `<div class="home-run idle state-${rst}" data-state="${rst}">${icon("clock")}<div class="grow"><strong>${E(t("home.noRun"))}</strong><span>${E(p.name)} / ${E(name)}: ${E(t(ready ? "home.runReady" : plan ? "home.runPlan" : fs.length && fs.every((f2) => f2.status === "done") ? "home.runAllDone" : "home.runWaiting"))}</span></div>${cta}</div>`;
     }
@@ -20484,6 +20527,7 @@ ${task}` : "",
       if ((runner.runId || runner.planRunId) && (runner.streamState === "unknown" || isStreamSilent(runner.lastActivityAt, now))) return "unknown";
       return "working";
     }
+    if (orphanOf(p)) return "disconnected";
     if (ui.lastRun && ui.lastRun.projectId === p?.id && RUN_STATES.includes(ui.lastRun.state)) return ui.lastRun.state;
     if (p?.features?.some((f) => f.status === "review")) return "waiting";
     if (p?.features?.length && p.features.every((f) => f.status === "done")) return "done";
@@ -20508,6 +20552,7 @@ ${task}` : "",
       if (f && f.route.indexOf(a.id) > f.step) return "waiting";
       return "idle";
     }
+    if (orphanOf(p)?.agentId === a.id) return "disconnected";
     if (ui.lastRun && ui.lastRun.projectId === p?.id && ui.lastRun.agentId === a.id && ["done", "error", "disconnected"].includes(ui.lastRun.state)) return ui.lastRun.state;
     return "idle";
   }
@@ -20540,6 +20585,7 @@ ${task}` : "",
       if (a.id === p.commanderId) return ["plan", t("room.crew.coord")];
       return ["idle", t("room.crew.idle")];
     }
+    if (orphanOf(p)?.agentId === a.id) return ["disconnected", t("room.crew.disconnected")];
     if (ui.lastRun && ui.lastRun.projectId === p?.id && ui.lastRun.agentId === a.id) {
       if (ui.lastRun.state === "error") return ["error", t("room.crew.error")];
       if (ui.lastRun.state === "disconnected") return ["disconnected", t("room.crew.disconnected")];
@@ -20556,6 +20602,7 @@ ${task}` : "",
   }
   function roomStatus(p = project(), now = Date.now()) {
     if (!runner) {
+      if (orphanOf(p)) return t("room.status.disconnectedIdle");
       if (ui.lastRun && ui.lastRun.projectId === p?.id) {
         if (ui.lastRun.state === "error") return t("room.status.error", { key: ui.lastRun.featureKey || p?.code || "" });
         if (ui.lastRun.state === "disconnected") return t("room.status.disconnectedIdle");
@@ -20575,8 +20622,8 @@ ${task}` : "",
     return f && a ? t("room.status.step", { key: f.key, step: f.step + 1, total: f.route.length, agent: a.name }) : t("room.status.selecting");
   }
   function roomControlsHTML() {
-    const rc = runControl();
-    return `${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}${rc ? `<button class="btn sm${runner.phase === "awaiting" ? " primary" : ""}" data-action="run" ${rc.busy ? "disabled" : ""}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button>` : ""}`;
+    const rc = runControl(), orph = !runner ? orphanOf() : null;
+    return `${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}${orph ? `${orph.kind !== "plan" ? `<button class="btn primary sm" data-action="run-reattach">${icon("radio")}${E(t("orphan.reattachBtn"))}</button>` : ""}<button class="btn danger sm" data-action="run-cancel-orphan">${icon("stop")}${E(t("orphan.cancelBtn"))}</button>` : ""}${rc ? `<button class="btn sm${runner.phase === "awaiting" ? " primary" : ""}" data-action="run" ${rc.busy ? "disabled" : ""}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button>` : ""}`;
   }
   function roomChrome() {
     officeFeed();
@@ -20651,11 +20698,12 @@ ${task}` : "",
         }
       }
     }
-    if (!runner && ui.lastRun && ui.lastRun.projectId === p.id && ["error", "disconnected"].includes(ui.lastRun.state)) {
-      const a = agentById(ui.lastRun.agentId);
+    const postRun = !runner ? orphanOf(p) || (ui.lastRun?.projectId === p.id && ["error", "disconnected"].includes(ui.lastRun.state) ? ui.lastRun : null) : null;
+    if (postRun) {
+      const a = agentById(postRun.agentId);
       if (a && p.agentIds.includes(a.id)) {
-        const isErr = ui.lastRun.state === "error";
-        crew.push(pop(a, { tone: isErr ? "error" : "disconnected", chip: t(isErr ? "office.chipError" : "office.chipDisconnected"), icon: isErr ? "close" : "radio", doing: officeText(ui.lastRun.message || t(isErr ? "office.doingError" : "office.doingDisconnected")), foot: `${ui.lastRun.featureKey || p.code} · CLAUDE` }));
+        const isErr = postRun.state === "error";
+        crew.push(pop(a, { tone: isErr ? "error" : "disconnected", chip: t(isErr ? "office.chipError" : "office.chipDisconnected"), icon: isErr ? "close" : "radio", doing: officeText(postRun.message || t(isErr ? "office.doingError" : "office.doingDisconnected")), foot: `${postRun.featureKey || p.code} · CLAUDE` }));
       }
     }
     const events = [];
@@ -21020,7 +21068,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     owner.planRunId = started.runId;
     owner.lastActivityAt = now;
     owner.streamState = "working";
-    const c = newConsole({ runId: started.runId, agentId: cmd.id, featureId: null, lastActivityAt: now, streamState: "working" });
+    const c = newConsole({ runId: started.runId, agentId: cmd.id, featureId: null, lastActivityAt: now, streamState: "working", lastSeq: 0 });
     let text = "", bubble = null;
     startSilenceWatch();
     try {
@@ -21044,14 +21092,14 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
         c.status = "disconnected";
         c.streamState = "disconnected";
         consoleLine(c, "warn", t("console.evtDisconnected", { error: exit.error || t("bridge.err.streamDisconnected") }));
-        return { disconnected: true, error: exit.error || t("bridge.err.streamDisconnected"), bubble };
+        return { disconnected: true, runId: started.runId, lastSeq: exit.lastSeq || c.lastSeq || 0, error: exit.error || t("bridge.err.streamDisconnected"), bubble };
       }
       return exit.isError || exit.error ? { error: exit.error || t("chat.claudeFail"), bubble } : { text: exit.result || text, bubble, costUsd: exit.costUsd };
     } catch (error) {
       c.status = "disconnected";
       c.streamState = "disconnected";
       consoleLine(c, "warn", error.message);
-      return { disconnected: true, error: error.message, bubble };
+      return { disconnected: true, runId: started.runId, lastSeq: c.lastSeq || 0, error: error.message, bubble };
     } finally {
       if (owner.planRunId === started.runId) owner.planRunId = null;
       if (!runner || !runner.runId && !runner.planRunId) stopSilenceWatch();
@@ -21072,7 +21120,9 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
           bubble.live = false;
           roomUpdate(bubble);
         }
-        setLastRun({ state: "disconnected", projectId: p.id, featureId: null, featureKey: owner.label || "", agentId: cmd.id, at: nowISO(), message: res.error });
+        const rec = { state: "disconnected", runId: res.runId || null, lastSeq: res.lastSeq || 0, kind: "plan", single: !!owner.single, sprintId: owner.sprintId || "", label: owner.label || "", projectId: p.id, featureId: null, featureKey: owner.label || "", agentId: cmd.id, at: nowISO(), message: res.error };
+        setLastRun(rec);
+        if (res.runId) setOrphanRun(p.id, rec);
         roomPush({ kind: "system", text: t("room.planDisconnectedSys", { error: res.error }), tone: "warn" });
         setRunner(null);
         render();
@@ -21195,6 +21245,10 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     if (!runGate()) return;
     refreshBlocked();
     const p = project();
+    if ((liveMode() || BRIDGE_TOKEN && runtime().mode === "claude") && orphanOf(p)) {
+      probeOrphanBeforeStart(p, () => startRun(scope));
+      return;
+    }
     if (scope?.featureId) return startFeatureRun(featureById(scope.featureId));
     const s = sprintById(scope?.sprintId, p) || currentSprint(p);
     if (!s) return toast(t("room.needSprintToast"), "error");
@@ -21210,6 +21264,11 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     if (f.status === "done") return toast(t("room.featureDoneToast", { key: f.key }));
     if (f.status === "review") return openReview(f.id);
     if (!depsReady(f)) return toast(blockedWhy(f), "error");
+    const p = project();
+    if ((liveMode() || BRIDGE_TOKEN && runtime().mode === "claude") && orphanOf(p)) {
+      probeOrphanBeforeStart(p, () => startFeatureRun(f));
+      return;
+    }
     beginPlan({ featureId: null, paused: false, single: true, sprintId: sprintOf(f)?.id || "", kind: "feature", label: f.key, onlyId: f.id }, t("room.featureStarted", { key: f.key }), [f]);
   }
   function beginRun(r, what) {
@@ -21355,25 +21414,17 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       } else scheduleStep(launchNext);
     }
   }
-  async function liveStep(f, a) {
-    const owner = runner, p = project();
-    if (owner.inFlight) return;
-    owner.inFlight = true;
-    render();
-    let exit;
-    try {
-      exit = await executeLiveStep(f, a, p, owner);
-    } finally {
-      owner.inFlight = false;
-    }
+  function finishLiveStep(f, a, p, owner, stepAtStart, exit) {
     if (runner !== owner || exit.cancelled) return;
     if (exit.disconnected) {
       const message = exit.error || t("bridge.err.streamDisconnected");
-      f.resumeStep = f.step;
+      f.resumeStep = stepAtStart;
       f.status = "ready";
       f.currentAgentId = null;
       f.step = 0;
-      setLastRun({ state: "disconnected", projectId: p.id, featureId: f.id, featureKey: f.key, agentId: a.id, at: nowISO(), message });
+      const rec = { state: "disconnected", runId: exit.runId || null, lastSeq: exit.lastSeq || 0, kind: owner.kind || "step", single: !!owner.single, sprintId: owner.sprintId || "", label: owner.label || f.key, step: stepAtStart, projectId: p.id, featureId: f.id, featureKey: f.key, agentId: a.id, at: nowISO(), message };
+      setLastRun(rec);
+      if (exit.runId) setOrphanRun(p.id, { ...rec, roomCtx: exit.room || null });
       setRunner(null);
       clearTimeout(timer);
       stopSilenceWatch();
@@ -21388,6 +21439,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       toast(t("room.stepDisconnectedToast", { name: a.name }), "error");
       return;
     }
+    setOrphanRun(p.id, null);
     if (exit.error || exit.isError) {
       const message = exit.error || t("chat.claudeFail");
       f.outputs.push({ agentId: a.id, at: nowISO(), text: `${t("room.failPrefix")} ${message}`, simulated: false, error: true, costUsd: exit.costUsd ?? null, durationMs: null, sessionId: exit.sessionId ?? null });
@@ -21418,6 +21470,172 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     log(t("log.stepCompleted", { agent: a.name, key: f.key, cost: exit.costUsd != null ? ` / US$ ${exit.costUsd.toFixed(4)}` : "" }), "agent", a.id, p);
     p.logs.at(-1).simulated = false;
     advanceRoute(f, a, text, true);
+  }
+  async function liveStep(f, a) {
+    const owner = runner, p = project(), stepAtStart = f.step;
+    if (owner.inFlight) return;
+    owner.inFlight = true;
+    render();
+    let exit;
+    try {
+      exit = await executeLiveStep(f, a, p, owner);
+    } finally {
+      owner.inFlight = false;
+    }
+    finishLiveStep(f, a, p, owner, stepAtStart, exit);
+  }
+  async function reattachRun() {
+    if (runner) return;
+    const p = project(), orphan = orphanOf(p);
+    if (!orphan?.runId) return;
+    let detail;
+    try {
+      detail = await bridgeFetch(`/api/runs/${encodeURIComponent(orphan.runId)}`);
+    } catch (error) {
+      if (error?.status === 404) {
+        setOrphanRun(p.id, null);
+        if (ui.lastRun?.runId === orphan.runId) setLastRun(null);
+        render();
+        refreshConsole();
+        return toast(t("orphan.notFoundToast"), "error");
+      }
+      return toast(error?.message || t("bridge.err.streamDisconnected"), "error");
+    }
+    if (runner) return;
+    if (orphan.kind === "plan") return cancelOrphanedRun(false);
+    const f = featureById(orphan.featureId), a = agentById(orphan.agentId);
+    if (!f || !a || ["done", "review"].includes(f.status)) {
+      setOrphanRun(p.id, null);
+      if (ui.lastRun?.runId === orphan.runId) setLastRun(null);
+      render();
+      refreshConsole();
+      return;
+    }
+    if (ui.modal === "orphan") closeModal();
+    const info = detail.run || {}, actTs = Date.parse(info.lastActivityAt || "") || Date.now();
+    const initState2 = info.status === "running" && isStreamSilent(actTs) ? "unknown" : "working";
+    const step = Number.isInteger(orphan.step) && orphan.step >= 0 && orphan.step < Math.max(1, f.route.length) ? orphan.step : 0;
+    f.status = "running";
+    f.step = step;
+    f.currentAgentId = a.id;
+    f.resumeStep = 0;
+    let c = ui.consoles.find((x) => x.id === orphan.runId);
+    if (!c) c = newConsole({ runId: orphan.runId, agentId: a.id, featureId: f.id, lastActivityAt: actTs, streamState: initState2, lastSeq: orphan.lastSeq || 0 });
+    else {
+      c.status = "running";
+      c.lastActivityAt = actTs;
+      c.streamState = initState2;
+      ui.consoleId = c.id;
+    }
+    consoleLine(c, "sys", t("console.evtReattached", { seq: orphan.lastSeq || 0 }));
+    const owner = { featureId: f.id, paused: false, single: !!orphan.single, phase: "running", kind: orphan.kind || "step", label: orphan.label || f.key, sprintId: orphan.sprintId || "", runId: orphan.runId, lastActivityAt: actTs, streamState: initState2, inFlight: true, roomSeq: roomOf(p).seq };
+    const ctx = orphan.roomCtx || roomCtx(a, f, squadSubagents(a, p).keys);
+    setOrphanRun(p.id, null);
+    setLastRun(null);
+    setRunner(owner);
+    startSilenceWatch();
+    log(t("log.stepReattached", { agent: a.name, key: f.key }), "agent", a.id, p);
+    p.logs.at(-1).simulated = false;
+    roomPush({ kind: "system", text: t("room.stepReattachedSys", { agent: a.name, key: f.key }) });
+    save();
+    render();
+    refreshFeatureModal();
+    refreshConsole();
+    let exit;
+    try {
+      exit = await streamRun(orphan.runId, (evt) => {
+        handleRunEvent(c, evt);
+        if (runner === owner) roomEvent(ctx, evt);
+      }, { ...bindStreamTracking(c, owner), after: orphan.lastSeq || 0 });
+      if (exit.disconnected) {
+        exit.runId = orphan.runId;
+        exit.lastSeq = exit.lastSeq || c.lastSeq || orphan.lastSeq || 0;
+        c.status = "disconnected";
+        c.streamState = "disconnected";
+        consoleLine(c, "warn", t("console.evtDisconnected", { error: exit.error || t("bridge.err.streamDisconnected") }));
+      }
+      exit.room = ctx;
+    } catch (error) {
+      c.status = "disconnected";
+      c.streamState = "disconnected";
+      consoleLine(c, "warn", error.message);
+      exit = { disconnected: true, status: "disconnected", runId: orphan.runId, lastSeq: c.lastSeq || orphan.lastSeq || 0, error: error.message, room: ctx };
+    } finally {
+      owner.inFlight = false;
+      if (owner.runId === orphan.runId) owner.runId = null;
+      if (!runner || !runner.runId && !runner.planRunId) stopSilenceWatch();
+      ctx.calls.forEach((cid) => roomCalling.delete(cid));
+      roomChrome();
+    }
+    finishLiveStep(f, a, p, owner, step, exit);
+  }
+  async function cancelOrphanedRun(andStart = false) {
+    const p = project(), orphan = orphanOf(p), proceed = andStart ? ui.orphanProceed : null;
+    ui.orphanProceed = null;
+    if (!orphan?.runId) {
+      if (andStart) {
+        closeModal();
+        proceed?.();
+      }
+      return;
+    }
+    try {
+      await bridgeFetch(`/api/runs/${encodeURIComponent(orphan.runId)}/cancel`, { method: "POST" });
+    } catch (error) {
+      if (error?.status !== 404) return toast(error?.message || t("bridge.err.streamDisconnected"), "error");
+    }
+    const c = ui.consoles.find((x) => x.id === orphan.runId);
+    if (c && ["running", "disconnected"].includes(c.status)) {
+      c.status = "cancelled";
+      c.streamState = "";
+      consoleLine(c, "warn", t("console.evtCancel"));
+    }
+    setOrphanRun(p.id, null);
+    if (ui.lastRun?.runId === orphan.runId) setLastRun(null);
+    const label = orphan.featureKey || p.code;
+    log(t("log.orphanCancelled", { key: label }), "system", orphan.agentId || null, p);
+    p.logs.at(-1).simulated = false;
+    roomPush({ kind: "system", text: t("room.orphanCancelledSys", { key: label }), tone: "warn" });
+    if (ui.modal === "orphan" || andStart) closeModal();
+    save();
+    render();
+    refreshFeatureModal();
+    refreshConsole();
+    toast(t("orphan.cancelledToast", { key: label }));
+    if (proceed) proceed();
+  }
+  function openOrphanModal(orphan, info, proceed) {
+    ui.orphanProceed = proceed || null;
+    const a = agentById(orphan.agentId), who = a ? a.name : t("common.agentUpper"), key = orphan.featureKey || project().code;
+    const alive = !!info?.alive || info?.status === "running";
+    const actTs = Date.parse(info?.lastActivityAt || ""), ageSec = Number.isFinite(actTs) ? Math.max(0, Math.floor((Date.now() - actTs) / 1e3)) : null;
+    const meta = [info?.pid ? `PID ${info.pid}` : "", ageSec != null ? t("orphan.lastActivity", { secs: ageSec }) : ""].filter(Boolean).join(" · ");
+    const canReattach = orphan.kind !== "plan";
+    const body = `<p class="confirm-copy">${E(t(alive ? "orphan.modalAliveBody" : "orphan.modalDoneBody", { agent: who, key }))}</p>${meta ? `<div class="notice warning" style="margin-top:12px">${icon("radio")}<span>${E(meta)}</span></div>` : ""}`;
+    const footer = `${cancelButton()}<button class="btn ${alive ? "danger" : "ghost"}" data-action="orphan-cancel-start">${icon("stop")}${E(t(alive ? "orphan.cancelAndStartBtn" : "orphan.discardAndStartBtn"))}</button>${canReattach ? `<button class="btn primary" data-action="orphan-reattach">${icon("radio")}${E(t(alive ? "orphan.reattachBtn" : "orphan.applyDoneBtn"))}</button>` : ""}`;
+    showModal(E(t(alive ? "orphan.modalAliveTitle" : "orphan.modalDoneTitle")), `${project().code} / ${E(key)}`, body, footer, "narrow", "orphan");
+  }
+  async function probeOrphanBeforeStart(p, proceed) {
+    const orphan = orphanOf(p);
+    if (!orphan?.runId) return proceed?.();
+    let detail;
+    try {
+      detail = await bridgeFetch(`/api/runs/${encodeURIComponent(orphan.runId)}`);
+    } catch (error) {
+      if (error?.status === 404) {
+        setOrphanRun(p.id, null);
+        if (ui.lastRun?.runId === orphan.runId) setLastRun(null);
+        return proceed?.();
+      }
+      return toast(error?.message || t("bridge.err.streamDisconnected"), "error");
+    }
+    const info = detail?.run || {};
+    if (info.alive || info.status === "running" || info.status === "done" && orphan.kind !== "plan") {
+      return openOrphanModal(orphan, info, proceed);
+    }
+    setOrphanRun(p.id, null);
+    if (ui.lastRun?.runId === orphan.runId) setLastRun(null);
+    return proceed?.();
   }
   function stopRun() {
     if (!runner) return;
@@ -21461,10 +21679,9 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     const live = liveMode();
     showModal(t("spawn.title"), t(live ? "spawn.subLive" : "spawn.subDemo", { name: a.name }), `<form id="spawnForm"><div class="field"><label for="spawnFeature">${E(t("spawn.featureLabel", { name: a.name }))}</label><select id="spawnFeature" name="featureId">${candidates.map((f) => `<option value="${E(f.id)}">${E(f.key)} / ${E(f.title)}</option>`).join("")}</select></div><div class="notice warning">${icon("info")}${E(t("spawn.notice", { name: a.name, extra: live ? t("spawn.noticeLive", { dir: projectDirLabel(), perm: runtime().permissionMode, model: runOptionsFor(a).model || t("spawn.defaultModel") }) : t("spawn.noticeDemo") }))}</div><input type="hidden" name="agentId" value="${E(a.id)}"></form>`, cancelButton() + '<button class="btn primary" type="submit" form="spawnForm">' + icon("play") + E(t(live ? "spawn.btnLive" : "spawn.btnDemo")) + "</button>", "narrow", "spawn");
   }
-  function spawnAgent(form) {
-    if (!guardMutation() || !runGate()) return;
-    const d = new FormData(form), f = featureById(d.get("featureId")), a = agentById(d.get("agentId"));
-    if (!f || !a || !project().agentIds.includes(a.id) || !depsReady(f) || ["done", "review"].includes(f.status)) return toast(t("spawn.unavailable"), "error");
+  function runSpawn(fid, aid) {
+    const p = project(), f = featureById(fid), a = agentById(aid);
+    if (!f || !a || !p.agentIds.includes(a.id) || !depsReady(f) || ["done", "review"].includes(f.status)) return toast(t("spawn.unavailable"), "error");
     f.route = [a.id];
     f.briefs = [];
     f.resumeStep = 0;
@@ -21477,6 +21694,16 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     roomPush({ kind: "system", text: t("spawn.sysNote", { name: a.name, key: f.key }) });
     openOpsChat();
     launchNext(f.id);
+  }
+  function spawnAgent(form) {
+    if (!guardMutation() || !runGate()) return;
+    const d = new FormData(form), fid = d.get("featureId"), aid = d.get("agentId"), p = project(), f = featureById(fid), a = agentById(aid);
+    if (!f || !a || !p.agentIds.includes(a.id) || !depsReady(f) || ["done", "review"].includes(f.status)) return toast(t("spawn.unavailable"), "error");
+    if (liveMode() && orphanOf(p)) {
+      probeOrphanBeforeStart(p, () => runSpawn(fid, aid));
+      return;
+    }
+    runSpawn(fid, aid);
   }
   function openReview(featureId) {
     if (featureById(featureId)) openOpsFeature(featureId);
@@ -21884,10 +22111,23 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
   function setLastRun(next) {
     ui.lastRun = next ? { ...next } : null;
   }
+  function orphanOf(p = project()) {
+    return p && ui?.orphanedRuns?.[p.id] || null;
+  }
+  function setOrphanRun(projectId, next) {
+    if (!ui || !projectId) return;
+    if (!ui.orphanedRuns) ui.orphanedRuns = {};
+    if (next) ui.orphanedRuns[projectId] = { ...next };
+    else delete ui.orphanedRuns[projectId];
+  }
   function setState(next) {
     const prev = lang();
     state = next;
-    if (ui) ui.lastRun = null;
+    if (ui) {
+      ui.lastRun = null;
+      ui.orphanedRuns = {};
+      ui.orphanProceed = null;
+    }
     setLang(state?.settings?.lang);
     if (lang() !== prev) invalidateUiShells();
     applyShellI18n();
@@ -21980,7 +22220,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       loadNotice = vars?.whereKey ? t(key, { where: t(vars.whereKey), error: vars.error }) : t(key, vars);
     }
   }
-  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0 }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
+  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0 }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, orphanedRuns: {}, orphanProceed: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
   if (bootMemory?.chats) {
     ui.featureChats = bootMemory.chats.feature || {};
     ui.agentChats = bootMemory.chats.agent || {};
@@ -23415,7 +23655,7 @@ ${g}` : base).slice(0, 99e3);
   async function streamRun(runId, onEvent, opts = {}) {
     const maxRetries = Number.isInteger(opts.retries) ? opts.retries : Number.isInteger(ui.reconnectRetries) ? ui.reconnectRetries : 3;
     const baseDelay = Number.isFinite(opts.retryDelayMs) ? opts.retryDelayMs : Number.isFinite(ui.reconnectDelayMs) ? ui.reconnectDelayMs : 350;
-    let lastSeq = 0, exit = null, attempt = 0, opened = false;
+    let lastSeq = Number.isInteger(opts.after) && opts.after > 0 ? opts.after : 0, exit = null, attempt = 0, opened = lastSeq > 0;
     while (!exit) {
       const q = lastSeq > 0 ? `?after=${lastSeq}` : "";
       let res = null;
@@ -23427,7 +23667,7 @@ ${g}` : base).slice(0, 99e3);
       if (!res || !res.ok || !res.body) {
         if (!opened && res && res.status >= 400 && res.status < 500) throw Error(t("bridge.err.streamStart"));
         opts.onState?.("disconnected");
-        if (attempt >= maxRetries) return { type: "exit", status: "disconnected", disconnected: true, isError: false, result: "", error: t("bridge.err.streamDisconnected") };
+        if (attempt >= maxRetries) return { type: "exit", status: "disconnected", disconnected: true, isError: false, result: "", runId, lastSeq, error: t("bridge.err.streamDisconnected") };
         attempt++;
         await streamWait(baseDelay * attempt);
         continue;
@@ -23459,7 +23699,7 @@ ${g}` : base).slice(0, 99e3);
             }
             const parsedId = idLine ? Number(idLine.slice(4)) : NaN;
             lastSeq = Number.isInteger(parsedId) && parsedId > lastSeq ? parsedId : lastSeq + 1;
-            opts.onActivity?.(evt);
+            opts.onActivity?.(evt, lastSeq);
             onEvent(evt);
             if (evt.type === "exit") exit = evt;
           }
@@ -23468,11 +23708,11 @@ ${g}` : base).slice(0, 99e3);
       }
       if (exit) break;
       opts.onState?.("disconnected");
-      if (attempt >= maxRetries) return { type: "exit", status: "disconnected", disconnected: true, isError: false, result: "", error: t("bridge.err.streamDisconnected") };
+      if (attempt >= maxRetries) return { type: "exit", status: "disconnected", disconnected: true, isError: false, result: "", runId, lastSeq, error: t("bridge.err.streamDisconnected") };
       attempt++;
       await streamWait(baseDelay * attempt);
     }
-    return exit;
+    return { ...exit, lastSeq };
   }
   var silenceWatchTimer = null;
   function checkStreamSilence(now = Date.now()) {
@@ -23516,7 +23756,8 @@ ${g}` : base).slice(0, 99e3);
   }
   function bindStreamTracking(c, owner) {
     return {
-      onActivity() {
+      onActivity(_evt, seq) {
+        if (Number.isInteger(seq) && seq > 0) c.lastSeq = seq;
         const ts = Date.now(), wasC = c.streamState;
         c.lastActivityAt = ts;
         c.streamState = "working";
@@ -23667,7 +23908,7 @@ ${t("prompt.step.replyLang")}`
     ui.consoleId = c.id;
     return c;
   }
-  function consoleLine2(c, kind, text) {
+  function consoleLine(c, kind, text) {
     c.lines.push({ kind, text: String(text).slice(0, 6e3), at: nowISO() });
     if (c.lines.length > 1500) c.lines.splice(0, c.lines.length - 1500);
     scheduleConsoleRefresh();
@@ -23700,30 +23941,31 @@ ${t("prompt.step.replyLang")}`
     return `${block.name}${hint ? "  " + String(hint).replace(/\s+/g, " ").slice(0, 160) : ""}`;
   }
   function handleRunEvent(c, evt) {
-    if (evt.type === "bridge" && evt.subtype === "spawned") consoleLine2(c, "cmd", `$ claude ${evt.args.join(" ")}
+    if (evt.type === "bridge" && evt.subtype === "spawned") consoleLine(c, "cmd", `$ claude ${evt.args.join(" ")}
   cwd: ${evt.cwd} / pid ${evt.pid}`);
-    else if (evt.type === "bridge") consoleLine2(c, "warn", evt.subtype === "timeout" ? t("console.evtTimeout", { sec: evt.timeoutSec }) : t("console.evtCancel"));
+    else if (evt.type === "bridge" && evt.subtype === "dropped") consoleLine(c, "warn", t("console.evtDropped", { count: evt.dropped }));
+    else if (evt.type === "bridge") consoleLine(c, "warn", evt.subtype === "timeout" ? t("console.evtTimeout", { sec: evt.timeoutSec }) : t("console.evtCancel"));
     else if (evt.type === "system" && evt.subtype === "init") {
       c.sessionId = evt.session_id;
-      consoleLine2(c, "sys", t("console.evtInit", { id: evt.session_id, model: evt.model || "?", perm: evt.permissionMode || "?", tools: evt.tools?.length ?? 0 }));
+      consoleLine(c, "sys", t("console.evtInit", { id: evt.session_id, model: evt.model || "?", perm: evt.permissionMode || "?", tools: evt.tools?.length ?? 0 }));
     } else if (evt.type === "assistant") for (const b of evt.message?.content || []) {
-      if (b.type === "text" && b.text.trim()) consoleLine2(c, "text", b.text);
-      else if (b.type === "tool_use") consoleLine2(c, "tool", describeTool(b));
+      if (b.type === "text" && b.text.trim()) consoleLine(c, "text", b.text);
+      else if (b.type === "tool_use") consoleLine(c, "tool", describeTool(b));
     }
     else if (evt.type === "user") for (const b of evt.message?.content || []) {
-      if (b.type === "tool_result" && b.is_error) consoleLine2(c, "error", typeof b.content === "string" ? b.content.slice(0, 600) : t("console.evtToolFailed"));
+      if (b.type === "tool_result" && b.is_error) consoleLine(c, "error", typeof b.content === "string" ? b.content.slice(0, 600) : t("console.evtToolFailed"));
     }
     else if (evt.type === "result") {
       c.costUsd = evt.total_cost_usd ?? null;
-      if (evt.permission_denials?.length) consoleLine2(c, "warn", t("console.evtPermDenied", { tools: evt.permission_denials.map((d) => d.tool_name).join(", ") }));
-    } else if (evt.type === "stderr" && evt.text.trim()) consoleLine2(c, "dim", evt.text.trim());
-    else if (evt.type === "raw") consoleLine2(c, "dim", evt.text);
+      if (evt.permission_denials?.length) consoleLine(c, "warn", t("console.evtPermDenied", { tools: evt.permission_denials.map((d) => d.tool_name).join(", ") }));
+    } else if (evt.type === "stderr" && evt.text.trim()) consoleLine(c, "dim", evt.text.trim());
+    else if (evt.type === "raw") consoleLine(c, "dim", evt.text);
     else if (evt.type === "exit") {
       c.status = evt.status;
       c.streamState = evt.disconnected ? "disconnected" : "";
       c.costUsd = evt.costUsd ?? c.costUsd;
-      if (evt.disconnected) consoleLine2(c, "warn", t("console.evtDisconnected", { error: evt.error || t("bridge.err.streamDisconnected") }));
-      else consoleLine2(c, evt.isError ? "error" : "ok", evt.isError ? t("console.evtFailed", { error: evt.error }) : t("console.evtDone", { secs: evt.durationMs ? Math.round(evt.durationMs / 1e3) + "s" : "?", turns: evt.numTurns ?? "?", cost: (evt.costUsd ?? 0).toFixed(4) }));
+      if (evt.disconnected) consoleLine(c, "warn", t("console.evtDisconnected", { error: evt.error || t("bridge.err.streamDisconnected") }));
+      else consoleLine(c, evt.isError ? "error" : "ok", evt.isError ? t("console.evtFailed", { error: evt.error }) : t("console.evtDone", { secs: evt.durationMs ? Math.round(evt.durationMs / 1e3) + "s" : "?", turns: evt.numTurns ?? "?", cost: (evt.costUsd ?? 0).toFixed(4) }));
     }
   }
   var consoleFrame = 0;
@@ -23761,11 +24003,16 @@ ${t("prompt.step.replyLang")}`
     if (next && stick) next.scrollTop = next.scrollHeight;
     const cancel = $(".modal-footer [data-action=stop]");
     if (cancel) cancel.hidden = !runner;
+    const orph = !runner ? orphanOf() : null;
+    const reBtn = $(".modal-footer [data-action=run-reattach]"), caBtn = $(".modal-footer [data-action=run-cancel-orphan]");
+    if (reBtn) reBtn.hidden = !orph || orph.kind === "plan";
+    if (caBtn) caBtn.hidden = !orph;
   }
   function openConsole(consoleId) {
     if (consoleId) ui.consoleId = consoleId;
     ui.consoleHistory = null;
-    showModal(t("console.title"), project().code + " / claude -p / STREAM-JSON", `<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN ? `<button class="btn ghost sm" data-action="console-history">${icon("clock")}${E(t("console.history"))}</button>` : ""}<button class="btn ghost sm" data-action="logs">${icon("radio")}${E(t("console.logs"))}</button></div></div><div id="consoleRoot"></div>`, `<span class="footer-note">${E(liveMode() ? t("console.footerLive", { dir: projectDirLabel() }) : t("console.footerOff"))}</span><span class="grow"></span><button class="btn danger" data-action="stop" ${runner ? "" : "hidden"}>${icon("stop")}${E(t("console.stop"))}</button>`, "wide", "console");
+    const orph = !runner ? orphanOf() : null;
+    showModal(t("console.title"), project().code + " / claude -p / STREAM-JSON", `<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN ? `<button class="btn ghost sm" data-action="console-history">${icon("clock")}${E(t("console.history"))}</button>` : ""}<button class="btn ghost sm" data-action="logs">${icon("radio")}${E(t("console.logs"))}</button></div></div><div id="consoleRoot"></div>`, `<span class="footer-note">${E(liveMode() ? t("console.footerLive", { dir: projectDirLabel() }) : t("console.footerOff"))}</span><span class="grow"></span><button class="btn ghost" data-action="run-cancel-orphan" ${orph ? "" : "hidden"}>${icon("stop")}${E(t("orphan.cancelBtn"))}</button><button class="btn primary" data-action="run-reattach" ${orph && orph.kind !== "plan" ? "" : "hidden"}>${icon("radio")}${E(t("orphan.reattachBtn"))}</button><button class="btn danger" data-action="stop" ${runner ? "" : "hidden"}>${icon("stop")}${E(t("console.stop"))}</button>`, "wide", "console");
     refreshConsole();
   }
   var RUN_KIND = { step: "step", spawn: "spawn", plan: "plan", chat: "chat", cowrite: "cowrite", doc: "doc" };
@@ -23811,17 +24058,17 @@ ${t("prompt.step.replyLang")}`
     const c = newConsole({ runId, agentId: r?.agentId || null, featureId: r?.featureId || null, history: true });
     c.startedAt = r?.startedAt || c.startedAt;
     c.status = r?.status || "done";
-    consoleLine2(c, "sys", t("console.replayLine", { label: r?.label || runId }));
+    consoleLine(c, "sys", t("console.replayLine", { label: r?.label || runId }));
     refreshConsole();
     try {
       const exit = await streamRun(runId, (evt) => handleRunEvent(c, evt), { retries: 0 });
       if (exit?.disconnected) {
         c.status = "disconnected";
-        consoleLine2(c, "warn", exit.error);
+        consoleLine(c, "warn", exit.error);
       }
     } catch (error) {
       c.status = "disconnected";
-      consoleLine2(c, "warn", error.message);
+      consoleLine(c, "warn", error.message);
     }
     refreshConsole();
   }
@@ -23849,7 +24096,7 @@ ${t("prompt.step.replyLang")}`
     owner.runId = started.runId;
     owner.lastActivityAt = now;
     owner.streamState = "working";
-    const c = newConsole({ runId: started.runId, agentId: a.id, featureId: f.id, lastActivityAt: now, streamState: "working" });
+    const c = newConsole({ runId: started.runId, agentId: a.id, featureId: f.id, lastActivityAt: now, streamState: "working", lastSeq: 0 });
     startSilenceWatch();
     log(t("log.claudeStepStarted", { name: a.name, key: f.key, model: options.model || t("bridge.preview.defaultModel"), perm: options.permissionMode }), "agent", a.id, p);
     p.logs.at(-1).simulated = false;
@@ -23863,17 +24110,19 @@ ${t("prompt.step.replyLang")}`
         if (runner === owner) roomEvent(ctx, evt);
       }, bindStreamTracking(c, owner));
       if (exit.disconnected) {
+        exit.runId = started.runId;
+        exit.lastSeq = exit.lastSeq || c.lastSeq || 0;
         c.status = "disconnected";
         c.streamState = "disconnected";
-        consoleLine2(c, "warn", t("console.evtDisconnected", { error: exit.error || t("bridge.err.streamDisconnected") }));
+        consoleLine(c, "warn", t("console.evtDisconnected", { error: exit.error || t("bridge.err.streamDisconnected") }));
       }
       exit.room = ctx;
       return exit;
     } catch (error) {
       c.status = "disconnected";
       c.streamState = "disconnected";
-      consoleLine2(c, "warn", error.message);
-      return { disconnected: true, status: "disconnected", error: error.message, room: ctx };
+      consoleLine(c, "warn", error.message);
+      return { disconnected: true, status: "disconnected", runId: started.runId, lastSeq: c.lastSeq || 0, error: error.message, room: ctx };
     } finally {
       if (owner.runId === started.runId) owner.runId = null;
       if (!runner || !runner.runId && !runner.planRunId) stopSilenceWatch();
@@ -24721,6 +24970,16 @@ ${extra}` : ""}
       case "stop":
         stopRun();
         break;
+      case "run-reattach":
+      case "orphan-reattach":
+        reattachRun();
+        break;
+      case "run-cancel-orphan":
+        cancelOrphanedRun(false);
+        break;
+      case "orphan-cancel-start":
+        cancelOrphanedRun(true);
+        break;
       case "room":
         openOpsChat();
         break;
@@ -25399,6 +25658,8 @@ ${extra}` : ""}
     silentDurationMs,
     isStreamSilent,
     setLastRun,
+    orphanOf,
+    setOrphanRun,
     checkStreamSilence,
     stopSilenceWatch,
     consoleState,
@@ -25412,7 +25673,11 @@ ${extra}` : ""}
     officeOps,
     roomStatus,
     liveStep,
+    startRun,
     stopRun,
+    reattachRun,
+    cancelOrphanedRun,
+    probeOrphanBeforeStart,
     homeRunHTML,
     setupOf,
     activeFeature,
