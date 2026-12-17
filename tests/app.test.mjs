@@ -169,6 +169,7 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
   vm.runInContext(APP_BUNDLE, ctx, { filename: 'src/app/main.js (bundled)' });
   vm.runInContext(
     `globalThis.__exports = {
+      RELOAD_REPLAY_TAIL,
       ROLES,
       ROLES_PT,
       LEGACY_ROLES,
@@ -1624,10 +1625,11 @@ test('boot checkBridge hydrates alive orphaned runs from GET /api/runs after a p
   assert.ok(orphan, 'boot hydration restored alive run into ui.orphanedRuns');
   assert.equal(orphan.runId, 'run-reloaded-1');
   assert.equal(orphan.lastSeq, 0);
+  assert.equal(orphan.otherWindow, false);
   assert.equal(orphan.step, 1, 'derived active route step from agentId on reload');
   assert.equal(app.runStateOf(p), 'disconnected');
   assert.match(app.homeRunHTML(), /data-action="run-reattach"/);
-  assert.match(app.homeRunHTML(), /Active bridge process detected after page reload/);
+  assert.match(app.homeRunHTML(), /started from this or another window/);
 
   // Starting a new run after reload is blocked by the orphan guard
   app.startRun({ featureId: f.id });
@@ -1651,3 +1653,24 @@ test('boot checkBridge hydrates alive orphaned runs from GET /api/runs after a p
 
 
 
+
+test('hydrateOrphanRuns bounds the reload replay tail and flags runs streamed by another window', async () => {
+  const nowIso = new Date().toISOString();
+  const row = { id: 'run-tail-1', status: 'running', alive: true, pid: 911, eventSeq: 250, clients: 1, kind: 'step', label: '', projectId: '', agentId: '', featureId: '', startedAt: nowIso, lastActivityAt: nowIso };
+  const fetchImpl = async (url) => {
+    if (url.startsWith('/api/health')) return { ok: true, status: 200, json: async () => ({ ok: true, claudeVersion: '2.1.0' }) };
+    if (url.startsWith('/api/runs?')) return { ok: true, status: 200, json: async () => ({ ok: true, runs: [row] }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  const app = loadApp({ bridgeToken: 'tok-tail', fetchImpl });
+  const state = app.getState();
+  state.settings.runtime.mode = 'claude';
+  const p = state.projects[0];
+  Object.assign(row, { projectId: p.id });
+  for (let i = 0; i < 6 && !app.orphanOf(p); i++) await new Promise(r => setImmediate(r));
+  const orphan = app.orphanOf(p);
+  assert.ok(orphan);
+  assert.equal(orphan.otherWindow, true);
+  assert.equal(orphan.lastSeq, 250 - app.RELOAD_REPLAY_TAIL);
+  assert.equal(orphan.reloadedTail, app.RELOAD_REPLAY_TAIL);
+});

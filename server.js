@@ -524,7 +524,7 @@ function runSummary(r) {
   return {
     id: r.id, status: r.status, label: r.label, ...r.meta, project: r.project,
     startedAt: r.startedAt, lastActivityAt: r.lastActivityAt || r.endedAt || r.startedAt, endedAt: r.endedAt,
-    cwd: r.cwd, pid: r.child?.pid ?? null, alive: runAlive(r),
+    cwd: r.cwd, pid: r.child?.pid ?? null, alive: runAlive(r), clients: r.clients.size,
     events: r.events.length, eventSeq: r.eventSeq || r.events.length,
   };
 }
@@ -644,7 +644,7 @@ async function handle(req, res) {
       return json(res, 200, { ok: true, maxConcurrent });
     }
     if (url.pathname === '/api/runs' && req.method === 'GET') {
-      // The history comes from the database; runs still in memory report their live status, pid, and eventSeq (even without a DB).
+      // The history comes from the database; runs still in memory report their live status, pid, clients, and eventSeq (even without a DB).
       const pid = url.searchParams.get('projectId') || '';
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 300);
       const list = store ? store.listRuns({ projectId: pid, limit }) : [];
@@ -652,8 +652,8 @@ async function handle(req, res) {
       const merged = list.map(r => {
         const live = runs.get(r.id);
         return live
-          ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live), pid: live.child?.pid ?? null, eventSeq: live.eventSeq || 0 }
-          : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false, pid: null };
+          ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live), pid: live.child?.pid ?? null, clients: live.clients.size, eventSeq: live.eventSeq || 0 }
+          : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false, pid: null, clients: 0 };
       });
       for (const live of [...runs.values()].reverse()) {
         if (seen.has(live.id) || (pid && live.meta?.projectId !== pid)) continue;
@@ -695,7 +695,7 @@ async function handle(req, res) {
           return res.end();
         }
         if (req.method === 'POST' && parts[3] === 'cancel') return json(res, 200, { ok: true, status: saved.run.status });
-        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved, run: { ...saved.run, lastActivityAt: saved.run.endedAt || saved.run.startedAt, alive: false, eventSeq: store.runEventEntries(parts[2]).at(-1)?.seq || saved.run.events || 0 } });
+        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved, run: { ...saved.run, lastActivityAt: saved.run.endedAt || saved.run.startedAt, alive: false, clients: 0, eventSeq: store.runEventEntries(parts[2]).at(-1)?.seq || saved.run.events || 0 } });
         return fail(res, 404, 'Route not found.');
       }
       if (req.method === 'GET' && parts[3] === 'events') {

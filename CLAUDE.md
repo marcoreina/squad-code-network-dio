@@ -41,7 +41,7 @@ Consequences:
   `main.js`). Mutable shared state (`state`, `runner`, `timer`) is mutated via setters exported from
   `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
-  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `RUN_STATES`, `STREAM_SILENCE_MS`,
+  `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `RUN_STATES`, `STREAM_SILENCE_MS`, `RELOAD_REPLAY_TAIL`,
   `migrateCatalogAgents`, `claudeModelGroups`, `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`,
   `modelFieldHTML`, `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
   `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `t`, `lang`, `setLang`,
@@ -287,7 +287,7 @@ preview, `.md` export). Each step's output becomes handoff context for the next 
 **Honest run states & silence detection.** `RUN_STATES` (`working`, `waiting`, `done`, `error`, `disconnected`, `unknown`) are resolved
 consistently by `runStateOf(p)`, `agentRunState(a,p,f)`, and `consoleState(c)` across the Console, Operation Room, HUD, Dashboard,
 Operations page, and 3D City/Office (`MapNetwork.set` `running.state` + `officeOps` tones). During a live run (`bindStreamTracking` +
-`startSilenceWatch`), `checkStreamSilence` checks `isStreamSilent(lastActivityAt)` (`STREAM_SILENCE_MS = 30000`, overridable via
+(Reload hydration replays only the last `RELOAD_REPLAY_TAIL = 100` events; `clients` on run summaries drives the another-window hint.) `startSilenceWatch`), `checkStreamSilence` checks `isStreamSilent(lastActivityAt)` (`STREAM_SILENCE_MS = 30000`, overridable via
 `ui.silenceThresholdMs`) and transitions `working` ↔ `unknown` as output pauses and resumes — stream silence never cancels a run or
 marks it `error`. `streamRun` tracks `lastSeq` from SSE `id:` lines (and accepts `opts.after`) and reconnects with `?after=<lastSeq>`; if retries exhaust or the
 bridge is unreachable, it resolves `{status:'disconnected', disconnected:true, isError:false, runId, lastSeq}`, and `liveStep` preserves `f.resumeStep`

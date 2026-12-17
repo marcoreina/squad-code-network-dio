@@ -13928,6 +13928,7 @@ vFcT = position.y + 0.5;
     "log.featureRework": "{key}: changes requested by operator{notes}.",
     "console.evtDropped": "Bridge trimmed {count} older event(s) from memory before reconnect.",
     "console.evtReattached": "Re-attaching to live stream after event #{seq}...",
+    "console.evtReattachedTail": "Re-attaching to live stream after event #{seq} (replaying latest {tail} buffered events)...",
     "orphan.reattachBtn": "Re-attach",
     "orphan.cancelBtn": "Cancel orphaned run",
     "orphan.reattachUpper": "RE-ATTACH TO RUN",
@@ -13937,10 +13938,14 @@ vFcT = position.y + 0.5;
     "orphan.discardAndStartBtn": "Discard & start fresh",
     "orphan.modalAliveTitle": "Orphaned run still active",
     "orphan.modalAliveBody": "{agent} is still running {key} on the bridge after the stream disconnected. Re-attach to keep its progress or cancel the orphaned process before starting a new run in this project folder.",
+    "orphan.modalReloadBody": "{agent} is still running {key} on the bridge (started from this or another window). Re-attach to keep its progress or cancel the orphaned process before starting a new run in this project folder.",
+    "orphan.modalOtherWindowBody": "{agent} is currently running {key} on the bridge and streaming in another open window. Re-attach to follow it here — cancelling will also stop the run in the other window.",
     "orphan.modalDoneTitle": "Disconnected run finished on bridge",
     "orphan.modalDoneBody": "{agent} finished {key} on the bridge while the stream was disconnected. Apply the completed result or discard it to start a new run.",
     "orphan.lastActivity": "Last activity {secs}s ago",
-    "orphan.reloadedMsg": "Active bridge process detected after page reload. Re-attach or cancel it before starting a new run.",
+    "orphan.clientsMeta": "{count} window(s) attached",
+    "orphan.reloadedMsg": "Active bridge process detected (started from this or another window). Re-attach to follow it, or cancel it before starting a new run.",
+    "orphan.otherWindowMsg": "Active bridge process streaming in another open window. Re-attach to follow it here, or wait for it to finish before starting a new run.",
     "orphan.notFoundToast": "The disconnected run is no longer available on the bridge.",
     "orphan.cancelledToast": "Orphaned run for {key} cancelled.",
     "room.stepReattachedSys": "Re-attached to {agent} on {key}. Resuming live stream.",
@@ -15999,6 +16004,7 @@ vFcT = position.y + 0.5;
     "log.featureRework": "{key}: ajustes solicitados pelo operador{notes}.",
     "console.evtDropped": "O bridge descartou {count} evento(s) antigo(s) da memória antes da reconexão.",
     "console.evtReattached": "Reconectando ao stream ao vivo após o evento #{seq}...",
+    "console.evtReattachedTail": "Reconectando ao stream ao vivo após o evento #{seq} (reproduzindo os últimos {tail} eventos em buffer)...",
     "orphan.reattachBtn": "Reconectar",
     "orphan.cancelBtn": "Cancelar run órfão",
     "orphan.reattachUpper": "RECONECTAR AO RUN",
@@ -16008,10 +16014,14 @@ vFcT = position.y + 0.5;
     "orphan.discardAndStartBtn": "Descartar e iniciar novo",
     "orphan.modalAliveTitle": "Run órfão ainda em execução",
     "orphan.modalAliveBody": "{agent} ainda está executando {key} no bridge após a queda do stream. Reconecte para acompanhar o progresso ou cancele o processo órfão antes de iniciar um novo run na pasta deste projeto.",
+    "orphan.modalReloadBody": "{agent} ainda está executando {key} no bridge (iniciado nesta ou em outra janela). Reconecte para acompanhar o progresso ou cancele o processo órfão antes de iniciar um novo run na pasta deste projeto.",
+    "orphan.modalOtherWindowBody": "{agent} está executando {key} no bridge com stream ativo em outra janela aberta. Reconecte para acompanhá-lo aqui — cancelar também interromperá o run na outra janela.",
     "orphan.modalDoneTitle": "Run desconectado concluiu no bridge",
     "orphan.modalDoneBody": "{agent} concluiu {key} no bridge enquanto o stream estava desconectado. Aplique o resultado concluído ou descarte-o para iniciar um novo run.",
     "orphan.lastActivity": "Última atividade há {secs}s",
-    "orphan.reloadedMsg": "Processo ativo detectado no bridge após recarregar a página. Reconecte ou cancele antes de iniciar um novo run.",
+    "orphan.clientsMeta": "{count} janela(s) conectada(s)",
+    "orphan.reloadedMsg": "Processo ativo detectado no bridge (iniciado nesta ou em outra janela). Reconecte para acompanhá-lo ou cancele antes de iniciar um novo run.",
+    "orphan.otherWindowMsg": "Processo ativo no bridge transmitindo em outra janela aberta. Reconecte para acompanhá-lo aqui ou aguarde terminar antes de iniciar um novo run.",
     "orphan.notFoundToast": "O run desconectado não está mais disponível no bridge.",
     "orphan.cancelledToast": "Run órfão de {key} cancelado.",
     "room.stepReattachedSys": "Reconectado a {agent} em {key}. Retomando stream ao vivo.",
@@ -21529,7 +21539,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       c.streamState = initState2;
       ui.consoleId = c.id;
     }
-    consoleLine(c, "sys", t("console.evtReattached", { seq: orphan.lastSeq || 0 }));
+    consoleLine(c, "sys", orphan.reloadedTail ? t("console.evtReattachedTail", { seq: orphan.lastSeq || 0, tail: orphan.reloadedTail }) : t("console.evtReattached", { seq: orphan.lastSeq || 0 }));
     const owner = { featureId: f.id, paused: false, single: !!orphan.single, phase: "running", kind: orphan.kind || "step", label: orphan.label || f.key, sprintId: orphan.sprintId || "", runId: orphan.runId, lastActivityAt: actTs, streamState: initState2, inFlight: true, roomSeq: roomOf(p).seq };
     const ctx = orphan.roomCtx || roomCtx(a, f, squadSubagents(a, p).keys);
     setOrphanRun(p.id, null);
@@ -21610,10 +21620,12 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     ui.orphanProceed = proceed || null;
     const a = agentById(orphan.agentId), who = a ? a.name : t("common.agentUpper"), key = orphan.featureKey || project().code;
     const alive = !!info?.alive || info?.status === "running";
+    const clients = Number(info?.clients) || 0, otherWin = alive && (clients > 0 || !!orphan.otherWindow);
     const actTs = Date.parse(info?.lastActivityAt || ""), ageSec = Number.isFinite(actTs) ? Math.max(0, Math.floor((Date.now() - actTs) / 1e3)) : null;
-    const meta = [info?.pid ? `PID ${info.pid}` : "", ageSec != null ? t("orphan.lastActivity", { secs: ageSec }) : ""].filter(Boolean).join(" · ");
+    const meta = [info?.pid ? `PID ${info.pid}` : "", otherWin ? t("orphan.clientsMeta", { count: Math.max(1, clients) }) : "", ageSec != null ? t("orphan.lastActivity", { secs: ageSec }) : ""].filter(Boolean).join(" · ");
     const canReattach = orphan.kind !== "plan";
-    const body = `<p class="confirm-copy">${E(t(alive ? "orphan.modalAliveBody" : "orphan.modalDoneBody", { agent: who, key }))}</p>${meta ? `<div class="notice warning" style="margin-top:12px">${icon("radio")}<span>${E(meta)}</span></div>` : ""}`;
+    const bodyKey = !alive ? "orphan.modalDoneBody" : otherWin ? "orphan.modalOtherWindowBody" : orphan.fromReload ? "orphan.modalReloadBody" : "orphan.modalAliveBody";
+    const body = `<p class="confirm-copy">${E(t(bodyKey, { agent: who, key }))}</p>${meta ? `<div class="notice warning" style="margin-top:12px">${icon("radio")}<span>${E(meta)}</span></div>` : ""}`;
     const footer = `${cancelButton()}<button class="btn ${alive ? "danger" : "ghost"}" data-action="orphan-cancel-start">${icon("stop")}${E(t(alive ? "orphan.cancelAndStartBtn" : "orphan.discardAndStartBtn"))}</button>${canReattach ? `<button class="btn primary" data-action="orphan-reattach">${icon("radio")}${E(t(alive ? "orphan.reattachBtn" : "orphan.applyDoneBtn"))}</button>` : ""}`;
     showModal(E(t(alive ? "orphan.modalAliveTitle" : "orphan.modalDoneTitle")), `${project().code} / ${E(key)}`, body, footer, "narrow", "orphan");
   }
@@ -23608,6 +23620,7 @@ ${g}` : base).slice(0, 99e3);
     }
     return null;
   }
+  var RELOAD_REPLAY_TAIL = 100;
   async function hydrateOrphanRuns() {
     if (!BRIDGE_TOKEN) return 0;
     let d;
@@ -23626,10 +23639,16 @@ ${g}` : base).slice(0, 99e3);
       const f = r.featureId ? p.features.find((x) => x.id === r.featureId) : null;
       const route = Array.isArray(f?.route) ? f.route : [];
       const step = f ? Number.isInteger(f.resumeStep) && f.resumeStep >= 0 && f.resumeStep < route.length ? f.resumeStep : r.agentId && route.includes(r.agentId) ? route.indexOf(r.agentId) : 0 : 0;
+      const seq = Number.isInteger(r.eventSeq) && r.eventSeq > 0 ? r.eventSeq : 0;
+      const lastSeq = seq > RELOAD_REPLAY_TAIL ? seq - RELOAD_REPLAY_TAIL : 0;
+      const otherWindow = (Number(r.clients) || 0) > 0;
       const rec = {
         state: "disconnected",
         runId: r.id,
-        lastSeq: 0,
+        lastSeq,
+        reloadedTail: lastSeq > 0 ? RELOAD_REPLAY_TAIL : 0,
+        fromReload: true,
+        otherWindow,
         kind: r.kind === "spawn" ? "spawn" : r.kind === "plan" ? "plan" : "feature",
         single: true,
         sprintId: f ? sprintOf(f, p)?.id || "" : "",
@@ -23640,7 +23659,7 @@ ${g}` : base).slice(0, 99e3);
         featureKey: f?.key || r.label || p.code,
         agentId: r.agentId || p.commanderId || null,
         at: r.lastActivityAt || r.startedAt || nowISO(),
-        message: t("orphan.reloadedMsg")
+        message: t(otherWindow ? "orphan.otherWindowMsg" : "orphan.reloadedMsg")
       };
       setOrphanRun(p.id, rec);
       if (p.id === state.projectId && !ui.lastRun) setLastRun(rec);
@@ -24011,6 +24030,7 @@ ${t("prompt.step.replyLang")}`
     else if (evt.type === "exit") {
       c.status = evt.status;
       c.streamState = evt.disconnected ? "disconnected" : "";
+      c.sessionId = evt.sessionId || c.sessionId;
       c.costUsd = evt.costUsd ?? c.costUsd;
       if (evt.disconnected) consoleLine(c, "warn", t("console.evtDisconnected", { error: evt.error || t("bridge.err.streamDisconnected") }));
       else consoleLine(c, evt.isError ? "error" : "ok", evt.isError ? t("console.evtFailed", { error: evt.error }) : t("console.evtDone", { secs: evt.durationMs ? Math.round(evt.durationMs / 1e3) + "s" : "?", turns: evt.numTurns ?? "?", cost: (evt.costUsd ?? 0).toFixed(4) }));
@@ -25656,6 +25676,7 @@ ${extra}` : ""}
     TEMPLATE_AVATARS,
     RUN_STATES,
     STREAM_SILENCE_MS,
+    RELOAD_REPLAY_TAIL,
     migrateCatalogAgents,
     roleText,
     roleDescription,

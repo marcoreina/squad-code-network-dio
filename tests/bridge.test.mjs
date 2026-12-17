@@ -743,6 +743,7 @@ test('silent child process keeps status running with alive=true and stable lastA
   assert.equal(mid1.ok, true);
   assert.equal(mid1.run.status, 'running');
   assert.equal(mid1.run.alive, true);
+  assert.equal(mid1.run.clients, 0);
   assert.ok(Number.isInteger(mid1.run.pid) && mid1.run.pid > 0);
   assert.ok(mid1.run.eventSeq >= 2);
   const silentActivityAt = mid1.run.lastActivityAt;
@@ -759,6 +760,7 @@ test('silent child process keeps status running with alive=true and stable lastA
   assert.ok(listed);
   assert.equal(listed.status, 'running');
   assert.equal(listed.alive, true);
+  assert.equal(listed.clients, 0);
   assert.equal(listed.pid, mid1.run.pid);
   assert.ok(listed.eventSeq >= 2);
   assert.equal(listed.lastActivityAt, silentActivityAt);

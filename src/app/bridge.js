@@ -31,8 +31,10 @@ export async function loadClaudeModels(refresh=false){
  }catch{}
  return null;
 }
-/* Boot-time recovery: if the browser reloaded while a step/spawn/plan process was still alive on the bridge, restore its orphan
-   record from GET /api/runs so the UI surfaces Re-attach / Cancel and startRun refuses to spawn a duplicate process. */
+/* Boot-time recovery: if the browser reloaded while a step/spawn/plan process was still alive on the bridge (or another open
+   window is streaming it), restore its orphan record from GET /api/runs so the UI surfaces Re-attach / Cancel and startRun
+   refuses to spawn a duplicate process. Long runs bound the initial console replay to the latest RELOAD_REPLAY_TAIL events. */
+export const RELOAD_REPLAY_TAIL=100;
 export async function hydrateOrphanRuns(){
  if(!BRIDGE_TOKEN)return 0;
  let d;try{d=await bridgeFetch('/api/runs?limit=50');}catch{return 0;}
@@ -46,10 +48,16 @@ export async function hydrateOrphanRuns(){
   const f=r.featureId?p.features.find(x=>x.id===r.featureId):null;
   const route=Array.isArray(f?.route)?f.route:[];
   const step=f?(Number.isInteger(f.resumeStep)&&f.resumeStep>=0&&f.resumeStep<route.length?f.resumeStep:(r.agentId&&route.includes(r.agentId)?route.indexOf(r.agentId):0)):0;
+  const seq=Number.isInteger(r.eventSeq)&&r.eventSeq>0?r.eventSeq:0;
+  const lastSeq=seq>RELOAD_REPLAY_TAIL?seq-RELOAD_REPLAY_TAIL:0;
+  const otherWindow=(Number(r.clients)||0)>0;
   const rec={
    state:'disconnected',
    runId:r.id,
-   lastSeq:0,
+   lastSeq,
+   reloadedTail:lastSeq>0?RELOAD_REPLAY_TAIL:0,
+   fromReload:true,
+   otherWindow,
    kind:r.kind==='spawn'?'spawn':r.kind==='plan'?'plan':'feature',
    single:true,
    sprintId:f?(sprintOf(f,p)?.id||''):'',
@@ -60,7 +68,7 @@ export async function hydrateOrphanRuns(){
    featureKey:f?.key||r.label||p.code,
    agentId:r.agentId||p.commanderId||null,
    at:r.lastActivityAt||r.startedAt||nowISO(),
-   message:t('orphan.reloadedMsg'),
+   message:t(otherWindow?'orphan.otherWindowMsg':'orphan.reloadedMsg'),
   };
   setOrphanRun(p.id,rec);
   if(p.id===state.projectId&&!ui.lastRun)setLastRun(rec);
@@ -300,7 +308,7 @@ export function handleRunEvent(c,evt){
  else if(evt.type==='result'){c.costUsd=evt.total_cost_usd??null;if(evt.permission_denials?.length)consoleLine(c,'warn',t('console.evtPermDenied',{tools:evt.permission_denials.map(d=>d.tool_name).join(', ')}));}
  else if(evt.type==='stderr'&&evt.text.trim())consoleLine(c,'dim',evt.text.trim());
  else if(evt.type==='raw')consoleLine(c,'dim',evt.text);
- else if(evt.type==='exit'){c.status=evt.status;c.streamState=evt.disconnected?'disconnected':'';c.costUsd=evt.costUsd??c.costUsd;if(evt.disconnected)consoleLine(c,'warn',t('console.evtDisconnected',{error:evt.error||t('bridge.err.streamDisconnected')}));else consoleLine(c,evt.isError?'error':'ok',evt.isError?t('console.evtFailed',{error:evt.error}):t('console.evtDone',{secs:evt.durationMs?Math.round(evt.durationMs/1000)+'s':'?',turns:evt.numTurns??'?',cost:(evt.costUsd??0).toFixed(4)}));}
+ else if(evt.type==='exit'){c.status=evt.status;c.streamState=evt.disconnected?'disconnected':'';c.sessionId=evt.sessionId||c.sessionId;c.costUsd=evt.costUsd??c.costUsd;if(evt.disconnected)consoleLine(c,'warn',t('console.evtDisconnected',{error:evt.error||t('bridge.err.streamDisconnected')}));else consoleLine(c,evt.isError?'error':'ok',evt.isError?t('console.evtFailed',{error:evt.error}):t('console.evtDone',{secs:evt.durationMs?Math.round(evt.durationMs/1000)+'s':'?',turns:evt.numTurns??'?',cost:(evt.costUsd??0).toFixed(4)}));}
 }
 export let consoleFrame=0;
 export function scheduleConsoleRefresh(){if(consoleFrame||ui.modal!=='console')return;consoleFrame=requestAnimationFrame(()=>{consoleFrame=0;refreshConsole();});}

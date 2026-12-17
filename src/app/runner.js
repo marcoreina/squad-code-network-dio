@@ -584,7 +584,7 @@ export async function reattachRun(){
  let c=ui.consoles.find(x=>x.id===orphan.runId);
  if(!c)c=newConsole({runId:orphan.runId,agentId:a.id,featureId:f.id,lastActivityAt:actTs,streamState:initState,lastSeq:orphan.lastSeq||0});
  else{c.status='running';c.lastActivityAt=actTs;c.streamState=initState;ui.consoleId=c.id;}
- consoleLine(c,'sys',t('console.evtReattached',{seq:orphan.lastSeq||0}));
+ consoleLine(c,'sys',orphan.reloadedTail?t('console.evtReattachedTail',{seq:orphan.lastSeq||0,tail:orphan.reloadedTail}):t('console.evtReattached',{seq:orphan.lastSeq||0}));
  const owner={featureId:f.id,paused:false,single:!!orphan.single,phase:'running',kind:orphan.kind||'step',label:orphan.label||f.key,sprintId:orphan.sprintId||'',runId:orphan.runId,lastActivityAt:actTs,streamState:initState,inFlight:true,roomSeq:roomOf(p).seq};
  const ctx=orphan.roomCtx||roomCtx(a,f,squadSubagents(a,p).keys);
  setOrphanRun(p.id,null);setLastRun(null);setRunner(owner);startSilenceWatch();
@@ -627,10 +627,12 @@ export function openOrphanModal(orphan,info,proceed){
  ui.orphanProceed=proceed||null;
  const a=agentById(orphan.agentId),who=a?a.name:t('common.agentUpper'),key=orphan.featureKey||project().code;
  const alive=!!info?.alive||info?.status==='running';
+ const clients=Number(info?.clients)||0,otherWin=alive&&(clients>0||!!orphan.otherWindow);
  const actTs=Date.parse(info?.lastActivityAt||''),ageSec=Number.isFinite(actTs)?Math.max(0,Math.floor((Date.now()-actTs)/1000)):null;
- const meta=[info?.pid?`PID ${info.pid}`:'',ageSec!=null?t('orphan.lastActivity',{secs:ageSec}):''].filter(Boolean).join(' · ');
+ const meta=[info?.pid?`PID ${info.pid}`:'',otherWin?t('orphan.clientsMeta',{count:Math.max(1,clients)}):'',ageSec!=null?t('orphan.lastActivity',{secs:ageSec}):''].filter(Boolean).join(' · ');
  const canReattach=orphan.kind!=='plan';
- const body=`<p class="confirm-copy">${E(t(alive?'orphan.modalAliveBody':'orphan.modalDoneBody',{agent:who,key}))}</p>${meta?`<div class="notice warning" style="margin-top:12px">${icon('radio')}<span>${E(meta)}</span></div>`:''}`;
+ const bodyKey=!alive?'orphan.modalDoneBody':otherWin?'orphan.modalOtherWindowBody':orphan.fromReload?'orphan.modalReloadBody':'orphan.modalAliveBody';
+ const body=`<p class="confirm-copy">${E(t(bodyKey,{agent:who,key}))}</p>${meta?`<div class="notice warning" style="margin-top:12px">${icon('radio')}<span>${E(meta)}</span></div>`:''}`;
  const footer=`${cancelButton()}<button class="btn ${alive?'danger':'ghost'}" data-action="orphan-cancel-start">${icon('stop')}${E(t(alive?'orphan.cancelAndStartBtn':'orphan.discardAndStartBtn'))}</button>${canReattach?`<button class="btn primary" data-action="orphan-reattach">${icon('radio')}${E(t(alive?'orphan.reattachBtn':'orphan.applyDoneBtn'))}</button>`:''}`;
  showModal(E(t(alive?'orphan.modalAliveTitle':'orphan.modalDoneTitle')),`${project().code} / ${E(key)}`,body,footer,'narrow','orphan');
 }
