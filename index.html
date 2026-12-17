@@ -16865,6 +16865,7 @@ vFcT = position.y + 0.5;
     roomChrome();
   }
   function syncFollowUI() {
+    if (ui.follow && (!ui.selectedId || profileDismissed() || !["network", "handoffs"].includes(ui.view))) ui.follow = false;
     $$(".msc-follow").forEach((el) => {
       el.setAttribute("aria-pressed", String(ui.follow));
       el.classList.toggle("on", ui.follow);
@@ -25729,18 +25730,11 @@ ${extra}` : ""}
         nextView(1);
         break;
       case "t":
-        toggleFollow();
-        break;
       case "arrowleft":
       case "arrowright":
       case "arrowup":
       case "arrowdown":
-        if (!["network", "handoffs"].includes(ui.view) || ui.modal) break;
-        event.preventDefault();
-        {
-          const step = event.shiftKey ? 260 : 90, k = event.key.toLowerCase();
-          MapNetwork.panBy(k === "arrowleft" ? -step : k === "arrowright" ? step : 0, k === "arrowup" ? -step : k === "arrowdown" ? step : 0);
-        }
+        cameraKey(event);
         break;
       case "0":
         ui.follow = false;
@@ -25788,6 +25782,19 @@ ${extra}` : ""}
     ui.follow = false;
     syncFollowUI();
   });
+  function cameraKey(event) {
+    const k = event.key.toLowerCase();
+    if (!["network", "handoffs"].includes(ui.view) || ui.modal) return false;
+    if (k === "t") {
+      toggleFollow();
+      return true;
+    }
+    const step = event.shiftKey ? 260 : 90, dx = k === "arrowleft" ? -step : k === "arrowright" ? step : 0, dy = k === "arrowup" ? -step : k === "arrowdown" ? step : 0;
+    if (!dx && !dy) return false;
+    event.preventDefault();
+    MapNetwork.panBy(dx, dy);
+    return true;
+  }
   function toggleFollow() {
     if (!["network", "handoffs"].includes(ui.view) || ui.modal) return;
     if (!ui.follow && (!ui.selectedId || profileDismissed())) {
@@ -25916,6 +25923,7 @@ ${extra}` : ""}
     newConsole,
     streamRun,
     runStateOf,
+    cameraKey,
     attentionItems,
     attentionCount,
     homeAttentionHTML,

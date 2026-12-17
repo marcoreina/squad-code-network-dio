@@ -154,7 +154,7 @@ document.addEventListener('keydown',event=>{
   case 'a':event.preventDefault();openAgentEditor();break;case 'b':openBriefing();break;case 'f':openFeatures();break;
   case 'g':openSquadStudio();break;case 'v':if(['network','handoffs'].includes(ui.view)){state.settings.squadView=state.settings.squadView==='office'?'city':'office';save();render();}break;case 'p':if(['network','handoffs'].includes(ui.view)&&state.settings.squadView!=='office'&&!$('#mapViewport').classList.contains('no-webgl')){state.settings.cityShape=state.settings.cityShape==='planet'?'flat':'planet';save();render();}break;case 'l':openLogs();break;case 'c':openConsole();break;case 'h':toggleFocus();break;case '?':openHelp();break;
   case 'q':nextView(-1);break;case 'e':nextView(1);break;
-  case 't':toggleFollow();break;case 'arrowleft':case 'arrowright':case 'arrowup':case 'arrowdown':if(!['network','handoffs'].includes(ui.view)||ui.modal)break;event.preventDefault();{const step=event.shiftKey?260:90,k=event.key.toLowerCase();MapNetwork.panBy(k==='arrowleft'?-step:k==='arrowright'?step:0,k==='arrowup'?-step:k==='arrowdown'?step:0);}break;
+  case 't':case 'arrowleft':case 'arrowright':case 'arrowup':case 'arrowdown':cameraKey(event);break;
   case '0':ui.follow=false;MapNetwork.home();syncFollowUI();break;case '+':case '=':MapNetwork.zoom(1.15);break;case '-':MapNetwork.zoom(1/1.15);break;case '[':MapNetwork.rotate(-1);break;case ']':MapNetwork.rotate(1);break;
   case ' ':if(!event.target.closest('button')){event.preventDefault();startRun();}break;
  }
@@ -163,6 +163,8 @@ MapNetwork.onCreateAt(target=>{if(ui.modal||['home','projects','squads'].include
 MapNetwork.onEmptyClick(()=>{if(profileDismissed()||!ui.selectedId)return;ui.dismissedId=ui.selectedId;render();});
 // Office: the War Room opens the operation room (the plan, the squad's talk and the calls of the current run).
 MapNetwork.onFollowEnd(()=>{ui.follow=false;syncFollowUI();});
+// Camera keys: T toggles follow; arrows pan (Shift = bigger step). Only on the map views and never behind a modal.
+function cameraKey(event){const k=event.key.toLowerCase();if(!['network','handoffs'].includes(ui.view)||ui.modal)return false;if(k==='t'){toggleFollow();return true;}const step=event.shiftKey?260:90,dx=k==='arrowleft'?-step:k==='arrowright'?step:0,dy=k==='arrowup'?-step:k==='arrowdown'?step:0;if(!dx&&!dy)return false;event.preventDefault();MapNetwork.panBy(dx,dy);return true;}
 function toggleFollow(){if(!['network','handoffs'].includes(ui.view)||ui.modal)return;if(!ui.follow&&(!ui.selectedId||profileDismissed())){toast(t('map.followNone'),'error');return;}ui.follow=!ui.follow;syncFollowUI();render();}
 MapNetwork.onRoomClick(code=>{if(code==='WAR')openOpsChat();});
 MapNetwork.onPosition((agentId,target)=>{const a=agentById(agentId);if(!a)return render();
@@ -193,6 +195,6 @@ Object.assign(globalThis, {
   docOwner, chatFamily, docWriteChanges, applyDocWrite,
   silenceThresholdMs, silentDurationMs, isStreamSilent, setLastRun, orphanOf, setOrphanRun, checkStreamSilence, stopSilenceWatch,
   consoleState, consoleHTML, handleRunEvent, hydrateOrphanRuns, newConsole, streamRun,
-  runStateOf, attentionItems, attentionCount, homeAttentionHTML, agentRunState, crewStatus, officeOps, roomStatus, liveStep, startRun, stopRun, reattachRun, cancelOrphanedRun, probeOrphanBeforeStart, homeRunHTML,
+  runStateOf, cameraKey, attentionItems, attentionCount, homeAttentionHTML, agentRunState, crewStatus, officeOps, roomStatus, liveStep, startRun, stopRun, reattachRun, cancelOrphanedRun, probeOrphanBeforeStart, homeRunHTML,
   setupOf, activeFeature, save, render,
 });

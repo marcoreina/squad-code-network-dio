@@ -127,7 +127,7 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       { code: 'B', name: 'Open Space B' },
     ],
     officeOps: { live: () => '', settled: () => true },
-    set(d) { this.lastSet = d; }, setMode() {}, setInset() {}, ops() {}, home() {}, zoom() {}, rotate() {}, focus() {}, panBy() {}, onFollowEnd(fn) { this.followEnd = fn; },
+    set(d) { this.lastSet = d; }, setMode() {}, setInset() {}, ops() {}, home() {}, zoom() {}, rotate() {}, focus() {}, panBy(dx, dy) { (this.pans ||= []).push([dx, dy]); }, onFollowEnd(fn) { this.followEnd = fn; },
     isMoving: () => null, cancelMove() {}, onPosition() {}, onCreateAt() {}, onEmptyClick() {}, onRoomClick() {},
   };
 
@@ -171,6 +171,7 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
     `globalThis.__exports = {
       RELOAD_REPLAY_TAIL,
       attentionItems,
+      cameraKey,
       attentionCount,
       homeAttentionHTML,
       ROLES,
@@ -1772,4 +1773,36 @@ test('follow mode is passed to the map from ui.follow and a manual pan hands the
   assert.equal(typeof app.map.followEnd, 'function', 'the app listens for the map ending follow mode');
   app.map.followEnd();
   assert.equal(ui.follow, false);
+});
+
+test('camera keys pan and toggle follow only on map views without a modal, and follow clears without a target', () => {
+  const app = loadApp();
+  const ui = app.getUi();
+  const key = (k, shiftKey = false) => ({ key: k, shiftKey, preventDefault() {} });
+  ui.view = 'home';
+  assert.equal(app.cameraKey(key('ArrowRight')), false, 'no pan on Home');
+  ui.view = 'network';
+  ui.modal = 'help';
+  assert.equal(app.cameraKey(key('ArrowRight')), false, 'no pan behind a modal');
+  ui.modal = null;
+  assert.equal(app.cameraKey(key('ArrowRight')), true);
+  assert.equal(app.cameraKey(key('ArrowUp', true)), true);
+  assert.equal(JSON.stringify(app.map.pans), JSON.stringify([[90, 0], [0, -260]]));
+  assert.equal(app.cameraKey(key('x')), false);
+
+  ui.selectedId = '';
+  assert.equal(app.cameraKey(key('t')), true);
+  assert.equal(ui.follow, false, 'follow needs a selected agent');
+  ui.selectedId = app.getState().agents[0].id;
+  ui.dismissedId = null;
+  app.cameraKey(key('t'));
+  assert.equal(ui.follow, true);
+  ui.dismissedId = ui.selectedId;
+  app.render();
+  assert.equal(ui.follow, false, 'follow clears when the profile is dismissed');
+  ui.dismissedId = null;
+  ui.follow = true;
+  ui.view = 'home';
+  app.render();
+  assert.equal(ui.follow, false, 'follow clears when leaving the map views');
 });
