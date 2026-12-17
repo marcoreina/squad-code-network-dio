@@ -127,7 +127,7 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       { code: 'B', name: 'Open Space B' },
     ],
     officeOps: { live: () => '', settled: () => true },
-    set() {}, setMode() {}, setInset() {}, ops() {}, home() {}, zoom() {}, rotate() {}, focus() {},
+    set(d) { this.lastSet = d; }, setMode() {}, setInset() {}, ops() {}, home() {}, zoom() {}, rotate() {}, focus() {}, panBy() {}, onFollowEnd(fn) { this.followEnd = fn; },
     isMoving: () => null, cancelMove() {}, onPosition() {}, onCreateAt() {}, onEmptyClick() {}, onRoomClick() {},
   };
 
@@ -268,6 +268,7 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
 
   return {
     ...sandbox.__exports,
+    map: MapNetwork,
     downloads,
     getElement: id => byId.get(id) || null,
     registerElement: id => {
@@ -1757,4 +1758,18 @@ test('attention queue lists plans awaiting approval and silent live runs ahead o
   app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, runId: 'run-s', lastActivityAt: Date.now(), streamState: 'working', sprintId: f.sprintId, roomSeq: -1 });
   assert.equal(app.attentionItems().map(i => i.kind).join(), 'review', 'a fresh stream is not an attention item');
   app.setRunnerState(null);
+});
+
+test('follow mode is passed to the map from ui.follow and a manual pan hands the camera back', () => {
+  const app = loadApp();
+  const ui = app.getUi();
+  ui.view = 'network';
+  app.render();
+  assert.equal(app.map.lastSet.follow, false);
+  ui.follow = true;
+  app.render();
+  assert.equal(app.map.lastSet.follow, true);
+  assert.equal(typeof app.map.followEnd, 'function', 'the app listens for the map ending follow mode');
+  app.map.followEnd();
+  assert.equal(ui.follow, false);
 });
