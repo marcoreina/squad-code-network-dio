@@ -74,7 +74,7 @@ const PERMISSION_MODES = ['acceptEdits', 'auto', 'bypassPermissions', 'manual', 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const TOOL_RE = /^[A-Za-z][A-Za-z0-9_]*(\([^()\r\n"]{0,200}\))?$|^mcp__[A-Za-z0-9_-]+(__[A-Za-z0-9_*-]+)?$/;
 const MODEL_RE = /^[A-Za-z0-9._\-\[\]]{1,80}$/;
-const MAX_EVENTS = 5000;
+const MAX_EVENTS = Math.max(5, Number(process.env.SQUAD_MAX_EVENTS) || 5000);
 const MAX_BODY = 2 * 1024 * 1024;
 
 const runs = new Map();
@@ -306,20 +306,22 @@ async function claudeModels(bin, { refresh = false } = {}) {
 function activeCount() { return [...runs.values()].filter(r => r.status === 'running').length; }
 
 function pushEvent(run, event) {
-  run.events.push(event);
+  const seq = (run.eventSeq = (run.eventSeq || 0) + 1);
+  run.lastActivityAt = new Date().toISOString();
+  run.events.push({ seq, event });
   if (run.events.length > MAX_EVENTS) run.events.splice(0, run.events.length - MAX_EVENTS);
-  const line = `data: ${JSON.stringify(event)}\n\n`;
+  const line = `id: ${seq}\ndata: ${JSON.stringify(event)}\n\n`;
   for (const res of run.clients) res.write(line);
-  persistEvent(run, event);
+  persistEvent(run, event, seq);
 }
 
-/* Run history (db.js): events go to the database in small batches. Partial text deltas are not kept (the console never shows
-   them) and long tool outputs are cut; the exit event is always kept, past MAX_EVENTS too. */
-function persistEvent(run, event) {
+/* Run history (db.js): events go to the database in small batches with their live `seq` so `?after=<seq>` matches across memory
+   eviction and restarts. Partial text deltas are not kept (the console never shows them) and long tool outputs are cut; exit is always kept. */
+function persistEvent(run, event, seq) {
   if (!run.persist || event.type === 'stream_event') return;
   if (run.saved >= MAX_EVENTS && event.type !== 'exit') return;
   run.saved++;
-  run.pending.push({ seq: run.saved, type: String(event.type || ''), data: JSON.stringify(storedEvent(event)) });
+  run.pending.push({ seq, count: run.saved, type: String(event.type || ''), data: JSON.stringify(storedEvent(event)) });
   if (event.type === 'exit') flushRun(run);
   else if (!run.flushTimer) run.flushTimer = setTimeout(() => flushRun(run), 200);
 }
@@ -456,9 +458,10 @@ async function startRun(body) {
     env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'squad-code-bridge', ...(opts.agents ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } : {}), ...(opts.projectRun ? { GIT_CEILING_DIRECTORIES: gitCeiling() } : {}) },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
+  const startedAt = new Date().toISOString();
   const run = {
-    id, status: 'running', startedAt: new Date().toISOString(), endedAt: null, label: String(body.label || '').slice(0, 200),
-    cwd: opts.cwd, args: args.map(a => a === sysFile ? '<system-prompt-file>' : a === settingsFile ? '<settings-file>' : a === agentsFile ? '<agents-file>' : a), child, events: [], clients: new Set(),
+    id, status: 'running', startedAt, lastActivityAt: startedAt, endedAt: null, label: String(body.label || '').slice(0, 200),
+    cwd: opts.cwd, args: args.map(a => a === sysFile ? '<system-prompt-file>' : a === settingsFile ? '<settings-file>' : a === agentsFile ? '<agents-file>' : a), child, events: [], eventSeq: 0, clients: new Set(),
     result: null, sysFile, settingsFile, agentsFile, timer: null, cancelled: false,
     // History: who ran it and where (body.meta, whitelisted in db.js), saved events count and the batch waiting to be written.
     // Without a database yet (direct API use before the setup), the run still works but stays out of the history.
@@ -516,8 +519,14 @@ async function startRun(body) {
   return run;
 }
 
+function runAlive(r) { return !!r.child && r.child.exitCode === null && !r.child.killed; }
 function runSummary(r) {
-  return { id: r.id, status: r.status, label: r.label, ...r.meta, project: r.project, startedAt: r.startedAt, endedAt: r.endedAt, cwd: r.cwd, events: r.events.length };
+  return {
+    id: r.id, status: r.status, label: r.label, ...r.meta, project: r.project,
+    startedAt: r.startedAt, lastActivityAt: r.lastActivityAt || r.endedAt || r.startedAt, endedAt: r.endedAt,
+    cwd: r.cwd, pid: r.child?.pid ?? null, alive: runAlive(r), clients: r.clients.size,
+    events: r.events.length, eventSeq: r.eventSeq || r.events.length,
+  };
 }
 
 /* ---------- settings.json ---------- */
@@ -635,16 +644,30 @@ async function handle(req, res) {
       return json(res, 200, { ok: true, maxConcurrent });
     }
     if (url.pathname === '/api/runs' && req.method === 'GET') {
-      // The history comes from the database; runs still in memory report their current status.
-      if (!store) return json(res, 200, { ok: true, runs: [] });
-      const list = store.listRuns({ projectId: url.searchParams.get('projectId') || '', limit: url.searchParams.get('limit') });
-      return json(res, 200, { ok: true, runs: list.map(r => runs.has(r.id) ? { ...r, status: runs.get(r.id).status } : r) });
+      // The history comes from the database; runs still in memory report their live status, pid, clients, and eventSeq (even without a DB).
+      const pid = url.searchParams.get('projectId') || '';
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 300);
+      const list = store ? store.listRuns({ projectId: pid, limit }) : [];
+      const seen = new Set(list.map(r => r.id));
+      const merged = list.map(r => {
+        const live = runs.get(r.id);
+        return live
+          ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live), pid: live.child?.pid ?? null, clients: live.clients.size, eventSeq: live.eventSeq || 0 }
+          : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false, pid: null, clients: 0 };
+      });
+      for (const live of [...runs.values()].reverse()) {
+        if (seen.has(live.id) || (pid && live.meta?.projectId !== pid)) continue;
+        merged.unshift({ costUsd: live.result?.costUsd ?? null, durationMs: live.result?.durationMs ?? null, sessionId: live.result?.sessionId ?? null, ...runSummary(live) });
+      }
+      return json(res, 200, { ok: true, runs: merged.slice(0, limit) });
     }
     if (url.pathname === '/api/runs' && req.method === 'POST') {
       const run = await startRun(await readBody(req));
       return json(res, 201, { ok: true, runId: run.id, args: run.args, cwd: run.cwd });
     }
     if (parts[1] === 'runs' && parts[2]) {
+      const afterRaw = Number(url.searchParams.get('after') || req.headers['last-event-id'] || 0);
+      const after = Number.isInteger(afterRaw) && afterRaw > 0 ? afterRaw : 0;
       const run = runs.get(parts[2]);
       if (!run) {
         // Older runs (and those from before a restart) are replayed from the history.
@@ -653,17 +676,37 @@ async function handle(req, res) {
         if (req.method === 'GET' && parts[3] === 'events') {
           res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
           res.write(': connected\n\n');
-          for (const evt of store.runEvents(parts[2])) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+          const entries = store.runEventEntries(parts[2]);
+          let sentExit = false;
+          for (const item of entries) {
+            if (item.seq > after) {
+              res.write(`id: ${item.seq}\ndata: ${JSON.stringify(item.event)}\n\n`);
+              if (item.event?.type === 'exit') sentExit = true;
+            }
+          }
+          // If live `stream_event` deltas advanced the client's `after` past the last persisted seq (e.g. before a bridge restart),
+          // always deliver the closing exit event of a finished run so reconnecting clients never end as disconnected.
+          if (!sentExit && saved.run.status !== 'running') {
+            const exitEntry = [...entries].reverse().find(x => x.event?.type === 'exit');
+            const exitEvt = exitEntry?.event || saved.result || { type: 'exit', status: saved.run.status, code: null, isError: saved.run.status !== 'done', result: '', costUsd: saved.run.costUsd ?? null, durationMs: saved.run.durationMs ?? null, numTurns: null, sessionId: saved.run.sessionId ?? null, error: saved.run.status === 'done' ? '' : `Run ended with status ${saved.run.status}.` };
+            const exitSeq = Math.max(after + 1, exitEntry?.seq || 1);
+            res.write(`id: ${exitSeq}\ndata: ${JSON.stringify(exitEvt)}\n\n`);
+          }
           return res.end();
         }
         if (req.method === 'POST' && parts[3] === 'cancel') return json(res, 200, { ok: true, status: saved.run.status });
-        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved });
+        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved, run: { ...saved.run, lastActivityAt: saved.run.endedAt || saved.run.startedAt, alive: false, clients: 0, eventSeq: store.runEventEntries(parts[2]).at(-1)?.seq || saved.run.events || 0 } });
         return fail(res, 404, 'Route not found.');
       }
       if (req.method === 'GET' && parts[3] === 'events') {
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
         res.write(': connected\n\n');
-        for (const evt of run.events) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+        const firstSeq = run.events[0]?.seq || 0;
+        if (firstSeq > after + 1) {
+          const dropped = firstSeq - after - 1;
+          res.write(`id: ${firstSeq - 1}\ndata: ${JSON.stringify({ type: 'bridge', subtype: 'dropped', dropped, fromSeq: after + 1, toSeq: firstSeq - 1 })}\n\n`);
+        }
+        for (const item of run.events) if (item.seq > after) res.write(`id: ${item.seq}\ndata: ${JSON.stringify(item.event)}\n\n`);
         if (run.status !== 'running') return res.end();
         run.clients.add(res);
         const ping = setInterval(() => res.write(': ping\n\n'), 20000);

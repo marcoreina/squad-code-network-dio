@@ -7,7 +7,7 @@ const MapNetwork = (() => {
   const viewport = document.getElementById('mapViewport');
   const canvas = document.getElementById('cityCanvas');
   const SQ3 = Math.sqrt(3), GRID = 10, TILE_H = .14, PLAZA_H = .34, FOV = 32;
-  const C = { bg: 0x070a0b, tile: 0x182226, rim: 0x2b3d46, build: 0x34444b, cyan: 0x30c5e8, purple: 0xad85dd, plaza: 0x0e2229, green: 0x7fcf9d, amber: 0xe0a84a };
+  const C = { bg: 0x070a0b, tile: 0x182226, rim: 0x2b3d46, build: 0x34444b, cyan: 0x30c5e8, purple: 0xad85dd, plaza: 0x0e2229, green: 0x7fcf9d, amber: 0xe0a84a, unknown: 0x9aaec4, disconnected: 0xe38859, error: 0xff5a66 };
 
   /* ---------- hex math (axial, pointy-top) ---------- */
   const hexToWorld = (q, r) => ({ x: SQ3 * (q + r / 2), z: 1.5 * r });
@@ -65,7 +65,7 @@ const MapNetwork = (() => {
 
   /* ---------- state ---------- */
   let width = 1600, height = 900, scene = [], links = [], selected = '', motion = true, linkMode = false, paused = false, mode = 'city';
-  let occupied = new Map(), occupiedDesks = new Map(), running = { id: '', paused: false };
+  let occupied = new Map(), occupiedDesks = new Map(), running = { id: '', lastAgentId: '', paused: false, phase: '', state: 'idle' };
   let moving = null, moveHint = null, moveTip = null, occupiedNames = new Map(); // move mode (startMove)
   let pickedHex = null; // city: the free slot the person clicked; its buildings go down until another click
   const life = { acts: [], actors: new Map(), nextAt: 0, last: 0, layer: null, els: new Map() }; // office life (lifeTick)
@@ -110,8 +110,8 @@ const MapNetwork = (() => {
   function planetUnmap(px, py, pz) { const hz = Math.hypot(px, pz); if (hz < 1e-9) return { x: 0, z: 0 }; const rho = Math.atan2(hz, py + PLANET_R) * PLANET_R; return { x: px / hz * rho, z: pz / hz * rho }; }
   const labels = document.createElement('div'); labels.id = 'officeLabels'; labels.hidden = true; viewport.append(labels);
   labels.innerHTML = ROOMS.map((r, i) => `<span class="office-label" data-room="${r.code}" style="--i:${i}">${String(i + 1).padStart(2, '0')} / <span data-i18n="city.room.${r.code}">${r.name}</span></span>`).join('');
-  // What the squad is doing (running.phase): the War Room's look follows it (syncOffice).
-  const squadState = () => running.phase === 'planning' ? 'planning' : running.phase === 'awaiting' ? 'awaiting' : running.paused ? 'paused' : running.id || running.phase === 'running' ? 'running' : 'idle';
+  // What the squad is doing (running.state / running.phase): the War Room's look follows it (syncOffice).
+  const squadState = () => running.state === 'disconnected' ? 'disconnected' : running.state === 'unknown' ? 'unknown' : running.phase === 'planning' ? 'planning' : running.phase === 'awaiting' || running.paused || running.state === 'waiting' ? 'waiting' : running.id || running.phase === 'running' ? 'working' : running.state === 'error' ? 'error' : running.state === 'done' ? 'done' : 'idle';
 
   /* ---------- WebGL scenes ---------- */
   try {
@@ -580,7 +580,7 @@ vFcT = position.y + 0.5;
     /* ----- the run in the city (ops data from the app): every agent at work glows in the tone of what it does (breathing plaza,
        two rings going out, a light column); a call is a two-way link between caller and callee (runLinks, in rebuildLinks); every
        errand (briefing, baton, delivery for review) sends a comet along the arc from the sender to the receiver, which pulses. ----- */
-    const RUN_TONE = { work: 0x30c5e8, plan: 0xff5a66, wait: 0xe0a84a, call: 0x8fc6ff, baton: 0xad85dd, done: 0x7fcf9d };
+    const RUN_TONE = { work: 0x30c5e8, plan: 0xff5a66, wait: 0xe0a84a, call: 0x8fc6ff, baton: 0xad85dd, done: 0x7fcf9d, unknown: 0x9aaec4, disconnected: 0xe38859, error: 0xff5a66 };
     const beamTex = (() => { const cv = document.createElement('canvas'); cv.width = 4; cv.height = 128; const g = cv.getContext('2d'), grd = g.createLinearGradient(0, 128, 0, 0); grd.addColorStop(0, 'rgba(255,255,255,.95)'); grd.addColorStop(.25, 'rgba(255,255,255,.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = grd; g.fillRect(0, 0, 4, 128); return new T.CanvasTexture(cv); })();
     const beamGeo = new T.CylinderGeometry(.42, .62, 3.4, 6, 10, true).translate(0, 1.7, 0);
     const runFx = new Map(), runGroup = new T.Group(); s.add(runGroup);
@@ -600,7 +600,7 @@ vFcT = position.y + 0.5;
           const beam = new T.Mesh(beamGeo, new T.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: .5, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
           beam.position.y = PLAZA_H; group.add(beam); runGroup.add(group); fx = { group, rings, beam, tone: '' }; runFx.set(id, fx);
         }
-        if (fx.tone !== tone) { fx.tone = tone; const c = RUN_TONE[tone] || RUN_TONE.work; fx.rings.forEach(r => r.material.color.copy(hdr(c, 2.4))); fx.beam.material.color.copy(hdr(c, 1.6)); }
+        if (fx.tone !== tone) { fx.tone = tone; const c = RUN_TONE[tone] || RUN_TONE.work, mul = tone === 'unknown' || tone === 'disconnected' ? 1.4 : 2.2; fx.rings.forEach(r => r.material.color.copy(hdr(c, mul))); fx.beam.material.color.copy(hdr(c, tone === 'unknown' || tone === 'disconnected' ? 1.1 : 1.6)); }
       }
       invalidate();
     }
@@ -608,10 +608,16 @@ vFcT = position.y + 0.5;
       for (const [id, fx] of runFx) {
         const p = plazas.get(id); if (!p) { fx.group.visible = false; continue; }
         fx.group.visible = true; fx.group.position.copy(p.group.position);
-        const slow = fx.tone === 'wait', k = moving ? .5 + .5 * Math.sin(t / (slow ? 900 : 380)) : .6;
-        p.body.material.emissiveIntensity = .85 + k * (slow ? .35 : .95);
-        fx.beam.material.opacity = .28 + k * .3;
-        fx.rings.forEach((r, i) => { const ph = moving ? ((t / (slow ? 2600 : 1500)) + i * .5) % 1 : .35 + i * .3; r.scale.setScalar(1 + ph * 1.5); r.material.opacity = .95 * (1 - ph); });
+        const silent = fx.tone === 'unknown', disc = fx.tone === 'disconnected', slow = fx.tone === 'wait' || silent;
+        const k = disc ? .35 : moving ? .5 + .5 * Math.sin(t / (silent ? 1300 : slow ? 900 : 380)) : .6;
+        p.body.material.emissiveIntensity = disc ? .55 : silent ? .65 + k * .28 : .85 + k * (slow ? .35 : .95);
+        fx.beam.material.opacity = disc ? .18 : silent ? .16 + k * .16 : .28 + k * .3;
+        fx.rings.forEach((r, i) => {
+          if (disc) { r.scale.setScalar(1.25 + i * .35); r.material.opacity = .35 - i * .12; return; }
+          const ph = moving ? ((t / (silent ? 3400 : slow ? 2600 : 1500)) + i * .5) % 1 : .35 + i * .3;
+          r.scale.setScalar(1 + ph * (silent ? 1.15 : 1.5));
+          r.material.opacity = (silent ? .55 : .95) * (1 - ph);
+        });
       }
     }
     // A comet from one agent's plaza to another's along the same arc as their link; the receiver pulses when it lands.
@@ -907,26 +913,39 @@ vFcT = position.y + 0.5;
       const byDesk = new Map(scene.filter(a => SLOT_BY_ID.has(deskOf(a))).map(a => [deskOf(a), a]));
       for (const [id, m] of office.slotMarks) {
         const a = byDesk.get(id), other = occupiedDesks.get(id);
-        const status = a ? (running.id === a.id ? (running.paused ? 'paused' : 'running') : 'ready') : null;
+        const status = !a ? null : running.id === a.id
+          ? (running.state === 'disconnected' ? 'disconnected' : running.state === 'unknown' ? 'unknown' : running.paused || running.state === 'waiting' ? 'waiting' : 'working')
+          : (!running.id && running.lastAgentId === a.id && ['error', 'disconnected', 'done'].includes(running.state) ? running.state : 'ready');
         // Rings only where someone sits (and on the free desks in move mode): empty desks stay quiet.
         m.ring.visible = !!(a || other || moving);
         m.ring.material.color.setHex(a ? (linkMode ? C.purple : C.cyan) : other ? 0x3b4b52 : C.cyan); m.ring.material.opacity = a ? .9 : other ? .6 : .5;
-        m.led.visible = !!a; if (a) m.led.material.color.setHex(status === 'running' ? C.cyan : status === 'paused' ? C.amber : C.green);
+        m.led.visible = !!a;
+        if (a) {
+          m.led.material.color.setHex(status === 'working' ? C.cyan : status === 'waiting' ? C.amber : status === 'unknown' ? C.unknown : status === 'disconnected' ? C.disconnected : status === 'error' ? C.error : C.green);
+          m.led.scale.setScalar(1);
+        }
         m.status = status;
-        if (m.slot.screenIndex !== undefined) office.screens.setColorAt(m.slot.screenIndex, color.setHex(status === 'running' ? 0xe6fcff : status === 'paused' ? 0xa89a70 : a ? 0x6fb8c9 : 0x16242a));
+        if (m.slot.screenIndex !== undefined) {
+          const scr = status === 'working' ? 0xe6fcff : status === 'waiting' ? 0xa89a70 : status === 'unknown' ? 0x7d92a8 : status === 'disconnected' ? 0x946a4e : status === 'error' ? 0xb54b54 : a ? 0x6fb8c9 : 0x16242a;
+          office.screens.setColorAt(m.slot.screenIndex, color.setHex(scr));
+        }
       }
       if (office.screens.instanceColor) office.screens.instanceColor.needsUpdate = true;
-      // The running agent's lamp (warm; dim amber while paused).
+      // The running agent's lamp (warm while working; amber while waiting; cool slate while stream silent; muted coral when disconnected).
       const active = running.id && scene.find(a => a.id === running.id), spot = active && office.lampAt.get(deskOf(active)), L = office.lamp;
       for (const k of ['bulb', 'glow', 'pool']) L[k].visible = !!spot;
       if (spot) {
-        const warm = running.paused ? C.amber : 0xffc98a;
+        const st = running.state, wait = running.paused || st === 'waiting', unk = st === 'unknown', disc = st === 'disconnected';
+        const col = disc ? C.disconnected : unk ? C.unknown : wait ? C.amber : 0xffc98a;
         L.bulb.position.copy(spot.head); L.glow.position.copy(spot.head); L.pool.position.copy(spot.pool); L.light.position.copy(spot.head);
-        L.glow.material.color.setHex(warm); L.pool.material.color.setHex(warm); L.glow.material.opacity = running.paused ? .3 : .55; L.pool.material.opacity = running.paused ? .22 : .4;
-        L.light.color.setHex(running.paused ? C.amber : 0xffd29a); L.light.intensity = running.paused ? .5 : 1.4;
+        L.glow.material.color.setHex(col); L.pool.material.color.setHex(col);
+        L.glow.material.opacity = disc ? .24 : unk ? .32 : wait ? .3 : .55;
+        L.pool.material.opacity = disc ? .18 : unk ? .24 : wait ? .22 : .4;
+        L.light.color.setHex(disc ? C.disconnected : unk ? C.unknown : wait ? C.amber : 0xffd29a);
+        L.light.intensity = disc ? .4 : unk ? .55 : wait ? .5 : 1.4;
       } else L.light.intensity = 0;
-      // War Room: dim red without an operation, lit while one is planned or runs (animate pulses it), steady while paused.
-      const W = office.war, st = squadState(), warState = st === 'idle' ? 'idle' : st === 'paused' ? 'paused' : 'live';
+      // War Room: dim red without an operation, lit while one is planned or works (animate pulses it), steady while waiting/unknown/disconnected/error.
+      const W = office.war, st = squadState(), warState = st === 'idle' || st === 'done' ? 'idle' : ['waiting', 'unknown', 'disconnected', 'error'].includes(st) ? 'paused' : 'live';
       if (W && W.state !== warState) {
         const look = WAR_LOOK[W.state = warState];
         for (const m of W.screens) m.color.setHex(look.screen);
@@ -1076,7 +1095,10 @@ vFcT = position.y + 0.5;
           const sl = sel && SLOT_BY_ID.get(deskOf(sel));
           if (sl) { const seat = lifePos(sel) || seatOf(sl), k = moving ? (t % 2200) / 2200 : .3; office.sel.visible = true; office.sel.position.set(seat.x, .07, seat.z); office.sel.scale.setScalar(1 + k * .45); office.sel.material.opacity = .9 * (1 - k); office.sel.material.color.setHex(linkMode ? C.purple : C.cyan); }
           else office.sel.visible = false;
-          for (const [, m] of office.slotMarks) if (m.status === 'running') m.led.scale.setScalar(moving ? 1 + Math.sin(t / 160) * .35 : 1.2);
+          for (const [, m] of office.slotMarks) {
+            if (m.status === 'working') m.led.scale.setScalar(moving ? 1 + Math.sin(t / 160) * .35 : 1.2);
+            else if (m.status === 'unknown') m.led.scale.setScalar(moving ? 1 + Math.sin(t / 620) * .22 : 1.05);
+          }
           for (const pk of office.packets) { if (pk.signal) { pk.signal.offset.x = -((moving ? (t / 1000) * pk.rate : 0) + pk.phase) % 1; continue; } const k = moving ? ((t / 1000) * pk.speed + pk.offset) % 1 : pk.offset + .5; pk.curve.getPoint(k % 1, pk.dot.position); }
           for (const pk of office.lifePackets) { const k = ((t / 1000) * pk.speed + pk.offset) % 1; pk.curve.getPoint(pk.back ? 1 - k : k, pk.dot.position); }
           const W = office.war;
@@ -1093,7 +1115,7 @@ vFcT = position.y + 0.5;
         } else { sweep.material.opacity = 0; if (beacon.visible) beaconLight.intensity = 2.6 * beaconK; }
       },
       ensureOffice() { if (!office) { office = buildOffice(); syncOffice(); } },
-      runSet, runBurst, relink: rebuildLinks, runState: () => ({ glow: [...runFx.keys()], comets: (runGroup.children.length - runFx.size) / 2 }),
+      runSet, runBurst, relink: rebuildLinks, runState: () => ({ glow: [...runFx.keys()], tones: Object.fromEntries([...runFx.entries()].map(([id, fx]) => [id, fx.tone])), comets: (runGroup.children.length - runFx.size) / 2 }),
       // Builds the office and compiles its shaders ahead of time, so the first transmorph to it does not stall.
       prepareOffice() { if (office?.ready) return; this.ensureOffice(); office.ready = true; const r = renderer.compileAsync?.(office.scene, office.camera); if (!r) renderer.compile(office.scene, office.camera); },
       render() {
@@ -1912,7 +1934,7 @@ vFcT = position.y + 0.5;
   return {
     set(data) {
       scene = data.agents; links = data.links || []; selected = data.selected; linkMode = !!data.handoffMode; motion = !!data.motion;
-      running = { id: data.running?.id || '', paused: !!data.running?.paused, phase: data.running?.phase || '' };
+      running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
       // The frame loop stops behind the Painel: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
       if (paused || reducedMotion()) { finishMorph(); finishCurl(); gl?.finishRise(); }

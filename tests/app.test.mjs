@@ -66,7 +66,7 @@ function makeElement(tag = 'div', id = '') {
   };
 }
 
-function loadApp({ immediateTimers = false } = {}) {
+function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null } = {}) {
   const byId = new Map();
   for (const id of [
     'workspace', 'mapViewport', 'cityCanvas', 'mapNodes', 'homeView', 'projectsView', 'squadsView',
@@ -97,7 +97,10 @@ function loadApp({ immediateTimers = false } = {}) {
     activeElement: body,
     createElement: tag => makeElement(tag),
     getElementById: id => byId.get(id) || null,
-    querySelector: sel => (sel.startsWith('#') && !/[\s.[\]:]/.test(sel.slice(1)) ? byId.get(sel.slice(1)) || null : null),
+    querySelector: sel => {
+      if (sel === 'meta[name="squad-bridge-token"]' && bridgeToken) return { content: bridgeToken };
+      return sel.startsWith('#') && !/[\s.[\]:]/.test(sel.slice(1)) ? byId.get(sel.slice(1)) || null : null;
+    },
     querySelectorAll: () => [],
     addEventListener() {},
   };
@@ -129,8 +132,8 @@ function loadApp({ immediateTimers = false } = {}) {
   };
 
   const sandbox = {
-    console, Date, Math, JSON, Number, String, Boolean, Array, Object, Set, Map, RegExp, Error,
-    DataView, ArrayBuffer, Uint8Array, TextEncoder, TextDecoder, Blob, FormData,
+    console, Date, Math, JSON, Number, String, Boolean, Array, Object, Set, Map, RegExp, Error, Promise,
+    DataView, ArrayBuffer, Uint8Array, TextEncoder, TextDecoder, Blob, FormData, ReadableStream, URLSearchParams,
     crypto: globalThis.crypto,
     CSS: { escape: s => String(s) },
     URL: { createObjectURL: () => `blob:test/${++blobSeq}`, revokeObjectURL() {} },
@@ -145,10 +148,12 @@ function loadApp({ immediateTimers = false } = {}) {
     cancelAnimationFrame() {},
     setTimeout: immediateTimers ? fn => { fn(); return 1; } : () => 1,
     clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
     addEventListener() {},
     innerWidth: 1600,
     innerHeight: 900,
-    fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+    fetch: fetchImpl || (async () => ({ ok: false, status: 503, json: async () => ({}) })),
     PORTRAITS: { commander: 'data:image/jpeg;base64,AA==', ...EMBEDDED_PORTRAITS },
     AVATARS: [],
     MapNetwork,
@@ -164,6 +169,7 @@ function loadApp({ immediateTimers = false } = {}) {
   vm.runInContext(APP_BUNDLE, ctx, { filename: 'src/app/main.js (bundled)' });
   vm.runInContext(
     `globalThis.__exports = {
+      RELOAD_REPLAY_TAIL,
       ROLES,
       ROLES_PT,
       LEGACY_ROLES,
@@ -178,6 +184,8 @@ function loadApp({ immediateTimers = false } = {}) {
       genericHellos,
       CLAUDE_MODELS,
       TEMPLATE_AVATARS,
+      RUN_STATES,
+      STREAM_SILENCE_MS,
       PORTRAITS,
       migrateCatalogAgents,
       roleText,
@@ -220,8 +228,36 @@ function loadApp({ immediateTimers = false } = {}) {
       chatFamily,
       docWriteChanges,
       applyDocWrite,
+      silenceThresholdMs,
+      silentDurationMs,
+      isStreamSilent,
+      setLastRun,
+      orphanOf,
+      setOrphanRun,
+      checkStreamSilence,
+      stopSilenceWatch,
+      consoleState,
+      consoleHTML,
+      handleRunEvent,
+      hydrateOrphanRuns,
+      newConsole,
+      streamRun,
+      runStateOf,
+      agentRunState,
+      crewStatus,
+      officeOps,
+      roomStatus,
+      liveStep,
+      startRun,
+      stopRun,
+      reattachRun,
+      cancelOrphanedRun,
+      probeOrphanBeforeStart,
+      homeRunHTML,
+      render,
       getState: () => state,
       getUi: () => ui,
+      getRunner: () => runner,
       setRunnerState: r => { runner = r; },
     };`,
     ctx,
@@ -1066,5 +1102,575 @@ test('every catalog entry exists in both en and pt-BR, creating in pt-BR yields 
   assert.equal(reloadedVanguard.prompt, vanguardPromptEn);
 });
 
+test('honest run states distinguish working, waiting, unknown, disconnected, done, and error across HUD, room, office, console, and dashboard', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const ui = app.getUi();
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0' };
+  ui.silenceThresholdMs = 5000;
+  assert.deepEqual(Array.from(app.RUN_STATES), ['working', 'waiting', 'done', 'error', 'disconnected', 'unknown']);
+
+  const p = state.projects[0];
+  const cmd = state.agents.find(a => a.id === p.commanderId);
+  const po = state.agents.find(a => a.role === 'po');
+  const arch = state.agents.find(a => a.role === 'architect');
+  const f = p.features.find(x => !x.setup && x.status !== 'done');
+  f.route = [po.id, arch.id];
+  f.status = 'running';
+  f.step = 1;
+  f.currentAgentId = arch.id;
+  ui.selectedId = arch.id;
+
+  const t0 = Date.now();
+
+  // 1. working: active live step with recent stream activity
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, runId: 'run-1', lastActivityAt: t0, streamState: 'working', sprintId: f.sprintId, roomSeq: -1 });
+  const c = app.newConsole({ runId: 'run-1', agentId: arch.id, featureId: f.id, lastActivityAt: t0, streamState: 'working' });
+  assert.equal(app.runStateOf(p, t0 + 1000), 'working');
+  assert.equal(app.agentRunState(arch, p, f, t0 + 1000), 'working');
+  assert.equal(app.agentRunState(po, p, f, t0 + 1000), 'done'); // po already delivered step 0
+  assert.equal(app.consoleState(c, t0 + 1000), 'working');
+  assert.match(app.consoleHTML(c, t0 + 1000), /data-state="working"[^>]*>WORKING</);
+  assert.equal(app.officeOps(t0 + 1000).crew[0].tone, 'work');
+
+  // 2. waiting: plan awaiting approval & paused run
+  app.setRunnerState({ featureId: null, phase: 'awaiting', paused: false, sprintId: f.sprintId, roomSeq: -1 });
+  ui.selectedId = cmd.id;
+  app.render();
+  assert.equal(app.runStateOf(p, t0 + 1000), 'waiting');
+  assert.equal(app.agentRunState(cmd, p, null, t0 + 1000), 'waiting');
+  assert.equal(app.crewStatus(cmd, p, null, t0 + 1000)[0], 'waiting');
+  assert.equal(app.officeOps(t0 + 1000).crew[0].tone, 'wait');
+  assert.match(app.getElement('rightHud').innerHTML, /WAITING FOR APPROVAL/);
+
+  ui.selectedId = arch.id;
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: true, runId: 'run-1', lastActivityAt: t0, streamState: 'working', sprintId: f.sprintId, roomSeq: -1 });
+  app.render();
+  assert.equal(app.runStateOf(p, t0 + 1000), 'waiting');
+  assert.equal(app.agentRunState(arch, p, f, t0 + 1000), 'waiting');
+  assert.equal(app.officeOps(t0 + 1000).crew[0].tone, 'wait');
+
+  // 3. unknown: stream silent past threshold (NEVER becomes error)
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, runId: 'run-1', lastActivityAt: t0, streamState: 'working', sprintId: f.sprintId, roomSeq: -1 });
+  assert.equal(app.checkStreamSilence(t0 + 7000), true);
+  assert.equal(app.runStateOf(p, t0 + 7000), 'unknown');
+  assert.equal(app.agentRunState(arch, p, f, t0 + 7000), 'unknown');
+  assert.equal(app.consoleState(c, t0 + 7000), 'unknown');
+  assert.equal(c.status, 'running');
+  assert.notEqual(app.runStateOf(p, t0 + 7000), 'error');
+  assert.equal(app.crewStatus(arch, p, f, t0 + 7000)[0], 'unknown');
+  assert.equal(app.officeOps(t0 + 7000).crew[0].tone, 'unknown');
+  assert.match(app.roomStatus(p, t0 + 7000), /STATE UNKNOWN/);
+  assert.match(app.homeRunHTML(), /data-state="unknown"/);
+
+  // 4. disconnected: mid-run SSE loss and post-run disconnected state
+  app.getRunner().streamState = 'disconnected';
+  c.streamState = 'disconnected';
+  app.render();
+  assert.equal(app.runStateOf(p, t0 + 8000), 'disconnected');
+  assert.equal(app.agentRunState(arch, p, f, t0 + 8000), 'disconnected');
+  assert.equal(app.consoleState(c, t0 + 8000), 'disconnected');
+  assert.equal(app.officeOps(t0 + 8000).crew[0].tone, 'disconnected');
+  assert.match(app.getElement('rightHud').innerHTML, /BRIDGE DISCONNECTED/);
+  assert.match(app.getElement('transmissionStrip').innerHTML, /BRIDGE DISCONNECTED/);
+
+  // 5. done: clean completion
+  app.setRunnerState(null);
+  f.status = 'done';
+  f.currentAgentId = null;
+  c.status = 'done';
+  c.streamState = '';
+  app.setLastRun({ state: 'done', projectId: p.id, featureId: f.id, featureKey: f.key, agentId: arch.id, at: new Date().toISOString(), simulated: false });
+  app.render();
+  assert.equal(app.runStateOf(p), 'done');
+  assert.equal(app.agentRunState(arch, p, null), 'done');
+  assert.equal(app.consoleState(c), 'done');
+  assert.match(app.consoleHTML(c), /data-state="done"[^>]*>DONE</);
+  assert.match(app.homeRunHTML(), /data-state="done"/);
+
+  // 6. error: confirmed execution failure (and pt-BR localization)
+  c.status = 'error';
+  app.setLastRun({ state: 'error', projectId: p.id, featureId: f.id, featureKey: f.key, agentId: arch.id, at: new Date().toISOString(), message: 'claude exited with code 1' });
+  app.render();
+  assert.equal(app.runStateOf(p), 'error');
+  assert.equal(app.agentRunState(arch, p, null), 'error');
+  assert.equal(app.consoleState(c), 'error');
+  assert.equal(app.officeOps().crew[0].tone, 'error');
+  assert.match(app.homeRunHTML(), /EXECUTION ERROR/);
+
+  state.settings.lang = app.setLang('pt-BR');
+  app.render();
+  assert.match(app.homeRunHTML(), /ERRO DE EXECUÇÃO/);
+  assert.match(app.getElement('rightHud').innerHTML, /ERRO DE EXECUÇÃO/);
+});
+
+test('liveStep stream silence transitions working -> unknown -> working -> done and never records an error', async () => {
+  let controllerRef = null;
+  const enc = new TextEncoder();
+  const sseFrame = (seq, obj) => enc.encode(`id: ${seq}\ndata: ${JSON.stringify(obj)}\n\n`);
+
+  const fetchImpl = async (url) => {
+    if (url === '/api/runs') {
+      return { ok: true, status: 201, json: async () => ({ ok: true, runId: 'run-silent-1' }) };
+    }
+    if (url.startsWith('/api/runs/run-silent-1/events')) {
+      const body = new ReadableStream({
+        start(controller) {
+          controllerRef = controller;
+          controller.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 42, cwd: '/tmp/op', args: ['-p'] }));
+          controller.enqueue(sseFrame(2, { type: 'system', subtype: 'init', session_id: 'sess-silent', model: 'sonnet', permissionMode: 'acceptEdits', tools: ['Read'] }));
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const app = loadApp({ bridgeToken: 'tok-123', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0' };
+  ui.silenceThresholdMs = 200;
+  ui.reconnectRetries = 0;
+  ui.reconnectDelayMs = 0;
+
+  const p = state.projects[0];
+  const backend = state.agents.find(a => a.role === 'backend');
+  const f = p.features.find(x => !x.setup && x.status !== 'done');
+  f.route = [backend.id];
+  f.status = 'running';
+  f.step = 0;
+  f.currentAgentId = backend.id;
+  const outputsBefore = f.outputs.length;
+
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, single: true, kind: 'feature', label: f.key, sprintId: f.sprintId, roomSeq: 0 });
+  const stepPromise = app.liveStep(f, backend);
+
+  // Flush microtasks until the stream opens and initial events are processed
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.ok(controllerRef, 'SSE stream should be open');
+  assert.equal(app.runStateOf(p), 'working');
+  const liveConsole = ui.consoles.at(-1);
+  assert.equal(app.consoleState(liveConsole), 'working');
+
+  // Simulate prolonged stream silence (10x threshold): transitions to unknown, NEVER error, run stays alive
+  const futureNow = liveConsole.lastActivityAt + 2500;
+  app.checkStreamSilence(futureNow);
+  assert.equal(app.runStateOf(p, futureNow), 'unknown');
+  assert.equal(app.agentRunState(backend, p, f, futureNow), 'unknown');
+  assert.equal(app.consoleState(liveConsole, futureNow), 'unknown');
+  assert.equal(liveConsole.status, 'running');
+  assert.equal(f.status, 'running');
+  assert.equal(f.outputs.length, outputsBefore);
+  assert.match(app.consoleHTML(liveConsole), /UNKNOWN/);
+
+  // New stream event arrives -> immediately recovers from unknown back to working
+  controllerRef.enqueue(sseFrame(3, { type: 'assistant', message: { content: [{ type: 'text', text: 'Finished deep analysis.' }] } }));
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.equal(app.runStateOf(p), 'working');
+  assert.equal(app.agentRunState(backend, p, f), 'working');
+  assert.equal(app.consoleState(liveConsole), 'working');
+
+  // Stream finishes cleanly -> state becomes done, deliverable recorded without error
+  controllerRef.enqueue(sseFrame(4, { type: 'exit', status: 'done', code: 0, isError: false, result: 'Implemented cleanly.', costUsd: 0.012, durationMs: 3200, numTurns: 2, sessionId: 'sess-silent' }));
+  controllerRef.close();
+  await stepPromise;
+
+  assert.equal(app.runStateOf(p), 'done');
+  assert.equal(app.consoleState(liveConsole), 'done');
+  assert.equal(f.status, 'review');
+  assert.equal(f.outputs.length, outputsBefore + 1);
+  assert.equal(f.outputs.at(-1).error, false);
+  assert.equal(f.outputs.at(-1).text, 'Implemented cleanly.');
+});
+
+test('streamRun reconnects with ?after= without duplicating events, and liveStep separates disconnected from execution error', async () => {
+  const enc = new TextEncoder();
+  const sseFrame = (seq, obj) => enc.encode(`id: ${seq}\ndata: ${JSON.stringify(obj)}\n\n`);
+  const requestedUrls = [];
+  let dropAttempts = 0;
+
+  const fetchImpl = async (url) => {
+    requestedUrls.push(url);
+    if (url === '/api/runs') {
+      const id = requestedUrls.filter(u => u === '/api/runs').length === 1 ? 'run-disc-1' : 'run-err-1';
+      return { ok: true, status: 201, json: async () => ({ ok: true, runId: id }) };
+    }
+    // Case 1: transient drop on streamRun('run-resume') -> reconnects with ?after=2 and finishes done
+    if (url.startsWith('/api/runs/run-resume/events')) {
+      dropAttempts++;
+      if (dropAttempts === 1) {
+        const body = new ReadableStream({
+          start(c) {
+            c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 10, cwd: '/tmp', args: ['-p'] }));
+            c.enqueue(sseFrame(2, { type: 'assistant', message: { content: [{ type: 'text', text: 'first chunk' }] } }));
+            c.close(); // Premature close without exit!
+          },
+        });
+        return { ok: true, status: 200, body };
+      }
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(3, { type: 'assistant', message: { content: [{ type: 'text', text: 'second chunk' }] } }));
+          c.enqueue(sseFrame(4, { type: 'exit', status: 'done', code: 0, isError: false, result: 'resumed ok' }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    // Case 2: permanent bridge loss during liveStep ('run-disc-1')
+    if (url.startsWith('/api/runs/run-disc-1/events')) {
+      if (url.includes('after=')) return { ok: false, status: 503 };
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 11, cwd: '/tmp', args: ['-p'] }));
+          c.close(); // Premature close, and subsequent retries fail
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    // Case 3: genuine non-zero exit ('run-err-1')
+    if (url.startsWith('/api/runs/run-err-1/events')) {
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 12, cwd: '/tmp', args: ['-p'] }));
+          c.enqueue(sseFrame(2, { type: 'exit', status: 'error', code: 1, isError: true, error: 'claude exited with code 1' }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const app = loadApp({ bridgeToken: 'tok-456', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0' };
+  ui.reconnectRetries = 2;
+  ui.reconnectDelayMs = 0;
+
+  // 1) Verify transient drop reconnects via ?after=2 with zero duplicate events
+  const seenTexts = [], stateTransitions = [];
+  const resumedExit = await app.streamRun(
+    'run-resume',
+    evt => { if (evt.type === 'assistant') seenTexts.push(evt.message.content[0].text); },
+    { onState: st => stateTransitions.push(st) },
+  );
+  assert.equal(resumedExit.status, 'done');
+  assert.equal(resumedExit.result, 'resumed ok');
+  assert.deepEqual(seenTexts, ['first chunk', 'second chunk']);
+  assert.deepEqual(stateTransitions, ['disconnected', 'reconnected']);
+  assert.ok(requestedUrls.includes('/api/runs/run-resume/events?after=2'));
+
+  // 2) Verify permanent bridge disconnect during liveStep sets state 'disconnected' without fake failed deliverable
+  const p = state.projects[0];
+  const po = state.agents.find(a => a.role === 'po');
+  const backend = state.agents.find(a => a.role === 'backend');
+  const f = p.features.find(x => !x.setup && x.status !== 'done');
+  f.route = [po.id, backend.id];
+  f.status = 'running';
+  f.step = 1;
+  f.currentAgentId = backend.id;
+  const initialOutputs = f.outputs.length;
+
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, single: true, kind: 'feature', label: f.key, sprintId: f.sprintId, roomSeq: 0 });
+  await app.liveStep(f, backend);
+
+  assert.equal(app.runStateOf(p), 'disconnected');
+  assert.equal(app.agentRunState(backend, p, null), 'disconnected');
+  assert.equal(app.consoleState(ui.consoles.at(-1)), 'disconnected');
+  assert.equal(f.status, 'ready');
+  assert.equal(f.resumeStep, 1, 'disconnected step preserves resumeStep for seamless continuation');
+  assert.equal(f.outputs.length, initialOutputs, 'bridge disconnect must not fabricate an error deliverable');
+
+  // 3) Verify genuine process failure sets state 'error' and records an error output
+  f.status = 'running';
+  f.step = 1;
+  f.currentAgentId = backend.id;
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, single: true, kind: 'feature', label: f.key, sprintId: f.sprintId, roomSeq: 0 });
+  await app.liveStep(f, backend);
+
+  assert.equal(app.runStateOf(p), 'error');
+  assert.equal(app.agentRunState(backend, p, null), 'error');
+  assert.equal(app.consoleState(ui.consoles.at(-1)), 'error');
+  assert.equal(f.outputs.length, initialOutputs + 1);
+  assert.equal(f.outputs.at(-1).error, true);
+  assert.match(f.outputs.at(-1).text, /claude exited with code 1/);
+});
+
+test('disconnected liveStep tracks orphaned run, guards startRun while alive, supports re-attach via ?after= and cancel-and-start, and logs dropped events', async () => {
+  const enc = new TextEncoder();
+  const sseFrame = (seq, obj) => enc.encode(`id: ${seq}\ndata: ${JSON.stringify(obj)}\n\n`);
+  const calls = [];
+  let runSeq = 0;
+  let orphan1Phase = 'drop'; // 'drop' -> 'finish'
+  const runStates = {
+    'run-orphan-1': { id: 'run-orphan-1', status: 'running', alive: true, pid: 701, lastActivityAt: new Date().toISOString() },
+    'run-orphan-2': { id: 'run-orphan-2', status: 'running', alive: true, pid: 702, lastActivityAt: new Date().toISOString() },
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+    if (url.startsWith('/api/health')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, claudeVersion: '2.1.0' }) };
+    }
+    if (url === '/api/runs' && init.method === 'POST') {
+      runSeq++;
+      const runId = runSeq === 1 ? 'run-orphan-1' : runSeq === 2 ? 'run-orphan-2' : `run-fresh-${runSeq}`;
+      return { ok: true, status: 201, json: async () => ({ ok: true, runId }) };
+    }
+    if (url === '/api/runs/run-orphan-1' && (!init.method || init.method === 'GET')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, run: runStates['run-orphan-1'] }) };
+    }
+    if (url === '/api/runs/run-orphan-2' && (!init.method || init.method === 'GET')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, run: runStates['run-orphan-2'] }) };
+    }
+    if (url === '/api/runs/run-orphan-2/cancel' && init.method === 'POST') {
+      runStates['run-orphan-2'].status = 'cancelled';
+      runStates['run-orphan-2'].alive = false;
+      return { ok: true, status: 200, json: async () => ({ ok: true, status: 'cancelled' }) };
+    }
+    if (url.startsWith('/api/runs/run-orphan-1/events')) {
+      if (orphan1Phase === 'drop') {
+        if (url.includes('after=')) throw new Error('network down');
+        const body = new ReadableStream({
+          start(c) {
+            c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 701, cwd: '/tmp/op', args: ['-p'] }));
+            c.enqueue(sseFrame(2, { type: 'assistant', message: { content: [{ type: 'text', text: 'partial work before drop' }] } }));
+            c.close();
+          },
+        });
+        return { ok: true, status: 200, body };
+      }
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(4, { type: 'bridge', subtype: 'dropped', dropped: 2, fromSeq: 3, toSeq: 4 }));
+          c.enqueue(sseFrame(5, { type: 'assistant', message: { content: [{ type: 'text', text: 'resumed work after reattach' }] } }));
+          c.enqueue(sseFrame(6, { type: 'exit', status: 'done', code: 0, isError: false, result: 'complete deliverable from reattached run', costUsd: 0.008, durationMs: 1500, numTurns: 2 }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    if (url.startsWith('/api/runs/run-orphan-2/events')) {
+      if (url.includes('after=')) throw new Error('network down');
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 702, cwd: '/tmp/op', args: ['-p'] }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    if (url.startsWith('/api/runs/run-fresh-3/events')) {
+      const planJson = 'Plan ready.\n```json\n{"plan":[{"feature":"F03","route":["FORGE"],"briefs":{"FORGE":"Implement endpoint"}}]}\n```';
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'exit', status: 'done', code: 0, isError: false, result: planJson, costUsd: 0.001, durationMs: 100, numTurns: 1 }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const app = loadApp({ bridgeToken: 'tok-orphan', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  state.settings.runtime.mode = 'claude';
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0' };
+  ui.reconnectRetries = 1;
+  ui.reconnectDelayMs = 0;
+
+  const p = state.projects[0];
+  const po = state.agents.find(a => a.role === 'po');
+  const backend = state.agents.find(a => a.role === 'backend');
+  const pendingFeatures = p.features.filter(x => !x.setup && x.status !== 'done');
+  const f = pendingFeatures[0];
+  f.route = [po.id, backend.id];
+  f.status = 'running';
+  f.step = 1;
+  f.currentAgentId = backend.id;
+
+  // 1) Disconnect mid-step: orphan is recorded with runId + lastSeq=2, UI offers Re-attach and Cancel orphaned run
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, single: true, kind: 'feature', label: f.key, sprintId: f.sprintId, roomSeq: 0 });
+  await app.liveStep(f, backend);
+
+  const orphan = app.orphanOf(p);
+  assert.ok(orphan);
+  assert.equal(orphan.runId, 'run-orphan-1');
+  assert.equal(orphan.lastSeq, 2);
+  assert.equal(orphan.step, 1);
+  assert.equal(app.runStateOf(p), 'disconnected');
+  assert.match(app.homeRunHTML(), /data-action="run-reattach"/);
+  assert.match(app.homeRunHTML(), /data-action="run-cancel-orphan"/);
+
+  // 2) Attempting to start a new run while orphan is alive on the bridge blocks and opens the orphan modal
+  app.startRun({ featureId: f.id });
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.getRunner(), null, 'must not spawn a duplicate run while orphaned process is still alive');
+  assert.equal(ui.modal, 'orphan');
+  assert.match(app.getElement('modalRoot').innerHTML, /PID 701/);
+  assert.match(app.getElement('modalRoot').innerHTML, /data-action="orphan-reattach"/);
+  assert.match(app.getElement('modalRoot').innerHTML, /data-action="orphan-cancel-start"/);
+
+  // 3) Re-attach resumes from ?after=2, records dropped-events warning, finishes the step, and advances f to review
+  orphan1Phase = 'finish';
+  await app.reattachRun();
+  assert.ok(calls.includes('GET /api/runs/run-orphan-1/events?after=2'));
+  assert.equal(app.orphanOf(p), null);
+  assert.equal(f.status, 'review');
+  assert.equal(f.outputs.at(-1).text, 'complete deliverable from reattached run');
+  const c1 = ui.consoles.find(c => c.id === 'run-orphan-1');
+  assert.ok(c1.lines.some(l => /trimmed 2 older event/.test(l.text)), 'console surfaces MAX_EVENTS dropped notice');
+
+  // 4) Cancel-and-start path: disconnect a second run, guard startRun, then cancel orphan and start fresh
+  const f2 = pendingFeatures[1] || f;
+  f2.key = 'F03';
+  f2.dependencies = p.features.filter(x => x.setup).map(x => x.id);
+  f2.route = [backend.id];
+  f2.status = 'running';
+  f2.step = 0;
+  f2.currentAgentId = backend.id;
+  app.setRunnerState({ featureId: f2.id, phase: 'running', paused: false, single: true, kind: 'feature', label: f2.key, sprintId: f2.sprintId, roomSeq: 0 });
+  await app.liveStep(f2, backend);
+  assert.equal(app.orphanOf(p)?.runId, 'run-orphan-2');
+
+  app.startRun({ featureId: f2.id });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ui.modal, 'orphan');
+
+  await app.cancelOrphanedRun(true);
+  for (let i = 0; i < 10 && app.getRunner()?.phase === 'planning'; i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.ok(calls.includes('POST /api/runs/run-orphan-2/cancel'));
+  assert.equal(app.orphanOf(p), null);
+  assert.equal(ui.consoles.find(c => c.id === 'run-orphan-2').status, 'cancelled');
+  assert.equal(app.getRunner()?.phase, 'awaiting', 'fresh commander plan started after cancelling orphaned run');
+});
+
+test('boot checkBridge hydrates alive orphaned runs from GET /api/runs after a page reload, blocking startRun and allowing re-attach', async () => {
+  const enc = new TextEncoder();
+  const sseFrame = (seq, obj) => enc.encode(`id: ${seq}\ndata: ${JSON.stringify(obj)}\n\n`);
+  const nowIso = new Date().toISOString();
+  const calls = [];
+
+  const liveRunRow = {
+    id: 'run-reloaded-1',
+    status: 'running',
+    alive: true,
+    pid: 910,
+    eventSeq: 3,
+    kind: 'step',
+    label: '',
+    projectId: '',
+    agentId: '',
+    featureId: '',
+    startedAt: nowIso,
+    lastActivityAt: nowIso,
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+    if (url.startsWith('/api/health')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, claudeVersion: '2.1.0' }) };
+    }
+    if (url.startsWith('/api/runs?')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, runs: [liveRunRow] }) };
+    }
+    if (url === '/api/runs/run-reloaded-1') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, run: liveRunRow }) };
+    }
+    if (url.startsWith('/api/runs/run-reloaded-1/events')) {
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(sseFrame(1, { type: 'bridge', subtype: 'spawned', pid: 910, cwd: '/tmp/op', args: ['-p'] }));
+          c.enqueue(sseFrame(2, { type: 'assistant', message: { content: [{ type: 'text', text: 'buffered output from before reload' }] } }));
+          c.enqueue(sseFrame(3, { type: 'exit', status: 'done', code: 0, isError: false, result: 'finished after page reload reattach', costUsd: 0.004, durationMs: 900, numTurns: 1 }));
+          c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  // Boot a fresh page session (simulating browser reload while run-reloaded-1 is still alive on the bridge)
+  const app = loadApp({ bridgeToken: 'tok-reload', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  state.settings.runtime.mode = 'claude';
+  const p = state.projects[0];
+  const po = state.agents.find(a => a.role === 'po');
+  const arch = state.agents.find(a => a.role === 'architect');
+  const f = p.features.find(x => !x.setup && x.status !== 'done');
+  f.route = [po.id, arch.id];
+  f.status = 'ready';
+  Object.assign(liveRunRow, { projectId: p.id, agentId: arch.id, featureId: f.id, label: `${arch.name} / ${f.key}` });
+
+  // Let boot checkBridge() + hydrateOrphanRuns() finish
+  for (let i = 0; i < 6 && !app.orphanOf(p); i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.equal(app.orphanOf(p)?.runId, 'run-reloaded-1', 'boot checkBridge automatically restored alive orphan on page load');
+
+  // Re-run hydration once route is configured to verify step index derivation too
+  delete ui.orphanedRuns[p.id];
+  await app.hydrateOrphanRuns();
+
+  const orphan = app.orphanOf(p);
+  assert.ok(orphan, 'boot hydration restored alive run into ui.orphanedRuns');
+  assert.equal(orphan.runId, 'run-reloaded-1');
+  assert.equal(orphan.lastSeq, 0);
+  assert.equal(orphan.otherWindow, false);
+  assert.equal(orphan.step, 1, 'derived active route step from agentId on reload');
+  assert.equal(app.runStateOf(p), 'disconnected');
+  assert.match(app.homeRunHTML(), /data-action="run-reattach"/);
+  assert.match(app.homeRunHTML(), /started from this or another window/);
+
+  // Starting a new run after reload is blocked by the orphan guard
+  app.startRun({ featureId: f.id });
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.getRunner(), null);
+  assert.equal(ui.modal, 'orphan');
+  assert.match(app.getElement('modalRoot').innerHTML, /PID 910/);
+
+  // Re-attaching replays buffered stream from after=0 into a fresh console and completes the feature
+  await app.reattachRun();
+  assert.ok(calls.includes('GET /api/runs/run-reloaded-1/events'));
+  assert.equal(app.orphanOf(p), null);
+  assert.equal(f.status, 'review');
+  assert.equal(f.outputs.at(-1).text, 'finished after page reload reattach');
+  const c = ui.consoles.find(x => x.id === 'run-reloaded-1');
+  assert.ok(c.lines.some(l => /buffered output from before reload/.test(l.text)));
+});
 
 
+
+
+
+
+
+test('hydrateOrphanRuns bounds the reload replay tail and flags runs streamed by another window', async () => {
+  const nowIso = new Date().toISOString();
+  const row = { id: 'run-tail-1', status: 'running', alive: true, pid: 911, eventSeq: 250, clients: 1, kind: 'step', label: '', projectId: '', agentId: '', featureId: '', startedAt: nowIso, lastActivityAt: nowIso };
+  const fetchImpl = async (url) => {
+    if (url.startsWith('/api/health')) return { ok: true, status: 200, json: async () => ({ ok: true, claudeVersion: '2.1.0' }) };
+    if (url.startsWith('/api/runs?')) return { ok: true, status: 200, json: async () => ({ ok: true, runs: [row] }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  const app = loadApp({ bridgeToken: 'tok-tail', fetchImpl });
+  const state = app.getState();
+  state.settings.runtime.mode = 'claude';
+  const p = state.projects[0];
+  Object.assign(row, { projectId: p.id });
+  for (let i = 0; i < 6 && !app.orphanOf(p); i++) await new Promise(r => setImmediate(r));
+  const orphan = app.orphanOf(p);
+  assert.ok(orphan);
+  assert.equal(orphan.otherWindow, true);
+  assert.equal(orphan.lastSeq, 250 - app.RELOAD_REPLAY_TAIL);
+  assert.equal(orphan.reloadedTail, app.RELOAD_REPLAY_TAIL);
+});

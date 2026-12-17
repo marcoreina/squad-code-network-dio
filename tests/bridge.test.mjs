@@ -26,10 +26,10 @@ const extraDirs = [], bridges = [];
 let server, token, nextPort = PORT + 1;
 
 /** Starts a bridge on its own port with `dataDir` as the database folder; several starts on one folder test restarts. */
-async function startBridge(dataDir, port = nextPort++) {
+async function startBridge(dataDir, port = nextPort++, extraEnv = {}) {
   const proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--port', String(port)], {
     cwd: workdir,
-    env: { ...process.env, TEMP: tempRoot, TMP: tempRoot, TMPDIR: tempRoot, SQUAD_HOME: home, SQUAD_PROJECTS_DIR: projectsRoot, SQUAD_DATA_DIR: dataDir, SQUAD_CLAUDE_BIN: path.join(ROOT, 'tests', 'fake-claude.mjs'), SQUAD_PRINT_TOKEN: '1' },
+    env: { ...process.env, TEMP: tempRoot, TMP: tempRoot, TMPDIR: tempRoot, SQUAD_HOME: home, SQUAD_PROJECTS_DIR: projectsRoot, SQUAD_DATA_DIR: dataDir, SQUAD_CLAUDE_BIN: path.join(ROOT, 'tests', 'fake-claude.mjs'), SQUAD_PRINT_TOKEN: '1', ...extraEnv },
   });
   let out = '';
   const tok = await new Promise((resolve, reject) => {
@@ -728,4 +728,130 @@ test('cmdQuote escapes % for Windows .cmd/.bat without expanding environment var
     }
   }
 });
+
+test('silent child process keeps status running with alive=true and stable lastActivityAt, never erroring, and SSE resumes via ?after=', async () => {
+  const res = await api('/api/runs', {
+    method: 'POST',
+    body: JSON.stringify({ prompt: 'deep thought SILENT:360', label: 'FORGE / F02', meta: { projectId: 'project-atlas', agentId: 'agent-backend', featureId: 'f2', kind: 'step' }, options: { cwd: workdir } }),
+  });
+  assert.equal(res.status, 201);
+  const { runId } = await res.json();
+
+  // Wait briefly for initial spawned + system:init events, then inspect telemetry during silence
+  await new Promise(r => setTimeout(r, 80));
+  const mid1 = await (await api(`/api/runs/${runId}`)).json();
+  assert.equal(mid1.ok, true);
+  assert.equal(mid1.run.status, 'running');
+  assert.equal(mid1.run.alive, true);
+  assert.equal(mid1.run.clients, 0);
+  assert.ok(Number.isInteger(mid1.run.pid) && mid1.run.pid > 0);
+  assert.ok(mid1.run.eventSeq >= 2);
+  const silentActivityAt = mid1.run.lastActivityAt;
+  assert.ok(Number.isFinite(Date.parse(silentActivityAt)));
+
+  // Still silent 120ms later: lastActivityAt has NOT moved, status is STILL running (never error), alive is STILL true
+  await new Promise(r => setTimeout(r, 120));
+  const mid2 = await (await api(`/api/runs/${runId}`)).json();
+  assert.equal(mid2.run.status, 'running');
+  assert.equal(mid2.run.alive, true);
+  assert.equal(mid2.run.lastActivityAt, silentActivityAt);
+  const listMid = await (await api('/api/runs?projectId=project-atlas&limit=5')).json();
+  const listed = listMid.runs.find(r => r.id === runId);
+  assert.ok(listed);
+  assert.equal(listed.status, 'running');
+  assert.equal(listed.alive, true);
+  assert.equal(listed.clients, 0);
+  assert.equal(listed.pid, mid1.run.pid);
+  assert.ok(listed.eventSeq >= 2);
+  assert.equal(listed.lastActivityAt, silentActivityAt);
+
+  // Resume SSE stream from after the initial events (?after=mid1.run.eventSeq): receives only subsequent events without duplicates
+  const resumedRes = await fetch(`${BASE}/api/runs/${runId}/events?token=${token}&after=${mid1.run.eventSeq}`);
+  const resumedText = await resumedRes.text();
+  const resumedEvents = resumedText.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+  assert.ok(!resumedEvents.some(e => e.type === 'bridge' && e.subtype === 'spawned'), 'already-seen spawned event must not replay');
+  assert.ok(!resumedEvents.some(e => e.type === 'system' && e.subtype === 'init'), 'already-seen init event must not replay');
+  assert.ok(resumedEvents.some(e => e.type === 'assistant'));
+  assert.equal(resumedEvents.at(-1).type, 'exit');
+  assert.equal(resumedEvents.at(-1).status, 'done');
+  assert.equal(resumedEvents.at(-1).isError, false);
+
+  const after = await (await api(`/api/runs/${runId}`)).json();
+  assert.equal(after.run.status, 'done');
+  assert.equal(after.run.alive, false);
+  assert.ok(Date.parse(after.run.lastActivityAt) > Date.parse(silentActivityAt), 'lastActivityAt advances when child resumes output');
+});
+
+function parseSseFrames(raw) {
+  return raw.split('\n\n').map(chunk => {
+    const lines = chunk.split('\n');
+    const idLine = lines.find(l => l.startsWith('id: '));
+    const dataLine = lines.find(l => l.startsWith('data: '));
+    if (!dataLine) return null;
+    return { seq: idLine ? Number(idLine.slice(4)) : null, event: JSON.parse(dataLine.slice(6)) };
+  }).filter(Boolean);
+}
+
+test('history SSE replay matches live seq across unpersisted stream_event gaps, delivers exit when after exceeds stored seq, and reports MAX_EVENTS drops', async () => {
+  const dir = tmp('squad-seq-'); extraDirs.push(dir);
+  let b = await startBridge(dir, undefined, { SQUAD_MAX_EVENTS: '5' });
+  let res = await b.api('/api/setup', { method: 'POST', body: JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'SeqTest' }], squads: [] }) });
+  assert.equal(res.status, 201);
+
+  // 1) Run with partial:true emits 8 live events (including 2 unpersisted stream_event frames at seq 4 & 5); MAX_EVENTS=5 trims seq 1..3 in memory
+  res = await b.api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'hello', label: 'partial-seq', options: { cwd: workdir, partial: true }, meta: { projectId: 'p1', kind: 'step' } }) });
+  assert.equal(res.status, 201);
+  const doneId = (await res.json()).runId;
+  const liveRaw = await (await fetch(`${b.base}/api/runs/${doneId}/events?token=${b.token}`)).text();
+  const liveFrames = parseSseFrames(liveRaw);
+  const streamDeltaSeqs = liveFrames.filter(f => f.event.type === 'stream_event').map(f => f.seq);
+  assert.equal(streamDeltaSeqs.length, 2, 'live run emitted 2 unpersisted stream_event deltas');
+  const exitLiveSeq = liveFrames.at(-1).seq;
+  assert.equal(liveFrames.at(-1).event.type, 'exit');
+  assert.ok(exitLiveSeq >= 8);
+
+  // 2) Live in-memory reconnect with ?after=1 surfaces a synthetic bridge:dropped notice for trimmed events (seq 2..firstKept-1)
+  const trimmedRaw = await (await fetch(`${b.base}/api/runs/${doneId}/events?token=${b.token}&after=1`)).text();
+  const trimmedFrames = parseSseFrames(trimmedRaw);
+  assert.equal(trimmedFrames[0].event.type, 'bridge');
+  assert.equal(trimmedFrames[0].event.subtype, 'dropped');
+  assert.ok(trimmedFrames[0].event.dropped >= 1);
+  assert.equal(trimmedFrames.at(-1).event.type, 'exit');
+
+  // 3) Spawn a SLEEP run, wait for initial events to flush to SQLite, then SIGKILL the bridge to simulate an abrupt crash
+  res = await b.api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'SLEEP', options: { cwd: workdir, partial: true }, meta: { projectId: 'p1', kind: 'step' } }) });
+  const cutId = (await res.json()).runId;
+  await new Promise(r => setTimeout(r, 450));
+  const exited = new Promise(r => b.proc.once('exit', r));
+  b.proc.kill('SIGKILL');
+  await exited;
+
+  // 4) Restart bridge on the same database: runs are no longer in memory, so /events replays from SQLite history
+  b = await startBridge(dir);
+
+  // Reconnecting to doneId with ?after=<last stream_event seq> must still receive assistant, result, and exit with matching live seqs!
+  const midStreamSeq = streamDeltaSeqs.at(-1);
+  const histRaw = await (await fetch(`${b.base}/api/runs/${doneId}/events?token=${b.token}&after=${midStreamSeq}`)).text();
+  const histFrames = parseSseFrames(histRaw);
+  assert.ok(histFrames.some(f => f.event.type === 'assistant' && f.seq > midStreamSeq));
+  assert.equal(histFrames.at(-1).event.type, 'exit');
+  assert.equal(histFrames.at(-1).event.status, 'done');
+  assert.equal(histFrames.at(-1).seq, exitLiveSeq, 'persisted exit event preserves its exact live sequence number');
+
+  // Reconnecting to cutId with ?after=50 (past the stored interrupted seq, e.g. after unpersisted stream_event deltas) still delivers the interrupted exit!
+  const cutRaw = await (await fetch(`${b.base}/api/runs/${cutId}/events?token=${b.token}&after=50`)).text();
+  const cutFrames = parseSseFrames(cutRaw);
+  assert.equal(cutFrames.length, 1);
+  assert.equal(cutFrames[0].event.type, 'exit');
+  assert.equal(cutFrames[0].event.status, 'interrupted');
+  assert.ok(cutFrames[0].seq > 50);
+
+  // Clean up orphaned sleeping fake-claude child if still alive
+  const allCut = parseSseFrames(await (await fetch(`${b.base}/api/runs/${cutId}/events?token=${b.token}`)).text());
+  const cutPid = allCut.find(f => f.event.subtype === 'spawned')?.event.pid;
+  if (cutPid) { try { process.kill(cutPid, 'SIGKILL'); } catch {} }
+  await b.stop();
+});
+
+
 

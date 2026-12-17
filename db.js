@@ -201,6 +201,8 @@ function openStore(dataDir) {
     runFinish: db.prepare('UPDATE runs SET status = @status, ended_at = @endedAt, result = @result, cost_usd = @costUsd, duration_ms = @durationMs, session_id = @sessionId WHERE id = @id'),
     runGet: db.prepare('SELECT * FROM runs WHERE id = ?'),
     runEvents: db.prepare('SELECT data FROM run_events WHERE run_id = ? ORDER BY seq').pluck(),
+    runEventRows: db.prepare('SELECT seq, data FROM run_events WHERE run_id = ? ORDER BY seq'),
+    runSavedCount: db.prepare('SELECT count(*) FROM run_events WHERE run_id = ?').pluck(),
     runLastSeq: db.prepare('SELECT coalesce(max(seq), 0) FROM run_events WHERE run_id = ?').pluck(),
     runPrune: db.prepare(`DELETE FROM runs WHERE status != 'running' AND id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT ${KEEP_RUNS})`),
   };
@@ -390,7 +392,7 @@ function openStore(dataDir) {
 
   /* ---------- run history ---------- */
   function insertRun(r) { q.runInsert.run({ id: r.id, status: r.status, label: r.label, kind: r.meta.kind, project: r.project || null, projectId: r.meta.projectId, agentId: r.meta.agentId, featureId: r.meta.featureId, cwd: r.cwd, startedAt: r.startedAt, args: JSON.stringify(r.args) }); }
-  const appendRunEvents = db.transaction((runId, events) => { for (const e of events) q.runEvent.run(runId, e.seq, e.type, e.data); if (events.length) q.runCount.run(events.at(-1).seq, runId); });
+  const appendRunEvents = db.transaction((runId, events) => { for (const e of events) q.runEvent.run(runId, e.seq, e.type, e.data); if (events.length) q.runCount.run(events.at(-1).count ?? q.runSavedCount.get(runId), runId); });
   function finishRun(r, exit) {
     q.runFinish.run({ id: r.id, status: r.status, endedAt: r.endedAt, result: JSON.stringify(exit).slice(0, 40000), costUsd: exit.costUsd ?? null, durationMs: exit.durationMs ?? null, sessionId: exit.sessionId ?? null });
   }
@@ -402,6 +404,7 @@ function openStore(dataDir) {
   }
   function getRun(id) { const r = q.runGet.get(id); if (!r) return null; let result = null; try { result = r.result ? JSON.parse(r.result) : null; } catch {} return { run: summary(r), result }; }
   const runEvents = id => q.runEvents.all(id).map(d => JSON.parse(d));
+  const runEventEntries = id => q.runEventRows.all(id).map(r => ({ seq: r.seq, event: JSON.parse(r.data) }));
   /** Runs left 'running' by a bridge that died (Windows kills skip the shutdown) get a closing exit event, which the page needs. */
   function interruptRuns() {
     const left = db.prepare("SELECT id FROM runs WHERE status = 'running'").pluck().all();
@@ -409,7 +412,7 @@ function openStore(dataDir) {
       for (const id of left) {
         const exit = { type: 'exit', status: 'interrupted', code: null, isError: true, result: '', costUsd: null, durationMs: null, numTurns: null, sessionId: null, error: 'The bridge was closed during execution.' };
         const seq = q.runLastSeq.get(id) + 1;
-        q.runEvent.run(id, seq, 'exit', JSON.stringify(exit)); q.runCount.run(seq, id);
+        q.runEvent.run(id, seq, 'exit', JSON.stringify(exit)); q.runCount.run(q.runSavedCount.get(id), id);
         q.runFinish.run({ id, status: 'interrupted', endedAt: nowISO(), result: JSON.stringify(exit), costUsd: null, durationMs: null, sessionId: null });
       }
       q.runPrune.run();
@@ -424,7 +427,7 @@ function openStore(dataDir) {
     file, migration, interrupted, runMeta,
     syncWorkspace, readWorkspace, backupWorkspace, listSnapshots, getSnapshot,
     saveRoom, loadRooms, saveChat, deleteChat, loadChats, sweep,
-    insertRun, appendRunEvents, finishRun, listRuns, getRun, runEvents,
+    insertRun, appendRunEvents, finishRun, listRuns, getRun, runEvents, runEventEntries,
     close: () => db.close(),
   };
 }

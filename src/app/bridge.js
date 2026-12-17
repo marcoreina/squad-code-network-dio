@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { scopeLabel, t } from './i18n.js';
 import { agentEffort, setClaudeModels } from './models.js';
 import { roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
-import { DEFAULT_RUNTIME, agentById, featureById, log, normalizeRuntime, project, projectDirLabel, runner, save, sprintOf, squad, state, ui } from './state.js';
+import { DEFAULT_RUNTIME, agentById, featureById, isStreamSilent, log, normalizeRuntime, orphanOf, project, projectDirLabel, runner, save, setLastRun, setOrphanRun, silenceThresholdMs, silentDurationMs, sprintOf, squad, state, ui } from './state.js';
 import { dbSetupStatusHTML, emptyPanel, refreshFeatureModal, render, showModal, versionWhen } from './views.js';
 
 /* Claude Code bridge (server.js). The page talks to it only when it was served by the bridge. */
@@ -31,6 +31,52 @@ export async function loadClaudeModels(refresh=false){
  }catch{}
  return null;
 }
+/* Boot-time recovery: if the browser reloaded while a step/spawn/plan process was still alive on the bridge (or another open
+   window is streaming it), restore its orphan record from GET /api/runs so the UI surfaces Re-attach / Cancel and startRun
+   refuses to spawn a duplicate process. Long runs bound the initial console replay to the latest RELOAD_REPLAY_TAIL events. */
+export const RELOAD_REPLAY_TAIL=100;
+export async function hydrateOrphanRuns(){
+ if(!BRIDGE_TOKEN)return 0;
+ let d;try{d=await bridgeFetch('/api/runs?limit=50');}catch{return 0;}
+ if(!Array.isArray(d?.runs))return 0;
+ let found=0;
+ for(const r of d.runs){
+  if(!(r?.alive||r?.status==='running')||!['step','spawn','plan'].includes(r.kind))continue;
+  if(runner&&(r.id===runner.runId||r.id===runner.planRunId))continue;
+  const p=state?.projects?.find(x=>x.id===r.projectId);
+  if(!p||orphanOf(p))continue;
+  const f=r.featureId?p.features.find(x=>x.id===r.featureId):null;
+  const route=Array.isArray(f?.route)?f.route:[];
+  const step=f?(Number.isInteger(f.resumeStep)&&f.resumeStep>=0&&f.resumeStep<route.length?f.resumeStep:(r.agentId&&route.includes(r.agentId)?route.indexOf(r.agentId):0)):0;
+  const seq=Number.isInteger(r.eventSeq)&&r.eventSeq>0?r.eventSeq:0;
+  const lastSeq=seq>RELOAD_REPLAY_TAIL?seq-RELOAD_REPLAY_TAIL:0;
+  const otherWindow=(Number(r.clients)||0)>0;
+  const rec={
+   state:'disconnected',
+   runId:r.id,
+   lastSeq,
+   reloadedTail:lastSeq>0?RELOAD_REPLAY_TAIL:0,
+   fromReload:true,
+   otherWindow,
+   kind:r.kind==='spawn'?'spawn':r.kind==='plan'?'plan':'feature',
+   single:true,
+   sprintId:f?(sprintOf(f,p)?.id||''):'',
+   label:r.label||f?.key||p.code,
+   step,
+   projectId:p.id,
+   featureId:f?.id||r.featureId||null,
+   featureKey:f?.key||r.label||p.code,
+   agentId:r.agentId||p.commanderId||null,
+   at:r.lastActivityAt||r.startedAt||nowISO(),
+   message:t(otherWindow?'orphan.otherWindowMsg':'orphan.reloadedMsg'),
+  };
+  setOrphanRun(p.id,rec);
+  if(p.id===state.projectId&&!ui.lastRun)setLastRun(rec);
+  found++;
+ }
+ if(found&&!runner){render();refreshFeatureModal();refreshConsole();}
+ return found;
+}
 export async function checkBridge(notify=false){
  if(!BRIDGE_TOKEN){ui.bridge={online:false,checked:true,version:null,error:t('bridge.err.noBridge'),models:null,account:null,modelsAt:0};renderIndicator();return ui.bridge;}
  try{
@@ -38,6 +84,7 @@ export async function checkBridge(notify=false){
   ui.bridge={...ui.bridge,online:!!h.claudeVersion,checked:true,version:h.claudeVersion,path:h.claudePath,error:h.claudeError,defaultCwd:h.defaultCwd,projectsDir:h.projectsDir,home:h.home,platform:h.platform};
   bridgeFetch('/api/config',{method:'POST',body:JSON.stringify({concurrency:runtime().concurrency})}).catch(()=>{});
   if(h.claudeVersion)await loadClaudeModels(notify);
+  await hydrateOrphanRuns();
   if(notify)toast(h.claudeVersion?t('bridge.toastConnected',{version:h.claudeVersion}):t('bridge.toastClaudeFailed',{error:h.claudeError||''}),h.claudeVersion?'ok':'error');
  }catch(error){ui.bridge={...ui.bridge,online:false,checked:true,version:null,error:error.message};if(notify)toast(error.message,'error');}
  const setupStatus=$('#dbSetupStatus');if(setupStatus)setupStatus.innerHTML=dbSetupStatusHTML();
@@ -61,17 +108,104 @@ export function renderIndicator(){
   if(had!==showDemo&&typeof MapNetwork!=='undefined')MapNetwork.resize?.();
  }
 }
-/** Reads a text/event-stream through fetch (keeps the token in a header) and resolves on the exit event. */
-export async function streamRun(runId,onEvent){
- const res=await fetch(`/api/runs/${encodeURIComponent(runId)}/events`,{headers:{'x-squad-token':BRIDGE_TOKEN}});
- if(!res.ok||!res.body)throw Error(t('bridge.err.streamStart'));
- const reader=res.body.getReader(),decoder=new TextDecoder();let buffer='',exit=null;
- for(;;){
-  const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});
-  let cut;while((cut=buffer.indexOf('\n\n'))>=0){const chunk=buffer.slice(0,cut);buffer=buffer.slice(cut+2);const data=chunk.split('\n').filter(l=>l.startsWith('data: ')).map(l=>l.slice(6)).join('\n');if(!data)continue;let evt;try{evt=JSON.parse(data);}catch{continue;}onEvent(evt);if(evt.type==='exit')exit=evt;}
+const streamWait=ms=>ms>0?new Promise(r=>setTimeout(r,ms)):Promise.resolve();
+/** Reads a text/event-stream through fetch (keeps the token in a header), resumes via ?after= on transient drops, and resolves on exit or confirmed disconnect. */
+export async function streamRun(runId,onEvent,opts={}){
+ const maxRetries=Number.isInteger(opts.retries)?opts.retries:(Number.isInteger(ui.reconnectRetries)?ui.reconnectRetries:3);
+ const baseDelay=Number.isFinite(opts.retryDelayMs)?opts.retryDelayMs:(Number.isFinite(ui.reconnectDelayMs)?ui.reconnectDelayMs:350);
+ let lastSeq=Number.isInteger(opts.after)&&opts.after>0?opts.after:0,exit=null,attempt=0,opened=lastSeq>0;
+ while(!exit){
+  const q=lastSeq>0?`?after=${lastSeq}`:'';
+  let res=null;
+  try{res=await fetch(`/api/runs/${encodeURIComponent(runId)}/events${q}`,{headers:{'x-squad-token':BRIDGE_TOKEN}});}
+  catch{if(!opened&&attempt===0&&maxRetries<=0)throw Error(t('bridge.err.streamStart'));}
+  if(!res||!res.ok||!res.body){
+   if(!opened&&res&&res.status>=400&&res.status<500)throw Error(t('bridge.err.streamStart'));
+   opts.onState?.('disconnected');
+   if(attempt>=maxRetries)return{type:'exit',status:'disconnected',disconnected:true,isError:false,result:'',runId,lastSeq,error:t('bridge.err.streamDisconnected')};
+   attempt++;await streamWait(baseDelay*attempt);continue;
+  }
+  opened=true;
+  if(attempt>0){attempt=0;opts.onState?.('reconnected');}
+  const reader=res.body.getReader(),decoder=new TextDecoder();let buffer='';
+  try{
+   for(;;){
+    const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});
+    let cut;while((cut=buffer.indexOf('\n\n'))>=0){
+     const chunk=buffer.slice(0,cut);buffer=buffer.slice(cut+2);
+     const lines=chunk.split('\n'),idLine=lines.find(l=>l.startsWith('id: '));
+     const data=lines.filter(l=>l.startsWith('data: ')).map(l=>l.slice(6)).join('\n');
+     if(!data)continue;
+     let evt;try{evt=JSON.parse(data);}catch{continue;}
+     const parsedId=idLine?Number(idLine.slice(4)):NaN;
+     lastSeq=Number.isInteger(parsedId)&&parsedId>lastSeq?parsedId:lastSeq+1;
+     opts.onActivity?.(evt,lastSeq);
+     onEvent(evt);
+     if(evt.type==='exit')exit=evt;
+    }
+   }
+  }catch{}
+  if(exit)break;
+  opts.onState?.('disconnected');
+  if(attempt>=maxRetries)return{type:'exit',status:'disconnected',disconnected:true,isError:false,result:'',runId,lastSeq,error:t('bridge.err.streamDisconnected')};
+  attempt++;await streamWait(baseDelay*attempt);
  }
- if(!exit)throw Error(t('bridge.err.streamClosed'));
- return exit;
+ return{...exit,lastSeq};
+}
+/* Stream silence watchdog: marks live runs as 'unknown' when no stream events arrive past silenceThresholdMs(),
+   never cancelling or marking them 'error', and immediately restoring 'working' on the next stream event. */
+let silenceWatchTimer=null;
+export function checkStreamSilence(now=Date.now()){
+ let changed=false,anySilent=false;
+ for(const c of ui.consoles){
+  if(c.history||c.status!=='running'||c.streamState==='disconnected')continue;
+  const next=isStreamSilent(c.lastActivityAt,now)?'unknown':'working';
+  if(next==='unknown')anySilent=true;
+  if(c.streamState!==next){c.streamState=next;changed=true;}
+ }
+ if(runner&&(runner.runId||runner.planRunId)&&runner.streamState!=='disconnected'){
+  const next=isStreamSilent(runner.lastActivityAt,now)?'unknown':'working';
+  if(next==='unknown')anySilent=true;
+  if(runner.streamState!==next){runner.streamState=next;changed=true;}
+ }
+ if(changed){render();refreshFeatureModal();scheduleConsoleRefresh();}
+ else if(anySilent){roomChrome();scheduleConsoleRefresh();if(['home','network','handoffs'].includes(ui.view))render();}
+ return changed;
+}
+export function startSilenceWatch(){
+ stopSilenceWatch();
+ const step=Math.min(1000,Math.max(40,Math.floor(silenceThresholdMs()/3)));
+ if(typeof setInterval==='function')silenceWatchTimer=setInterval(()=>checkStreamSilence(),step);
+}
+export function stopSilenceWatch(){
+ if(silenceWatchTimer!=null&&typeof clearInterval==='function')clearInterval(silenceWatchTimer);
+ silenceWatchTimer=null;
+}
+export function bindStreamTracking(c,owner){
+ return{
+  onActivity(_evt,seq){
+   if(Number.isInteger(seq)&&seq>0)c.lastSeq=seq;
+   const ts=Date.now(),wasC=c.streamState;
+   c.lastActivityAt=ts;c.streamState='working';
+   if(owner&&runner===owner){
+    owner.lastActivityAt=ts;
+    if(owner.streamState!=='working'){owner.streamState='working';render();refreshFeatureModal();}
+   }
+   if(wasC!=='working')scheduleConsoleRefresh();
+  },
+  onState(st){
+   if(st==='disconnected'){
+    c.streamState='disconnected';
+    if(owner&&runner===owner){owner.streamState='disconnected';render();refreshFeatureModal();}
+    scheduleConsoleRefresh();
+   }else if(st==='reconnected'){
+    const next=isStreamSilent(c.lastActivityAt)?'unknown':'working';
+    c.streamState=next;
+    if(owner&&runner===owner){owner.streamState=next;render();refreshFeatureModal();}
+    scheduleConsoleRefresh();
+   }
+  }
+ };
 }
 export function runOptionsFor(a,r=runtime(),p=project()){
  const model=r.model||(a.model&&a.model!=='inherit'?a.model:'');
@@ -142,11 +276,31 @@ export function buildStepPrompt(f,a,p){
   `${t('prompt.step.expectedHead')}\n${t('prompt.step.expectedRules',{folder:p.folder})}\n${next?t('prompt.step.expectedHandoff',{name:next.name,role:roleLabel(next)}):t('prompt.step.expectedFinal')}\n${t('prompt.step.replyLang')}`
  ].filter(Boolean).join('\n\n');
 }
-export function newConsole(meta){const c={id:meta.runId||id('console'),lines:[],status:'running',startedAt:nowISO(),...meta};ui.consoles.push(c);if(ui.consoles.length>12)ui.consoles.shift();ui.consoleId=c.id;return c;}
+export function newConsole(meta){const now=Date.now(),c={id:meta.runId||id('console'),lines:[],status:'running',streamState:meta.history?'':'working',lastActivityAt:meta.history?0:now,startedAt:nowISO(),...meta};ui.consoles.push(c);if(ui.consoles.length>12)ui.consoles.shift();ui.consoleId=c.id;return c;}
 export function consoleLine(c,kind,text){c.lines.push({kind,text:String(text).slice(0,6000),at:nowISO()});if(c.lines.length>1500)c.lines.splice(0,c.lines.length-1500);scheduleConsoleRefresh();}
+export function consoleState(c,now=Date.now()){
+ if(!c)return'idle';
+ if(c.status==='disconnected'||c.streamState==='disconnected')return'disconnected';
+ if(c.status==='running')return!c.history&&(c.streamState==='unknown'||isStreamSilent(c.lastActivityAt,now))?'unknown':'working';
+ if(c.status==='waiting')return'waiting';
+ if(c.status==='done')return'done';
+ if(c.status==='cancelled')return'cancelled';
+ return'error';
+}
+export function consoleBadge(c,now=Date.now()){
+ const st=consoleState(c,now);
+ if(st==='working')return{cls:'accent',state:st,label:t('console.state.working'),tip:''};
+ if(st==='waiting')return{cls:'tone-wait',state:st,label:t('console.state.waiting'),tip:''};
+ if(st==='unknown'){const secs=Math.max(1,Math.floor(silentDurationMs(c.lastActivityAt,now)/1000));return{cls:'tone-unknown',state:st,label:t('console.state.unknown',{secs}),tip:t('console.state.unknownTip')};}
+ if(st==='disconnected')return{cls:'tone-disconnected',state:st,label:t('console.state.disconnected'),tip:t('console.state.disconnectedTip')};
+ if(st==='done')return{cls:'tone-done',state:st,label:t('console.state.done'),tip:''};
+ if(st==='cancelled')return{cls:'',state:st,label:t('console.state.cancelled'),tip:''};
+ return{cls:'tone-error',state:'error',label:c?.status==='timeout'?t('console.state.timeout'):t('console.state.error'),tip:''};
+}
 export function describeTool(block){const input=block.input||{};const hint=input.command||input.file_path||input.path||input.pattern||input.url||input.query||input.description||Object.values(input).find(v=>typeof v==='string')||'';return`${block.name}${hint?'  '+String(hint).replace(/\s+/g,' ').slice(0,160):''}`;}
 export function handleRunEvent(c,evt){
  if(evt.type==='bridge'&&evt.subtype==='spawned')consoleLine(c,'cmd',`$ claude ${evt.args.join(' ')}\n  cwd: ${evt.cwd} / pid ${evt.pid}`);
+ else if(evt.type==='bridge'&&evt.subtype==='dropped')consoleLine(c,'warn',t('console.evtDropped',{count:evt.dropped}));
  else if(evt.type==='bridge')consoleLine(c,'warn',evt.subtype==='timeout'?t('console.evtTimeout',{sec:evt.timeoutSec}):t('console.evtCancel'));
  else if(evt.type==='system'&&evt.subtype==='init'){c.sessionId=evt.session_id;consoleLine(c,'sys',t('console.evtInit',{id:evt.session_id,model:evt.model||'?',perm:evt.permissionMode||'?',tools:evt.tools?.length??0}));}
  else if(evt.type==='assistant')for(const b of evt.message?.content||[]){if(b.type==='text'&&b.text.trim())consoleLine(c,'text',b.text);else if(b.type==='tool_use')consoleLine(c,'tool',describeTool(b));}
@@ -154,42 +308,60 @@ export function handleRunEvent(c,evt){
  else if(evt.type==='result'){c.costUsd=evt.total_cost_usd??null;if(evt.permission_denials?.length)consoleLine(c,'warn',t('console.evtPermDenied',{tools:evt.permission_denials.map(d=>d.tool_name).join(', ')}));}
  else if(evt.type==='stderr'&&evt.text.trim())consoleLine(c,'dim',evt.text.trim());
  else if(evt.type==='raw')consoleLine(c,'dim',evt.text);
- else if(evt.type==='exit'){c.status=evt.status;c.costUsd=evt.costUsd??c.costUsd;consoleLine(c,evt.isError?'error':'ok',evt.isError?t('console.evtFailed',{error:evt.error}):t('console.evtDone',{secs:evt.durationMs?Math.round(evt.durationMs/1000)+'s':'?',turns:evt.numTurns??'?',cost:(evt.costUsd??0).toFixed(4)}));}
+ else if(evt.type==='exit'){c.status=evt.status;c.streamState=evt.disconnected?'disconnected':'';c.sessionId=evt.sessionId||c.sessionId;c.costUsd=evt.costUsd??c.costUsd;if(evt.disconnected)consoleLine(c,'warn',t('console.evtDisconnected',{error:evt.error||t('bridge.err.streamDisconnected')}));else consoleLine(c,evt.isError?'error':'ok',evt.isError?t('console.evtFailed',{error:evt.error}):t('console.evtDone',{secs:evt.durationMs?Math.round(evt.durationMs/1000)+'s':'?',turns:evt.numTurns??'?',cost:(evt.costUsd??0).toFixed(4)}));}
 }
 export let consoleFrame=0;
 export function scheduleConsoleRefresh(){if(consoleFrame||ui.modal!=='console')return;consoleFrame=requestAnimationFrame(()=>{consoleFrame=0;refreshConsole();});}
-export function consoleHTML(c){
+export function consoleHTML(c,now=Date.now()){
  if(!c)return emptyPanel(t('console.emptyTitle'),t('console.emptyBody'));
- return`<div class="console-meta"><span class="tag ${c.status==='running'?'accent':''}">${E(c.status.toUpperCase())}</span><span>${E(agentById(c.agentId)?.name||t('common.agentUpper'))} / ${E(featureById(c.featureId)?.key||'')}</span>${c.sessionId?`<span>${E(t('console.sessionTag',{id:c.sessionId.slice(0,8)}))}</span>`:''}${c.costUsd!=null?`<span>US$ ${Number(c.costUsd).toFixed(4)}</span>`:''}</div><div class="console-lines" id="consoleLines">${c.lines.map(l=>`<div class="console-line ${l.kind}"><time>${clock(l.at)}</time><pre>${E(l.text)}</pre></div>`).join('')||`<div class="console-line dim"><pre>${E(t('console.waitingOutput'))}</pre></div>`}</div>`;
+ const b=consoleBadge(c,now);
+ return`<div class="console-meta"><span class="tag ${b.cls}" data-state="${b.state}"${b.tip?` title="${E(b.tip)}"`:''}>${E(b.label)}</span><span>${E(agentById(c.agentId)?.name||t('common.agentUpper'))} / ${E(featureById(c.featureId)?.key||'')}</span>${c.sessionId?`<span>${E(t('console.sessionTag',{id:c.sessionId.slice(0,8)}))}</span>`:''}${c.costUsd!=null?`<span>US$ ${Number(c.costUsd).toFixed(4)}</span>`:''}</div><div class="console-lines" id="consoleLines">${c.lines.map(l=>`<div class="console-line ${l.kind}"><time>${clock(l.at)}</time><pre>${E(l.text)}</pre></div>`).join('')||`<div class="console-line dim"><pre>${E(t('console.waitingOutput'))}</pre></div>`}</div>`;
 }
-export function consoleTabsHTML(){const current=ui.consoleId||ui.consoles.at(-1)?.id;return ui.consoles.slice().reverse().map(c=>`<button class="btn sm ${c.id===current?'white':'ghost'}" data-action="console-pick" data-id="${E(c.id)}">${E(agentById(c.agentId)?.name||t('common.agentUpper'))} / ${E(featureById(c.featureId)?.key||'')} ${c.status==='running'?'&bull;':''}</button>`).join('')||`<span class="hint">${E(t('console.noRunsSession'))}</span>`;}
+export function consoleTabsHTML(){const current=ui.consoleId||ui.consoles.at(-1)?.id;return ui.consoles.slice().reverse().map(c=>{const st=consoleState(c),mark=st==='working'?'&bull;':st==='unknown'?'?':st==='disconnected'?'!':'';return`<button class="btn sm ${c.id===current?'white':'ghost'}" data-action="console-pick" data-id="${E(c.id)}" data-state="${st}">${E(agentById(c.agentId)?.name||t('common.agentUpper'))} / ${E(featureById(c.featureId)?.key||'')} ${mark}</button>`;}).join('')||`<span class="hint">${E(t('console.noRunsSession'))}</span>`;}
 export function refreshConsole(){
  if(ui.modal!=='console')return;const root=$('#consoleRoot');if(!root)return;const lines=$('#consoleLines'),stick=!lines||lines.scrollHeight-lines.scrollTop-lines.clientHeight<60;
  const tabs=$('#consoleTabs'),html=consoleTabsHTML();if(tabs&&tabs.dataset.html!==html){tabs.innerHTML=html;tabs.dataset.html=html;}
  root.innerHTML=ui.consoleHistory?consoleHistoryHTML(ui.consoleHistory):consoleHTML(ui.consoles.find(c=>c.id===ui.consoleId)||ui.consoles.at(-1));
  const next=$('#consoleLines');if(next&&stick)next.scrollTop=next.scrollHeight;
  const cancel=$('.modal-footer [data-action=stop]');if(cancel)cancel.hidden=!runner;
+ const orph=!runner?orphanOf():null;
+ const reBtn=$('.modal-footer [data-action=run-reattach]'),caBtn=$('.modal-footer [data-action=run-cancel-orphan]');
+ if(reBtn)reBtn.hidden=!orph||orph.kind==='plan';
+ if(caBtn)caBtn.hidden=!orph;
 }
 export function openConsole(consoleId){
  if(consoleId)ui.consoleId=consoleId;ui.consoleHistory=null;
- showModal(t('console.title'),project().code+' / claude -p / STREAM-JSON',`<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN?`<button class="btn ghost sm" data-action="console-history">${icon('clock')}${E(t('console.history'))}</button>`:''}<button class="btn ghost sm" data-action="logs">${icon('radio')}${E(t('console.logs'))}</button></div></div><div id="consoleRoot"></div>`,`<span class="footer-note">${E(liveMode()?t('console.footerLive',{dir:projectDirLabel()}):t('console.footerOff'))}</span><span class="grow"></span><button class="btn danger" data-action="stop" ${runner?'':'hidden'}>${icon('stop')}${E(t('console.stop'))}</button>`,'wide','console');
+ const orph=!runner?orphanOf():null;
+ showModal(t('console.title'),project().code+' / claude -p / STREAM-JSON',`<div class="modal-toolbar"><div class="flex wrap" id="consoleTabs"></div><div class="flex wrap">${BRIDGE_TOKEN?`<button class="btn ghost sm" data-action="console-history">${icon('clock')}${E(t('console.history'))}</button>`:''}<button class="btn ghost sm" data-action="logs">${icon('radio')}${E(t('console.logs'))}</button></div></div><div id="consoleRoot"></div>`,`<span class="footer-note">${E(liveMode()?t('console.footerLive',{dir:projectDirLabel()}):t('console.footerOff'))}</span><span class="grow"></span><button class="btn ghost" data-action="run-cancel-orphan" ${orph?'':'hidden'}>${icon('stop')}${E(t('orphan.cancelBtn'))}</button><button class="btn primary" data-action="run-reattach" ${orph&&orph.kind!=='plan'?'':'hidden'}>${icon('radio')}${E(t('orphan.reattachBtn'))}</button><button class="btn danger" data-action="stop" ${runner?'':'hidden'}>${icon('stop')}${E(t('console.stop'))}</button>`,'wide','console');
  refreshConsole();
 }
 /* Run history from the bridge database: this operation's earlier runs (also from before a restart) replay into a console. */
 export const RUN_KIND={step:'step',spawn:'spawn',plan:'plan',chat:'chat',cowrite:'cowrite',doc:'doc'};
 const runKindLabel=k=>RUN_KIND[k]?t(`console.kind.${k}`):'';
+function historyRunBadge(r){
+ const lastTs=Date.parse(r?.lastActivityAt||'');
+ if(r?.status==='running'){
+  if(r.alive&&isStreamSilent(lastTs)){const secs=Math.max(1,Math.floor(silentDurationMs(lastTs)/1000));return{cls:'tone-unknown',state:'unknown',label:t('console.state.unknown',{secs})};}
+  return{cls:'accent',state:'working',label:t('console.state.working')};
+ }
+ if(r?.status==='done')return{cls:'tone-done',state:'done',label:t('console.state.done')};
+ if(r?.status==='disconnected')return{cls:'tone-disconnected',state:'disconnected',label:t('console.state.disconnected')};
+ if(r?.status==='cancelled')return{cls:'',state:'cancelled',label:t('console.state.cancelled')};
+ if(r?.status==='timeout')return{cls:'tone-error',state:'error',label:t('console.state.timeout')};
+ return{cls:'tone-error',state:'error',label:t('console.state.error')};
+}
 export async function openConsoleHistory(){
  if(!BRIDGE_TOKEN)return toast(t('console.historyNeedsBridge'),'error');
  try{const d=await bridgeFetch(`/api/runs?projectId=${encodeURIComponent(project().id)}&limit=40`);ui.consoleHistory=d.runs;refreshConsole();}
  catch(error){toast(error.message,'error');}
 }
-export function consoleHistoryHTML(list){return`<div class="console-history"><div class="console-history-head"><strong>${E(t('console.historyHead',{code:project().code}))}</strong><button class="btn ghost sm" data-action="console-history-close">${icon('close')}${E(t('console.historyClose'))}</button></div>${list.length?list.map(r=>`<button class="console-run" data-action="console-replay" data-id="${E(r.id)}"><span class="tag ${r.status==='running'?'accent':''}">${E(String(r.status||'').toUpperCase())}</span><strong>${E(r.label||t('console.historyRunFallback'))}</strong><span>${E(runKindLabel(r.kind))}</span><time>${E(versionWhen(r.startedAt))}</time>${r.costUsd!=null?`<span>US$ ${Number(r.costUsd).toFixed(4)}</span>`:''}</button>`).join(''):emptyPanel(t('console.historyEmptyTitle'),t('console.historyEmptyBody'))}</div>`;}
+export function consoleHistoryHTML(list){return`<div class="console-history"><div class="console-history-head"><strong>${E(t('console.historyHead',{code:project().code}))}</strong><button class="btn ghost sm" data-action="console-history-close">${icon('close')}${E(t('console.historyClose'))}</button></div>${list.length?list.map(r=>{const b=historyRunBadge(r);return`<button class="console-run" data-action="console-replay" data-id="${E(r.id)}"><span class="tag ${b.cls}" data-state="${b.state}">${E(b.label)}</span><strong>${E(r.label||t('console.historyRunFallback'))}</strong><span>${E(runKindLabel(r.kind))}</span><time>${E(versionWhen(r.startedAt))}</time>${r.costUsd!=null?`<span>US$ ${Number(r.costUsd).toFixed(4)}</span>`:''}</button>`;}).join(''):emptyPanel(t('console.historyEmptyTitle'),t('console.historyEmptyBody'))}</div>`;}
 export async function replayRun(runId){
  const r=ui.consoleHistory?.find(x=>x.id===runId);ui.consoleHistory=null;
  if(ui.consoles.some(c=>c.id===runId)){ui.consoleId=runId;return refreshConsole();}
  const c=newConsole({runId,agentId:r?.agentId||null,featureId:r?.featureId||null,history:true});c.startedAt=r?.startedAt||c.startedAt;c.status=r?.status||'done';
  consoleLine(c,'sys',t('console.replayLine',{label:r?.label||runId}));refreshConsole();
- try{await streamRun(runId,evt=>handleRunEvent(c,evt));}catch(error){consoleLine(c,'error',error.message);}
+ try{const exit=await streamRun(runId,evt=>handleRunEvent(c,evt),{retries:0});if(exit?.disconnected){c.status='disconnected';consoleLine(c,'warn',exit.error);}}catch(error){c.status='disconnected';consoleLine(c,'warn',error.message);}
  refreshConsole();
 }
 export async function executeLiveStep(f,a,p,owner){
@@ -203,13 +375,17 @@ export async function executeLiveStep(f,a,p,owner){
  }
  let started;
  try{started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt,systemPrompt:agentSystemPrompt(a),label:`${a.name} / ${f.key}`,meta:runMeta(p,a,f,owner?.kind==='spawn'?'spawn':'step'),options})});}
- catch(error){return{error:error.message};}
+ catch(error){return error?.status?{error:error.message}:{disconnected:true,status:'disconnected',error:t('bridge.err.streamDisconnected')};}
  if(runner!==owner){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return{cancelled:true};}
- owner.runId=started.runId;
- const c=newConsole({runId:started.runId,agentId:a.id,featureId:f.id});
+ const now=Date.now();
+ owner.runId=started.runId;owner.lastActivityAt=now;owner.streamState='working';
+ const c=newConsole({runId:started.runId,agentId:a.id,featureId:f.id,lastActivityAt:now,streamState:'working',lastSeq:0});
+ startSilenceWatch();
  log(t('log.claudeStepStarted',{name:a.name,key:f.key,model:options.model||t('bridge.preview.defaultModel'),perm:options.permissionMode}),'agent',a.id,p);p.logs.at(-1).simulated=false;save();render();refreshFeatureModal();refreshConsole();
- try{const exit=await streamRun(started.runId,evt=>{handleRunEvent(c,evt);if(runner===owner)roomEvent(ctx,evt);});exit.room=ctx;return exit;}
- catch(error){c.status='error';consoleLine(c,'error',error.message);return{error:error.message};}
- finally{if(owner.runId===started.runId)owner.runId=null;ctx.calls.forEach(id=>roomCalling.delete(id));roomChrome();}
+ try{
+  const exit=await streamRun(started.runId,evt=>{handleRunEvent(c,evt);if(runner===owner)roomEvent(ctx,evt);},bindStreamTracking(c,owner));
+  if(exit.disconnected){exit.runId=started.runId;exit.lastSeq=exit.lastSeq||c.lastSeq||0;c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',t('console.evtDisconnected',{error:exit.error||t('bridge.err.streamDisconnected')}));}
+  exit.room=ctx;return exit;
+ }catch(error){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',error.message);return{disconnected:true,status:'disconnected',runId:started.runId,lastSeq:c.lastSeq||0,error:error.message,room:ctx};}
+ finally{if(owner.runId===started.runId)owner.runId=null;if(!runner||(!runner.runId&&!runner.planRunId))stopSilenceWatch();ctx.calls.forEach(id=>roomCalling.delete(id));roomChrome();}
 }
-
