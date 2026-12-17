@@ -1678,7 +1678,7 @@ test('hydrateOrphanRuns bounds the reload replay tail and flags runs streamed by
   assert.equal(orphan.reloadedTail, app.RELOAD_REPLAY_TAIL);
 });
 
-test('attention queue ranks failed/disconnected/silent runs before plans and reviews, and filters by kind', () => {
+test('attention queue ranks plans, then failed/disconnected runs, then silent runs and reviews, and filters by kind', () => {
   const app = loadApp();
   const state = app.getState();
   const ui = app.getUi();
@@ -1733,4 +1733,27 @@ test('attention queue covers silent runs, disconnected orphans, plans awaiting a
     f2.status = 'review';
     assert.equal(app.attentionItems().filter(i => i.kind === 'review').length, 2);
   }
+});
+
+test('attention queue lists plans awaiting approval and silent live runs ahead of reviews', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const p = state.projects[0];
+  const f = p.features.find(x => !x.setup);
+  f.status = 'review';
+
+  app.setRunnerState({ featureId: null, phase: 'awaiting', paused: false, sprintId: f.sprintId, roomSeq: -1, label: 'SPRINT 1' });
+  assert.equal(app.attentionItems().map(i => i.kind).join(), 'plan,review');
+  assert.match(app.homeAttentionHTML(), /APPROVE PLAN/);
+
+  const now = Date.now();
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, runId: 'run-s', lastActivityAt: now - 120000, streamState: 'working', sprintId: f.sprintId, roomSeq: -1 });
+  const items = app.attentionItems(now);
+  assert.equal(items.map(i => i.kind).join(), 'run,review');
+  assert.equal(items[0].state, 'unknown');
+  assert.match(app.homeAttentionHTML(), /SILENT/);
+
+  app.setRunnerState({ featureId: f.id, phase: 'running', paused: false, runId: 'run-s', lastActivityAt: Date.now(), streamState: 'working', sprintId: f.sprintId, roomSeq: -1 });
+  assert.equal(app.attentionItems().map(i => i.kind).join(), 'review', 'a fresh stream is not an attention item');
+  app.setRunnerState(null);
 });

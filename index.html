@@ -17829,9 +17829,9 @@ vFcT = position.y + 0.5;
       const runState = orph ? "disconnected" : lr && ["error", "disconnected"].includes(lr.state) ? lr.state : runner && p.id === cur?.id && rst === "unknown" ? "unknown" : "";
       if (runState) {
         const src = orph || lr || runner, f = p.features.find((x) => x.id === (src?.featureId || activeFeature()?.id));
-        items.push({ kind: "run", rank: runState === "unknown" ? 1 : 0, state: runState, p, f: f || null, key: f?.key || src?.featureKey || p.code, title: f?.title || src?.label || p.name });
+        items.push({ kind: "run", rank: runState === "unknown" ? 2 : 1, state: runState, p, f: f || null, key: f?.key || src?.featureKey || p.code, title: f?.title || src?.label || p.name });
       }
-      if (runner?.phase === "awaiting" && p.id === cur?.id) items.push({ kind: "plan", rank: 2, state: "waiting", p, f: null, key: p.code, title: runner.label || p.name });
+      if (runner?.phase === "awaiting" && p.id === cur?.id) items.push({ kind: "plan", rank: 0, state: "waiting", p, f: null, key: p.code, title: runner.label || p.name });
       for (const f of p.features) if (f.status === "review") items.push({ kind: "review", rank: 3, state: "review", p, f, key: f.key, title: f.title });
     }
     return items.sort((a, b) => a.rank - b.rank);
