@@ -1,4 +1,4 @@
-import { BRIDGE_TOKEN, bridgeFetch, executeLiveStep, handleRunEvent, liveMode, newConsole, refreshConsole, runMeta, runOptionsFor, runtime, streamRun } from './bridge.js';
+import { BRIDGE_TOKEN, bindStreamTracking, bridgeFetch, executeLiveStep, handleRunEvent, liveMode, newConsole, refreshConsole, runMeta, runOptionsFor, runtime, startSilenceWatch, stopSilenceWatch, streamRun } from './bridge.js';
 import { ROLES, SCOPES, STATUS, roleLabel } from './catalog.js';
 import { CHAT_RUN, chatClean, feWait, lenientJSON, parseCoWrite, soulBlock } from './chat.js';
 import { agentSystemPrompt } from './conventions-ui.js';
@@ -6,7 +6,7 @@ import { $, E, clock, id, nowISO, renderMarkdown, slugOf, toast } from './dom.js
 import { icon } from './icons.js';
 import { roleName, scopeLabel, statusLabel, t } from './i18n.js';
 import { squadById } from './squads.js';
-import { activeFeature, agentById, agentSlug, bootMemory, currentSprint, diskSync, featureById, guardMutation, log, portrait, project, projectDirLabel, recordHandoff, runner, save, setRunner, setTimer, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, timer, ui } from './state.js';
+import { RUN_STATES, activeFeature, agentById, agentSlug, bootMemory, currentSprint, diskSync, featureById, guardMutation, isStreamSilent, log, portrait, project, projectDirLabel, recordHandoff, runner, save, setLastRun, setRunner, setTimer, silentDurationMs, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, timer, ui } from './state.js';
 import { cancelButton, closeModal, depsReady, emptyPanel, goView, openFeatures, openOpsFeature, openOpsSection, refreshBlocked, refreshFeatureModal, render, runGate, showModal } from './views.js';
 
 // Specialists of the same family can take a scope's step (e.g. a Node.js dev covers the backend step).
@@ -113,37 +113,140 @@ export function roomTypingHTML(r){const ty=r.typing;return ty?`<div class="room-
 export function roomTyping(agentId,label=''){const r=roomOf();r.typing=agentId?{agentId,label}:null;const feed=roomFeedEl();if(feed){const near=roomNear(feed);feed.querySelector('.room-typing')?.remove();feed.insertAdjacentHTML('beforeend',roomTypingHTML(r));if(near)feed.scrollTop=feed.scrollHeight;}roomChrome();}
 // Already passed the baton in feature f (route index up to the current step, not the one holding it): room crew and office ✓.
 export function deliveredIn(f,id){if(!f||f.currentAgentId===id)return false;const i=f.route.indexOf(id);return i>=0&&i<=f.step;}
+export function hasOpenCallFrom(agentId,p=project()){
+ if(!runner||!agentId)return false;
+ const from=runner.roomSeq??-1,msgs=roomOf(p).messages;
+ for(let i=msgs.length-1;i>=0;i--){const m=msgs[i],seq=+String(m.id).slice(2)||0;if(seq<=from)break;if(m.kind==='call'&&m.status==='open'&&m.from===agentId)return true;}
+ return false;
+}
+/* Canonical honest run states ('working' | 'waiting' | 'done' | 'error' | 'disconnected' | 'unknown', plus 'idle' when no run applies).
+   Stream silence past silenceThresholdMs() yields 'unknown' and never transitions a run to 'error'. */
+export function runStateOf(p=project(),now=Date.now()){
+ if(runner&&p?.id===state.projectId){
+  if(runner.streamState==='disconnected')return'disconnected';
+  if(runner.phase==='awaiting'||runner.paused)return'waiting';
+  if((runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now)))return'unknown';
+  return'working';
+ }
+ if(ui.lastRun&&ui.lastRun.projectId===p?.id&&RUN_STATES.includes(ui.lastRun.state))return ui.lastRun.state;
+ if(p?.features?.some(f=>f.status==='review'))return'waiting';
+ if(p?.features?.length&&p.features.every(f=>f.status==='done'))return'done';
+ return'idle';
+}
+export function agentRunState(a,p=project(),f=activeFeature(),now=Date.now()){
+ if(!a)return'idle';
+ if(runner&&p?.id===state.projectId){
+  const disc=runner.streamState==='disconnected';
+  const silent=!!(runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now));
+  if(a.id===p.commanderId&&runner.phase==='planning')return disc?'disconnected':silent?'unknown':'working';
+  if(a.id===p.commanderId&&runner.phase==='awaiting')return'waiting';
+  if(roomCalling.has(a.id))return disc?'disconnected':runner.paused?'waiting':silent?'unknown':'working';
+  if(f&&f.currentAgentId===a.id){
+   if(disc)return'disconnected';
+   if(runner.paused)return'waiting';
+   if(silent)return'unknown';
+   if(hasOpenCallFrom(a.id,p))return'waiting';
+   return'working';
+  }
+  if(deliveredIn(f,a.id))return'done';
+  if(f&&f.route.indexOf(a.id)>f.step)return'waiting';
+  return'idle';
+ }
+ if(ui.lastRun&&ui.lastRun.projectId===p?.id&&ui.lastRun.agentId===a.id&&['done','error','disconnected'].includes(ui.lastRun.state))return ui.lastRun.state;
+ return'idle';
+}
 // What a squad member is doing in the current run (room crew column and office popups).
-export function crewStatus(a,p,f){if(a.id===p.commanderId&&runner&&['planning','awaiting'].includes(runner.phase))return['plan',t(runner.phase==='planning'?'room.crew.planning':'room.crew.awaiting')];if(runner&&roomCalling.has(a.id))return['call',t('room.crew.call')];if(f&&f.currentAgentId===a.id)return['baton',t('room.crew.baton')];if(f&&f.route.indexOf(a.id)>f.step)return['queue',t('room.crew.queue')];if(deliveredIn(f,a.id))return['done',t('room.crew.done')];if(a.id===p.commanderId&&runner)return['plan',t('room.crew.coord')];return['idle',t('room.crew.idle')];}
+export function crewStatus(a,p=project(),f=activeFeature(),now=Date.now()){
+ if(runner&&p?.id===state.projectId){
+  const disc=runner.streamState==='disconnected';
+  const silent=!!(runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now));
+  const secs=Math.max(1,Math.floor(silentDurationMs(runner.lastActivityAt,now)/1000));
+  if(a.id===p.commanderId&&['planning','awaiting'].includes(runner.phase)){
+   if(runner.phase==='awaiting')return['waiting',t('room.crew.awaiting')];
+   if(disc)return['disconnected',t('room.crew.disconnected')];
+   if(silent)return['unknown',t('room.crew.unknown',{secs})];
+   return['plan',t('room.crew.planning')];
+  }
+  if(roomCalling.has(a.id)){
+   if(disc)return['disconnected',t('room.crew.disconnected')];
+   if(runner.paused)return['waiting',t('room.crew.paused')];
+   if(silent)return['unknown',t('room.crew.unknown',{secs})];
+   return['call',t('room.crew.call')];
+  }
+  if(f&&f.currentAgentId===a.id){
+   if(disc)return['disconnected',t('room.crew.disconnected')];
+   if(runner.paused)return['waiting',t('room.crew.paused')];
+   if(silent)return['unknown',t('room.crew.unknown',{secs})];
+   if(hasOpenCallFrom(a.id,p))return['waiting',t('room.crew.waitingCall')];
+   return['baton',t('room.crew.baton')];
+  }
+  if(f&&f.route.indexOf(a.id)>f.step)return['queue',t('room.crew.queue')];
+  if(deliveredIn(f,a.id))return['done',t('room.crew.done')];
+  if(a.id===p.commanderId)return['plan',t('room.crew.coord')];
+  return['idle',t('room.crew.idle')];
+ }
+ if(ui.lastRun&&ui.lastRun.projectId===p?.id&&ui.lastRun.agentId===a.id){
+  if(ui.lastRun.state==='error')return['error',t('room.crew.error')];
+  if(ui.lastRun.state==='disconnected')return['disconnected',t('room.crew.disconnected')];
+  if(ui.lastRun.state==='done')return['done',t('room.crew.done')];
+ }
+ return['idle',t('room.crew.idle')];
+}
 export function roomCrewHTML(p=project()){
  const team=p.agentIds.map(agentById).filter(Boolean).sort((a,b)=>(b.role==='commander')-(a.role==='commander')),f=activeFeature();
- return`<div class="room-crew-head">SQUAD / ${E(squadById(p.squadId)?.name||'')}</div>${team.map(a=>{const [k,label]=crewStatus(a,p,f);return`<div class="room-crew-row ${k}">${roomFace(a.id,'sm')}<strong>${E(a.name)}</strong><span>${E(roleLabel(a))}</span><em>${E(label)}</em></div>`;}).join('')}`;
+ return`<div class="room-crew-head">SQUAD / ${E(squadById(p.squadId)?.name||'')}</div>${team.map(a=>{const [k,label]=crewStatus(a,p,f);return`<div class="room-crew-row ${k}" data-state="${agentRunState(a,p,f)}">${roomFace(a.id,'sm')}<strong>${E(a.name)}</strong><span>${E(roleLabel(a))}</span><em>${E(label)}</em></div>`;}).join('')}`;
 }
-export function roomStatus(){
- if(!runner)return t(roomOf().messages.length?'room.status.idle':'room.status.none');if(runner.phase==='planning')return t('room.status.planning');if(runner.phase==='awaiting')return t('room.status.awaiting');
- const f=activeFeature(),a=agentById(f?.currentAgentId);if(runner.paused)return t(runner.inFlight?'room.status.pausing':'room.status.paused');return f&&a?t('room.status.step',{key:f.key,step:f.step+1,total:f.route.length,agent:a.name}):t('room.status.selecting');
+export function roomStatus(p=project(),now=Date.now()){
+ if(!runner){
+  if(ui.lastRun&&ui.lastRun.projectId===p?.id){
+   if(ui.lastRun.state==='error')return t('room.status.error',{key:ui.lastRun.featureKey||p?.code||''});
+   if(ui.lastRun.state==='disconnected')return t('room.status.disconnectedIdle');
+   if(ui.lastRun.state==='done')return t('room.status.done');
+  }
+  return t(roomOf(p).messages.length?'room.status.idle':'room.status.none');
+ }
+ if(runner.streamState==='disconnected')return t('room.status.disconnected');
+ if(runner.phase==='awaiting')return t('room.status.awaiting');
+ if(runner.paused)return t(runner.inFlight?'room.status.pausing':'room.status.paused');
+ if((runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now))){
+  const secs=Math.max(1,Math.floor(silentDurationMs(runner.lastActivityAt,now)/1000));
+  return t('room.status.unknown',{secs});
+ }
+ if(runner.phase==='planning')return t('room.status.planning');
+ const f=activeFeature(),a=agentById(f?.currentAgentId);
+ return f&&a?t('room.status.step',{key:f.key,step:f.step+1,total:f.route.length,agent:a.name}):t('room.status.selecting');
 }
 export function roomControlsHTML(){const rc=runControl();return`${ui.consoles.length?`<button class="btn ghost sm" data-action="console">${icon('terminal')}${E(t('home.consoleBtn'))}</button>`:''}${rc?`<button class="btn sm${runner.phase==='awaiting'?' primary':''}" data-action="run" ${rc.busy?'disabled':''}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon('stop')}${E(t('home.stopBtn'))}</button>`:''}`;}
-export function roomChrome(){officeFeed();if(!ui.opsChat.open)return;if(ui.opsChat.min)opsChatMini();const close=$('#opsChatClose');if(close)close.hidden=!!runner;const st=$('#roomStatus');if(st){st.textContent=roomStatus();st.parentElement.classList.toggle('idle',!runner);}const crew=$('#roomCrew');if(crew)crew.innerHTML=roomCrewHTML();const ctl=$('#roomControls'),html=roomControlsHTML();if(ctl&&ctl.dataset.html!==html){ctl.innerHTML=html;ctl.dataset.html=html;}}
+export function roomChrome(){officeFeed();if(!ui.opsChat.open)return;if(ui.opsChat.min)opsChatMini();const close=$('#opsChatClose');if(close)close.hidden=!!runner;const st=$('#roomStatus');if(st){const rs=runStateOf();st.textContent=roomStatus();st.parentElement.dataset.state=rs;st.parentElement.classList.toggle('idle',!runner&&rs==='idle');}const crew=$('#roomCrew');if(crew)crew.innerHTML=roomCrewHTML();const ctl=$('#roomControls'),html=roomControlsHTML();if(ctl&&ctl.dataset.html!==html){ctl.innerHTML=html;ctl.dataset.html=html;}}
 /* Office view of the run (MapNetwork.ops): a popup over each agent at work (who it is, what it is doing now) and the errands the
    office walks (the commander's briefing, the baton carried to the next desk, the delivery to the commander for review). Errands are
    room messages numbered by their seq, so the last delivery still plays after the run ends. Sent by render() and on room changes. */
 export let officeFrame=0,officeSig='';
 export function officeText(str,n=120){return roomClip(String(str||'').replace(/```[\s\S]*$/,'').replace(/[`*_#>|]/g,'').replace(/\s+/g,' ').trim(),n);}
-export function officeOps(){
+export function officeOps(now=Date.now()){
  const p=project(),r=roomOf(p),f=activeFeature(),tag=liveMode()?'CLAUDE':'DEMO',from=runner?.roomSeq??-1,msgs=r.messages.slice(-60),seqOf=m=>+String(m.id).slice(2)||0,crew=[];
  const pop=(a,x)=>({id:a.id,name:a.name,role:roleLabel(a),img:portrait(a),say:speech(a.id),...x,ico:icon(x.icon||'radio')});
  const speech=id=>{const m=said(id,m=>!!String(m.text||'').trim());return m?officeText(m.text,160):'';};
  const said=(id,ok)=>{for(let i=msgs.length-1;i>=0;i--){const m=msgs[i];if(seqOf(m)<=from)break;if(m.kind==='say'&&!m.human&&m.agentId===id&&ok(m))return m;}return null;};
  const doing=(m,fb)=>{const act=m?.activity?.at(-1);return act?{icon:act.icon,doing:act.text}:fb;};
  const openCall=ok=>{for(let i=msgs.length-1;i>=0;i--){const m=msgs[i];if(seqOf(m)<=from)break;if(m.kind==='call'&&m.status==='open'&&ok(m))return m;}return null;};
+ const disc=!!runner&&runner.streamState==='disconnected';
+ const silent=!!runner&&!disc&&!!(runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now));
+ const secs=runner?Math.max(1,Math.floor(silentDurationMs(runner.lastActivityAt,now)/1000)):0;
  if(runner&&['planning','awaiting'].includes(runner.phase)){const c=agentById(p.commanderId),plan=runner.phase==='planning';
-  if(c)crew.push(pop(c,{tone:plan?'plan':'wait',chip:t(plan?'office.chipPlanning':'office.chipAwaiting'),...(plan?doing(said(c.id,m=>!m.featureKey),{icon:'flow',doing:t('office.doingPlan',{label:runner.label})}):{icon:'check',doing:t('office.doingAwait')}),foot:`${String(runner.label||'').toUpperCase()} · ${tag}`,hold:'war'}));}
+  if(c)crew.push(pop(c,{tone:!plan?'wait':disc?'disconnected':silent?'unknown':'plan',chip:!plan?t('office.chipAwaiting'):disc?t('office.chipDisconnected'):silent?t('office.chipUnknown',{secs}):t('office.chipPlanning'),...(!plan?{icon:'check',doing:t('office.doingAwait')}:disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:doing(said(c.id,m=>!m.featureKey),{icon:'flow',doing:t('office.doingPlan',{label:runner.label})})),foot:`${String(runner.label||'').toUpperCase()} · ${tag}`,hold:'war'}));}
  if(runner?.phase==='running'&&f){const a=agentById(f.currentAgentId);
   if(a){const call=openCall(m=>m.from===a.id),callee=call&&roomAgentName(call.to||'sub:'+(call.toLabel||t('room.subagentUpper'))),waiting=call&&!runner.paused;
-   crew.push(pop(a,{tone:runner.paused?'wait':waiting?'call':'work',chip:runner.paused?t(runner.inFlight?'office.chipPausing':'office.chipPaused'):waiting?t('office.chipCalled',{name:callee}):t('office.chipWorking'),...(waiting?{icon:'phone',doing:t('office.doingWaitCall',{name:callee})}:doing(said(a.id,m=>m.featureKey===f.key&&!m.thread),{icon:'radio',doing:officeText(defaultBrief(a,f))})),foot:t('office.footStep',{key:f.key,step:f.step+1,total:f.route.length,tag})}));
+   crew.push(pop(a,{tone:disc?'disconnected':runner.paused?'wait':silent?'unknown':waiting?'call':'work',chip:disc?t('office.chipDisconnected'):runner.paused?t(runner.inFlight?'office.chipPausing':'office.chipPaused'):silent?t('office.chipUnknown',{secs}):waiting?t('office.chipCalled',{name:callee}):t('office.chipWorking'),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:waiting?{icon:'phone',doing:t('office.doingWaitCall',{name:callee})}:doing(said(a.id,m=>m.featureKey===f.key&&!m.thread),{icon:'radio',doing:officeText(defaultBrief(a,f))})),foot:t('office.footStep',{key:f.key,step:f.step+1,total:f.route.length,tag})}));
    for(const id of roomCalling){const b=agentById(id);if(!b||b.id===a.id)continue;const card=openCall(m=>m.to===id),caller=agentById(card?.from)||a;
-    crew.push(pop(b,{tone:'call',chip:t('office.chipAnswering',{name:caller.name}),...doing(card&&said(b.id,m=>m.thread===card.id),{icon:'phone',doing:officeText(card?.text||t('office.doingCalledBy',{name:caller.name}))}),foot:t('office.footCall',{key:f.key,tag}),hold:'call',peer:caller.id}));}}}
+    crew.push(pop(b,{tone:disc?'disconnected':silent?'unknown':'call',chip:disc?t('office.chipDisconnected'):silent?t('office.chipUnknown',{secs}):t('office.chipAnswering',{name:caller.name}),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:doing(card&&said(b.id,m=>m.thread===card.id),{icon:'phone',doing:officeText(card?.text||t('office.doingCalledBy',{name:caller.name}))})),foot:t('office.footCall',{key:f.key,tag}),hold:'call',peer:caller.id}));}}}
+ if(!runner&&ui.lastRun&&ui.lastRun.projectId===p.id&&['error','disconnected'].includes(ui.lastRun.state)){
+  const a=agentById(ui.lastRun.agentId);
+  if(a&&p.agentIds.includes(a.id)){
+   const isErr=ui.lastRun.state==='error';
+   crew.push(pop(a,{tone:isErr?'error':'disconnected',chip:t(isErr?'office.chipError':'office.chipDisconnected'),icon:isErr?'close':'radio',doing:officeText(ui.lastRun.message||t(isErr?'office.doingError':'office.doingDisconnected')),foot:`${ui.lastRun.featureKey||p.code} · CLAUDE`}));
+  }
+ }
  const events=[];
  for(const m of msgs){const seq=seqOf(m);if(m.ops==='stop'){events.push({seq,stop:1});continue;}
   const mover=m.kind==='baton'?m.from:m.agentId,a=agentById(mover);if(!a)continue;let x=null;
@@ -151,7 +254,7 @@ export function officeOps(){
   else if(m.kind==='baton'&&m.to)x={peer:m.to,tone:'baton',chip:t('office.chipBaton',{name:roomAgentName(m.to)}),icon:'arrow',doing:t('office.doingBaton',{key:m.featureKey})};
   else if(m.kind==='baton'&&!m.spawn&&p.commanderId&&p.commanderId!==m.from&&agentById(p.commanderId))x={peer:p.commanderId,tone:'done',chip:t('office.chipReview'),icon:'check',doing:t('office.doingReview',{key:m.featureKey})};
   if(x)events.push({seq,mover,peer:x.peer,pop:pop(a,{...x,peer:undefined,foot:`${m.featureKey} · ${m.simulated===false?'CLAUDE':'DEMO'}`})});}
- return{room:p.id,seq:r.seq,run:runner?{phase:runner.phase,paused:!!runner.paused}:null,crew,events};
+ return{room:p.id,seq:r.seq,run:runner?{phase:runner.phase,paused:!!runner.paused,state:runStateOf(p,now)}:null,crew,events};
 }
 export function officeSigOf(d){return JSON.stringify(d,(k,v)=>k==='img'||k==='ico'?undefined:v);}
 export function officeMark(d){officeSig=officeSigOf(d);return d;}
@@ -171,17 +274,17 @@ export function openOpsChat(){
  if(ui.view!=='network')goView('network');else render();
 }
 export function opsChatBuild(p=project()){
- const el=$('#opsChat'),r=roomOf(p),live=liveMode(),c=agentById(p.commanderId);ui.opsChat.pid=p.id;
- el.innerHTML=`<header class="oc-head">${c?`<img class="oc-avatar" src="${portrait(c)}" alt="">`:`<span class="oc-avatar none">${icon('squad')}</span>`}<div class="oc-title"><strong>${E(p.code)} · ${E(p.name)}</strong><span class="room-status${runner?'':' idle'}"><i></i><span id="roomStatus">${E(roomStatus())}</span></span></div>${live?'':'<em class="tag">DEMO</em>'}<button class="icon-button oc-min" data-action="ops-chat-min" aria-label="${E(t('room.minAria'))}" title="${E(t('room.minTip'))}"><span></span></button><button class="icon-button" id="opsChatClose" data-action="ops-chat-close" aria-label="${E(t('room.closeAria'))}" title="${E(t('common.close'))}"${runner?' hidden':''}>${icon('close')}</button></header><div class="room-crew" id="roomCrew" aria-label="Squad">${roomCrewHTML(p)}</div><div class="room-feed" id="roomFeed" aria-live="polite">${r.messages.map(roomMsgHTML).join('')||`<p class="room-empty">${E(t('room.empty'))}</p>`}${roomTypingHTML(r)}</div><footer class="oc-foot"><div class="flex wrap" id="roomControls">${roomControlsHTML()}</div><span class="oc-dir">${E(live?t('room.footLive',{dir:projectDirLabel(p)}):t('room.footDemo'))}</span></footer><button class="oc-mini" id="opsChatMini" data-action="ops-chat-restore" aria-label="${E(t('room.openAria'))}"></button><div class="oc-split" id="ocSplit" role="separator" aria-orientation="vertical" tabindex="0" aria-label="${E(t('room.splitAria'))}" title="${E(t('room.splitTip'))}"></div>`;
+ const el=$('#opsChat'),r=roomOf(p),live=liveMode(),c=agentById(p.commanderId),rs=runStateOf(p);ui.opsChat.pid=p.id;
+ el.innerHTML=`<header class="oc-head">${c?`<img class="oc-avatar" src="${portrait(c)}" alt="">`:`<span class="oc-avatar none">${icon('squad')}</span>`}<div class="oc-title"><strong>${E(p.code)} · ${E(p.name)}</strong><span class="room-status${!runner&&rs==='idle'?' idle':''}" data-state="${rs}"><i></i><span id="roomStatus">${E(roomStatus(p))}</span></span></div>${live?'':'<em class="tag">DEMO</em>'}<button class="icon-button oc-min" data-action="ops-chat-min" aria-label="${E(t('room.minAria'))}" title="${E(t('room.minTip'))}"><span></span></button><button class="icon-button" id="opsChatClose" data-action="ops-chat-close" aria-label="${E(t('room.closeAria'))}" title="${E(t('common.close'))}"${runner?' hidden':''}>${icon('close')}</button></header><div class="room-crew" id="roomCrew" aria-label="Squad">${roomCrewHTML(p)}</div><div class="room-feed" id="roomFeed" aria-live="polite">${r.messages.map(roomMsgHTML).join('')||`<p class="room-empty">${E(t('room.empty'))}</p>`}${roomTypingHTML(r)}</div><footer class="oc-foot"><div class="flex wrap" id="roomControls">${roomControlsHTML()}</div><span class="oc-dir">${E(live?t('room.footLive',{dir:projectDirLabel(p)}):t('room.footDemo'))}</span></footer><button class="oc-mini" id="opsChatMini" data-action="ops-chat-restore" aria-label="${E(t('room.openAria'))}"></button><div class="oc-split" id="ocSplit" role="separator" aria-orientation="vertical" tabindex="0" aria-label="${E(t('room.splitAria'))}" title="${E(t('room.splitTip'))}"></div>`;
  opsChatMini();opsChatScroll();
 }
 export function opsChatScroll(){requestAnimationFrame(()=>{const feed=$('#roomFeed');if(feed)feed.scrollTop=feed.scrollHeight;});}
 export const OPS_CHAT_KIND={plan:'room.kind.plan',call:'room.kind.call',baton:'room.kind.baton',review:'room.kind.review'};
 export function opsChatMini(){
- const el=$('#opsChatMini');if(!el)return;const r=roomOf(),m=r.messages.at(-1),who=m?.human?t('common.you'):m?.kind==='say'||m?.kind==='plan'?roomAgentName(m.agentId||project().commanderId):'',n=ui.opsChat.unread;
+ const el=$('#opsChatMini');if(!el)return;const r=roomOf(),m=r.messages.at(-1),who=m?.human?t('common.you'):m?.kind==='say'||m?.kind==='plan'?roomAgentName(m.agentId||project().commanderId):'',n=ui.opsChat.unread,rs=runStateOf();
  const kindText=m&&OPS_CHAT_KIND[m.kind]?t(OPS_CHAT_KIND[m.kind]):m?.text;
  const text=m?officeText(m.kind==='say'||m.kind==='system'?m.text:kindText,90):t('room.miniEmpty');
- el.innerHTML=`<span class="oc-mini-dot${runner?' live':''}"></span><span class="oc-mini-text"><strong>${E(t('room.miniTitle',{code:project().code}))}</strong><small>${who?`<b>${E(who)}:</b> `:''}${E(text)}</small></span>${n?`<em class="oc-unread">${n>99?'99+':n}</em>`:''}`;
+ el.innerHTML=`<span class="oc-mini-dot${runner?' live':''}" data-state="${rs}"></span><span class="oc-mini-text"><strong>${E(t('room.miniTitle',{code:project().code}))}</strong><small>${who?`<b>${E(who)}:</b> `:''}${E(text)}</small></span>${n?`<em class="oc-unread">${n>99?'99+':n}</em>`:''}`;
 }
 export function opsChatMin(min){ui.opsChat.min=min;if(!min)ui.opsChat.unread=0;renderOpsChat();if(!min){opsChatScroll();$('#roomFeed')?.focus?.({preventScroll:true});}}
 export function opsChatClose(){if(runner)return opsChatMin(true);ui.opsChat.open=false;render();}
@@ -290,15 +393,19 @@ export function validatePlan(data,suggest){
 }
 export async function commanderPlanRun(owner,cmd,p,suggest){
  let started;try{started=await bridgeFetch('/api/runs',{method:'POST',body:JSON.stringify({prompt:commanderPlanPrompt(p,owner,suggest),systemPrompt:agentSystemPrompt(cmd)+'\n\n'+[soulBlock(cmd),commanderPlanSystem()].filter(Boolean).join('\n\n'),label:t('run.label.plan',{name:cmd.name,label:owner.label}),meta:runMeta(p,cmd,null,'plan'),options:{...runOptionsFor(cmd,runtime(),p),...CHAT_RUN,timeoutSec:300}})});}
- catch(error){return{error:error.message};}
+ catch(error){return error?.status?{error:error.message}:{disconnected:true,error:t('bridge.err.streamDisconnected')};}
  if(runner!==owner){bridgeFetch(`/api/runs/${started.runId}/cancel`,{method:'POST'}).catch(()=>{});return{cancelled:true};}
- owner.planRunId=started.runId;const c=newConsole({runId:started.runId,agentId:cmd.id,featureId:null});let text='',bubble=null;
+ const now=Date.now();
+ owner.planRunId=started.runId;owner.lastActivityAt=now;owner.streamState='working';
+ const c=newConsole({runId:started.runId,agentId:cmd.id,featureId:null,lastActivityAt:now,streamState:'working'});let text='',bubble=null;
+ startSilenceWatch();
  try{
   const exit=await streamRun(started.runId,evt=>{handleRunEvent(c,evt);const d=evt.type==='stream_event'&&evt.event?.delta?.type==='text_delta'?evt.event.delta.text:'';if(!d||runner!==owner)return;text+=d;const shown=chatClean(text.split('```')[0]);if(!shown)return;
-   if(!bubble){roomTyping(null);bubble=roomPush({kind:'say',agentId:cmd.id,text:shown,live:true});roomTyping(cmd.id,t('room.typingPlanning'));}else{bubble.text=shown;roomUpdate(bubble);}});
+   if(!bubble){roomTyping(null);bubble=roomPush({kind:'say',agentId:cmd.id,text:shown,live:true});roomTyping(cmd.id,t('room.typingPlanning'));}else{bubble.text=shown;roomUpdate(bubble);}},bindStreamTracking(c,owner));
+  if(exit.disconnected){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',t('console.evtDisconnected',{error:exit.error||t('bridge.err.streamDisconnected')}));return{disconnected:true,error:exit.error||t('bridge.err.streamDisconnected'),bubble};}
   return exit.isError||exit.error?{error:exit.error||t('chat.claudeFail'),bubble}:{text:exit.result||text,bubble,costUsd:exit.costUsd};
- }catch(error){return{error:error.message,bubble};}
- finally{if(owner.planRunId===started.runId)owner.planRunId=null;}
+ }catch(error){c.status='disconnected';c.streamState='disconnected';consoleLine(c,'warn',error.message);return{disconnected:true,error:error.message,bubble};}
+ finally{if(owner.planRunId===started.runId)owner.planRunId=null;if(!runner||(!runner.runId&&!runner.planRunId))stopSilenceWatch();}
 }
 export async function planWithCommander(owner,pending){
  const p=project(),cmd=agentById(p.commanderId),live=liveMode(),suggest=pending.map(f=>({f,...routeFor(f)}));
@@ -306,6 +413,12 @@ export async function planWithCommander(owner,pending){
  let plan=null,message='',source=live?'commander':'demo',note='',bubble=null;
  if(live&&cmd){
   const res=await commanderPlanRun(owner,cmd,p,suggest);if(runner!==owner||res.cancelled)return;bubble=res.bubble;
+  if(res.disconnected){
+   roomTyping(null);if(bubble){bubble.live=false;roomUpdate(bubble);}
+   setLastRun({state:'disconnected',projectId:p.id,featureId:null,featureKey:owner.label||'',agentId:cmd.id,at:nowISO(),message:res.error});
+   roomPush({kind:'system',text:t('room.planDisconnectedSys',{error:res.error}),tone:'warn'});
+   setRunner(null);render();refreshConsole();toast(t('room.stepDisconnectedToast',{name:cmd.name}),'error');return;
+  }
   if(res.error)note=t('room.planFallbackErr',{error:res.error.slice(0,220)});
   else{
    // The plan comes in the reply's ```json block; a bare {"plan": ...} object (no fence) is accepted too.
@@ -315,7 +428,7 @@ export async function planWithCommander(owner,pending){
   }
  }else{await feWait(Math.min(state.settings.stepMs,1800));if(runner!==owner)return;}
  if(!plan){plan=suggest.map(({f,route,missing})=>({featureId:f.id,route:missing.length?[]:route,briefs:missing.length?[]:route.map(id=>defaultBrief(agentById(id),f)),missing}));if(live)source='default';}
- const routed=plan.filter(x=>x.route.length),first=routed.map(x=>featureById(x.featureId)).filter(f=>depsReady(f)).sort((a,b)=>a.priority.localeCompare(b.priority))[0],firstIt=first&&plan.find(x=>x.featureId===first.id);
+ const routed=plan.filter(x=>x.route.length),first=routed.map(x=>featureById(x.featureId)).filter(f=>depsReady(f)).sort((a,b)=>a.priority.localeCompare(b.priority))[0],firstIt=first&&plan.find(x=>featureById(x.featureId)===first);
  if(!message&&!live)message=t('room.planDemoSay',{label:owner.label,routed:routed.length,total:plan.length,first:first?t('room.planDemoFirst',{key:first.key,agent:agentById(firstIt.route[0])?.name||''}):''});
  roomTyping(null);
  if(bubble){if(message)bubble.text=message;bubble.live=false;roomUpdate(bubble);}else if(message&&cmd)roomPush({kind:'say',agentId:cmd.id,text:message});
@@ -361,18 +474,19 @@ export function startFeatureRun(f){
  if(!f)return;if(f.status==='done')return toast(t('room.featureDoneToast',{key:f.key}));if(f.status==='review')return openReview(f.id);if(!depsReady(f))return toast(blockedWhy(f),'error');
  beginPlan({featureId:null,paused:false,single:true,sprintId:sprintOf(f)?.id||'',kind:'feature',label:f.key,onlyId:f.id},t('room.featureStarted',{key:f.key}),[f]);
 }
-export function beginRun(r,what){setRunner(r);r.roomSeq=roomOf().seq;if(liveMode()){log(t('log.runStartedLive',{what,version:ui.bridge.version}),'system');project().logs.at(-1).simulated=false;}else log(t('log.runStartedDemo',{what}),'system');closeModal();}
+export function beginRun(r,what){setLastRun(null);setRunner(r);r.roomSeq=roomOf().seq;if(liveMode()){log(t('log.runStartedLive',{what,version:ui.bridge.version}),'system');project().logs.at(-1).simulated=false;}else log(t('log.runStartedDemo',{what}),'system');closeModal();}
 export function pendingDeps(f,p=project()){return f.dependencies.map(id=>p.features.find(x=>x.id===id)).filter(d=>d&&d.status!=='done');}
 export function blockedWhy(f,p=project()){const deps=pendingDeps(f,p);return deps.length?t('room.blockedBy',{key:f.key,deps:deps.map(d=>`${d.key} (${sprintOf(d,p)?.name||t('room.noSprint')})`).join(', ')}):t('room.blockedGeneric',{key:f.key});}
 export function launchNext(preferredId=null){
  if(!runner||runner.paused||runner.phase!=='running')return;refreshBlocked();const p=project(),cmdId=p.commanderId;
  const f=preferredId?featureById(preferredId):p.features.filter(f=>f.status==='ready'&&f.route.length&&depsReady(f)&&(!runner.sprintId||sprintOf(f)?.id===runner.sprintId)).sort((a,b)=>a.priority.localeCompare(b.priority))[0];
  if(!f||!f.route.length||!depsReady(f)||f.status!=='ready'){
-  const s=runner.kind==='sprint'?sprintById(runner.sprintId):null,tag=s?`${s.name}: `:'',scopeFs=s?sprintFeatures(s):[f].filter(Boolean),inReview=scopeFs.filter(x=>x.status==='review'),left=scopeFs.filter(x=>['backlog','ready','blocked'].includes(x.status));setRunner(null);clearTimeout(timer);const review=inReview.length;
+  const s=runner.kind==='sprint'?sprintById(runner.sprintId):null,tag=s?`${s.name}: `:'',scopeFs=s?sprintFeatures(s):[f].filter(Boolean),inReview=scopeFs.filter(x=>x.status==='review'),left=scopeFs.filter(x=>['backlog','ready','blocked'].includes(x.status));setRunner(null);clearTimeout(timer);stopSilenceWatch();const review=inReview.length;
+  setLastRun(review?null:{state:'done',projectId:p.id,featureId:null,featureKey:s?.name||'',agentId:cmdId,at:nowISO(),simulated:!liveMode()});
   roomTyping(null);roomPush({kind:'say',agentId:cmdId,text:`${s?t('room.roundEndSprint',{name:s.name}):t('room.roundEndSingle')}${review?t('room.roundEndReview',{keys:inReview.map(x=>x.key).join(', ')}):''}${left.length?t('room.roundEndLeft',{items:left.map(x=>`${x.key} (${statusLabel(x.status).toLowerCase()})`).join(', ')}):''}${!review&&!left.length?t('room.roundEndClean'):''}`});
   log(s?t(review?'log.sprintAwaitingReview':'log.sprintNoneReady',{tag}):t(review?'log.simAwaitingReview':'log.simNoneReady'),'system');save();render();refreshFeatureModal();toast(s?tag+(review?t('room.roundEndReviewToast'):t('room.roundEndDoneToast')):review?t('room.roundEndReviewToast'):t('room.roundEndSimDoneToast'));return;
  }
- if(!f.route.every(id=>p.agentIds.includes(id)&&agentById(id))){f.route=[];f.briefs=[];f.status='backlog';setRunner(null);roomTyping(null);roomPush({kind:'system',text:t('room.missingRouteAgent',{key:f.key}),tone:'error'});save();render();return toast(t('room.missingRouteToast'),'error');}
+ if(!f.route.every(id=>p.agentIds.includes(id)&&agentById(id))){f.route=[];f.briefs=[];f.status='backlog';setRunner(null);stopSilenceWatch();roomTyping(null);roomPush({kind:'system',text:t('room.missingRouteAgent',{key:f.key}),tone:'error'});save();render();return toast(t('room.missingRouteToast'),'error');}
  const startStep=Number.isInteger(f.resumeStep)&&f.resumeStep>=0&&f.resumeStep<f.route.length?f.resumeStep:0;
  f.status='running';f.step=startStep;f.currentAgentId=f.route[startStep];if(!f.reworkNotes&&startStep===0)f.runStart=f.outputs.length;f.resumeStep=0;runner.featureId=f.id;
  log(t('log.assignedFeature',{cmd:agentById(cmdId)?.name||t('slot.commander'),key:f.key,agent:agentById(f.currentAgentId).name}),'plan',cmdId);log(t('log.stepBriefReceived',{key:f.key,step:startStep+1,total:f.route.length}),'agent',f.currentAgentId);
@@ -397,16 +511,27 @@ export function advanceRoute(f,a,text,real){
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:next,featureKey:f.key,text,simulated:!real});roomStepStart(f,a.id);save();render();refreshFeatureModal();scheduleStep(simulationStep);}
  else{f.status='review';f.currentAgentId=null;f.reworkNotes='';f.resumeSessionId=null;runner.featureId=null;log(t('log.sentForReview',{key:f.key}),'review',a.id);mark();const single=runner.single,kind=runner.kind;
   roomTyping(null);roomPush({kind:'baton',from:a.id,to:null,featureKey:f.key,text,simulated:!real,spawn:kind==='spawn'});if(kind!=='spawn')roomPush({kind:'say',agentId:p.commanderId,featureKey:f.key,text:t('room.cmdFinishedFeature',{key:f.key})});roomPush({kind:'review',featureId:f.id,featureKey:f.key});
-  save();render();refreshFeatureModal();if(single){setRunner(null);save();render();toast(kind==='feature'?t('room.singleFeatureDoneToast',{key:f.key,how:real?t('room.doneReal'):t('room.doneSim')}):real?t('room.spawnDoneReal'):t('room.spawnDoneSim'));}else scheduleStep(launchNext);}
+  save();render();refreshFeatureModal();if(single){setLastRun({state:'done',projectId:p.id,featureId:f.id,featureKey:f.key,agentId:a.id,at:nowISO(),simulated:!real});setRunner(null);stopSilenceWatch();save();render();toast(kind==='feature'?t('room.singleFeatureDoneToast',{key:f.key,how:real?t('room.doneReal'):t('room.doneSim')}):real?t('room.spawnDoneReal'):t('room.spawnDoneSim'));}else scheduleStep(launchNext);}
 }
 export async function liveStep(f,a){
  const owner=runner,p=project();if(owner.inFlight)return;owner.inFlight=true;render();
  let exit;try{exit=await executeLiveStep(f,a,p,owner);}finally{owner.inFlight=false;}
  if(runner!==owner||exit.cancelled)return;
+ if(exit.disconnected){
+  const message=exit.error||t('bridge.err.streamDisconnected');
+  f.resumeStep=f.step;f.status='ready';f.currentAgentId=null;f.step=0;
+  setLastRun({state:'disconnected',projectId:p.id,featureId:f.id,featureKey:f.key,agentId:a.id,at:nowISO(),message});
+  setRunner(null);clearTimeout(timer);stopSilenceWatch();
+  log(t('log.stepDisconnected',{agent:a.name,key:f.key,error:message.slice(0,400)}),'agent',a.id,p);p.logs.at(-1).simulated=false;
+  roomTyping(null);roomPush({kind:'system',text:t('room.stepDisconnectedSys',{agent:a.name,key:f.key}),tone:'warn'});
+  save();render();refreshFeatureModal();refreshConsole();toast(t('room.stepDisconnectedToast',{name:a.name}),'error');return;
+ }
  if(exit.error||exit.isError){
   const message=exit.error||t('chat.claudeFail');
   f.outputs.push({agentId:a.id,at:nowISO(),text:`${t('room.failPrefix')} ${message}`,simulated:false,error:true,costUsd:exit.costUsd??null,durationMs:null,sessionId:exit.sessionId??null});
-  f.status='ready';f.currentAgentId=null;f.step=0;setRunner(null);clearTimeout(timer);
+  f.status='ready';f.currentAgentId=null;f.step=0;
+  setLastRun({state:'error',projectId:p.id,featureId:f.id,featureKey:f.key,agentId:a.id,at:nowISO(),message});
+  setRunner(null);clearTimeout(timer);stopSilenceWatch();
   log(t('log.stepFailed',{agent:a.name,key:f.key,error:message.slice(0,400)}),'agent',a.id,p);p.logs.at(-1).simulated=false;
   roomTyping(null);roomPush({kind:'say',agentId:a.id,featureKey:f.key,text:t('room.stepFailedSay',{key:f.key,error:message.slice(0,600)}),error:true});roomPush({kind:'system',text:t('room.stepFailedSys',{key:f.key}),tone:'error'});
   save();render();refreshFeatureModal();refreshConsole();toast(t('room.stepFailedToast',{name:a.name,error:message.slice(0,160)}),'error');return;
@@ -419,7 +544,7 @@ export async function liveStep(f,a){
  advanceRoute(f,a,text,true);
 }
 export function stopRun(){
- if(!runner)return;clearTimeout(timer);const planning=['planning','awaiting'].includes(runner.phase);
+ if(!runner)return;clearTimeout(timer);stopSilenceWatch();setLastRun(null);const planning=['planning','awaiting'].includes(runner.phase);
  for(const id of [runner.runId,runner.planRunId])if(id)bridgeFetch(`/api/runs/${id}/cancel`,{method:'POST'}).catch(error=>toast(error.message,'error'));
  const card=planning&&roomOf().messages.find(m=>m.id===runner.planMsgId);if(card){card.status='cancelled';roomUpdate(card);}
  const f=activeFeature();if(f){f.status='ready';f.currentAgentId=null;f.step=0;}setRunner(null);roomCalling.clear();
@@ -434,7 +559,7 @@ export function openSpawn(agentId){
  const live=liveMode();
  showModal(t('spawn.title'),t(live?'spawn.subLive':'spawn.subDemo',{name:a.name}),`<form id="spawnForm"><div class="field"><label for="spawnFeature">${E(t('spawn.featureLabel',{name:a.name}))}</label><select id="spawnFeature" name="featureId">${candidates.map(f=>`<option value="${E(f.id)}">${E(f.key)} / ${E(f.title)}</option>`).join('')}</select></div><div class="notice warning">${icon('info')}${E(t('spawn.notice',{name:a.name,extra:live?t('spawn.noticeLive',{dir:projectDirLabel(),perm:runtime().permissionMode,model:runOptionsFor(a).model||t('spawn.defaultModel')}):t('spawn.noticeDemo')}))}</div><input type="hidden" name="agentId" value="${E(a.id)}"></form>`,cancelButton()+'<button class="btn primary" type="submit" form="spawnForm">'+icon('play')+E(t(live?'spawn.btnLive':'spawn.btnDemo'))+'</button>','narrow','spawn');
 }
-export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(t('log.spawnRequested',{agent:a.name,key:f.key}),'agent',a.id);roomPush({kind:'system',text:t('spawn.sysNote',{name:a.name,key:f.key})});openOpsChat();launchNext(f.id);}
+export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),f=featureById(d.get('featureId')),a=agentById(d.get('agentId'));if(!f||!a||!project().agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setLastRun(null);setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(t('log.spawnRequested',{agent:a.name,key:f.key}),'agent',a.id);roomPush({kind:'system',text:t('spawn.sysNote',{name:a.name,key:f.key})});openOpsChat();launchNext(f.id);}
 export function openReview(featureId){if(featureById(featureId))openOpsFeature(featureId);}
 // Check the latest route pass so an earlier live run followed by a demo rework does not count as real.
 export function hasRealDeliverable(f){
@@ -468,9 +593,10 @@ export function submitRework(form){
 }
 export function approveFeature(featureId,approve,opts={}){
  const f=featureById(featureId);if(!f||f.status!=='review')return toast(t('review.onlyInReview'),'error');
- const real=hasRealDeliverable(f);
+ const real=hasRealDeliverable(f),p=project();
  if(approve){
   f.status='done';f.step=0;f.currentAgentId=null;f.reworkNotes='';f.resumeStep=0;f.resumeSessionId=null;
+  setLastRun({state:'done',projectId:p.id,featureId:f.id,featureKey:f.key,agentId:f.outputs.at(-1)?.agentId||p.commanderId,at:nowISO(),simulated:!real});
  }else{
   const maxStep=Math.max(0,(f.route||[]).length-1);
   const step=Number.isInteger(opts.step)&&opts.step>=0&&opts.step<=maxStep?opts.step:0;
@@ -480,9 +606,10 @@ export function approveFeature(featureId,approve,opts={}){
   if(!keepContext){f.context='';f.runStart=f.outputs.length;}
   const stepAgentId=f.route?.[step];
   f.resumeSessionId=opts.useResume&&stepAgentId?latestSessionFor(f,stepAgentId):null;
+  setLastRun(null);
  }
  const noteSuffix=!approve&&f.reworkNotes?` — ${f.reworkNotes.slice(0,140)}`:'';
- log(approve?t('log.featureApproved',{key:f.key}):t('log.featureRework',{key:f.key,notes:noteSuffix}),'review',null,project(),!real);
+ log(approve?t('log.featureApproved',{key:f.key}):t('log.featureRework',{key:f.key,notes:noteSuffix}),'review',null,p,!real);
  refreshBlocked();save();closeModal();render();
  toast(approve?(real?t('review.toastApproved'):t('review.toastApprovedDemo')):t('review.toastRework'));
 }

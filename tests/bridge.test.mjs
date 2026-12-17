@@ -729,3 +729,53 @@ test('cmdQuote escapes % for Windows .cmd/.bat without expanding environment var
   }
 });
 
+test('silent child process keeps status running with alive=true and stable lastActivityAt, never erroring, and SSE resumes via ?after=', async () => {
+  const res = await api('/api/runs', {
+    method: 'POST',
+    body: JSON.stringify({ prompt: 'deep thought SILENT:360', label: 'FORGE / F02', meta: { projectId: 'project-atlas', agentId: 'agent-backend', featureId: 'f2', kind: 'step' }, options: { cwd: workdir } }),
+  });
+  assert.equal(res.status, 201);
+  const { runId } = await res.json();
+
+  // Wait briefly for initial spawned + system:init events, then inspect telemetry during silence
+  await new Promise(r => setTimeout(r, 80));
+  const mid1 = await (await api(`/api/runs/${runId}`)).json();
+  assert.equal(mid1.ok, true);
+  assert.equal(mid1.run.status, 'running');
+  assert.equal(mid1.run.alive, true);
+  assert.ok(Number.isInteger(mid1.run.pid) && mid1.run.pid > 0);
+  assert.ok(mid1.run.eventSeq >= 2);
+  const silentActivityAt = mid1.run.lastActivityAt;
+  assert.ok(Number.isFinite(Date.parse(silentActivityAt)));
+
+  // Still silent 120ms later: lastActivityAt has NOT moved, status is STILL running (never error), alive is STILL true
+  await new Promise(r => setTimeout(r, 120));
+  const mid2 = await (await api(`/api/runs/${runId}`)).json();
+  assert.equal(mid2.run.status, 'running');
+  assert.equal(mid2.run.alive, true);
+  assert.equal(mid2.run.lastActivityAt, silentActivityAt);
+  const listMid = await (await api('/api/runs?projectId=project-atlas&limit=5')).json();
+  const listed = listMid.runs.find(r => r.id === runId);
+  assert.ok(listed);
+  assert.equal(listed.status, 'running');
+  assert.equal(listed.alive, true);
+  assert.equal(listed.lastActivityAt, silentActivityAt);
+
+  // Resume SSE stream from after the initial events (?after=mid1.run.eventSeq): receives only subsequent events without duplicates
+  const resumedRes = await fetch(`${BASE}/api/runs/${runId}/events?token=${token}&after=${mid1.run.eventSeq}`);
+  const resumedText = await resumedRes.text();
+  const resumedEvents = resumedText.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+  assert.ok(!resumedEvents.some(e => e.type === 'bridge' && e.subtype === 'spawned'), 'already-seen spawned event must not replay');
+  assert.ok(!resumedEvents.some(e => e.type === 'system' && e.subtype === 'init'), 'already-seen init event must not replay');
+  assert.ok(resumedEvents.some(e => e.type === 'assistant'));
+  assert.equal(resumedEvents.at(-1).type, 'exit');
+  assert.equal(resumedEvents.at(-1).status, 'done');
+  assert.equal(resumedEvents.at(-1).isError, false);
+
+  const after = await (await api(`/api/runs/${runId}`)).json();
+  assert.equal(after.run.status, 'done');
+  assert.equal(after.run.alive, false);
+  assert.ok(Date.parse(after.run.lastActivityAt) > Date.parse(silentActivityAt), 'lastActivityAt advances when child resumes output');
+});
+
+

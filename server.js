@@ -306,9 +306,11 @@ async function claudeModels(bin, { refresh = false } = {}) {
 function activeCount() { return [...runs.values()].filter(r => r.status === 'running').length; }
 
 function pushEvent(run, event) {
-  run.events.push(event);
+  const seq = (run.eventSeq = (run.eventSeq || 0) + 1);
+  run.lastActivityAt = new Date().toISOString();
+  run.events.push({ seq, event });
   if (run.events.length > MAX_EVENTS) run.events.splice(0, run.events.length - MAX_EVENTS);
-  const line = `data: ${JSON.stringify(event)}\n\n`;
+  const line = `id: ${seq}\ndata: ${JSON.stringify(event)}\n\n`;
   for (const res of run.clients) res.write(line);
   persistEvent(run, event);
 }
@@ -456,9 +458,10 @@ async function startRun(body) {
     env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT || 'squad-code-bridge', ...(opts.agents ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } : {}), ...(opts.projectRun ? { GIT_CEILING_DIRECTORIES: gitCeiling() } : {}) },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
+  const startedAt = new Date().toISOString();
   const run = {
-    id, status: 'running', startedAt: new Date().toISOString(), endedAt: null, label: String(body.label || '').slice(0, 200),
-    cwd: opts.cwd, args: args.map(a => a === sysFile ? '<system-prompt-file>' : a === settingsFile ? '<settings-file>' : a === agentsFile ? '<agents-file>' : a), child, events: [], clients: new Set(),
+    id, status: 'running', startedAt, lastActivityAt: startedAt, endedAt: null, label: String(body.label || '').slice(0, 200),
+    cwd: opts.cwd, args: args.map(a => a === sysFile ? '<system-prompt-file>' : a === settingsFile ? '<settings-file>' : a === agentsFile ? '<agents-file>' : a), child, events: [], eventSeq: 0, clients: new Set(),
     result: null, sysFile, settingsFile, agentsFile, timer: null, cancelled: false,
     // History: who ran it and where (body.meta, whitelisted in db.js), saved events count and the batch waiting to be written.
     // Without a database yet (direct API use before the setup), the run still works but stays out of the history.
@@ -516,8 +519,14 @@ async function startRun(body) {
   return run;
 }
 
+function runAlive(r) { return !!r.child && r.child.exitCode === null && !r.child.killed; }
 function runSummary(r) {
-  return { id: r.id, status: r.status, label: r.label, ...r.meta, project: r.project, startedAt: r.startedAt, endedAt: r.endedAt, cwd: r.cwd, events: r.events.length };
+  return {
+    id: r.id, status: r.status, label: r.label, ...r.meta, project: r.project,
+    startedAt: r.startedAt, lastActivityAt: r.lastActivityAt || r.endedAt || r.startedAt, endedAt: r.endedAt,
+    cwd: r.cwd, pid: r.child?.pid ?? null, alive: runAlive(r),
+    events: r.events.length, eventSeq: r.eventSeq || r.events.length,
+  };
 }
 
 /* ---------- settings.json ---------- */
@@ -638,13 +647,15 @@ async function handle(req, res) {
       // The history comes from the database; runs still in memory report their current status.
       if (!store) return json(res, 200, { ok: true, runs: [] });
       const list = store.listRuns({ projectId: url.searchParams.get('projectId') || '', limit: url.searchParams.get('limit') });
-      return json(res, 200, { ok: true, runs: list.map(r => runs.has(r.id) ? { ...r, status: runs.get(r.id).status } : r) });
+      return json(res, 200, { ok: true, runs: list.map(r => { const live = runs.get(r.id); return live ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live) } : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false }; }) });
     }
     if (url.pathname === '/api/runs' && req.method === 'POST') {
       const run = await startRun(await readBody(req));
       return json(res, 201, { ok: true, runId: run.id, args: run.args, cwd: run.cwd });
     }
     if (parts[1] === 'runs' && parts[2]) {
+      const afterRaw = Number(url.searchParams.get('after') || req.headers['last-event-id'] || 0);
+      const after = Number.isInteger(afterRaw) && afterRaw > 0 ? afterRaw : 0;
       const run = runs.get(parts[2]);
       if (!run) {
         // Older runs (and those from before a restart) are replayed from the history.
@@ -653,17 +664,18 @@ async function handle(req, res) {
         if (req.method === 'GET' && parts[3] === 'events') {
           res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
           res.write(': connected\n\n');
-          for (const evt of store.runEvents(parts[2])) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+          const evts = store.runEvents(parts[2]);
+          for (let i = after; i < evts.length; i++) res.write(`id: ${i + 1}\ndata: ${JSON.stringify(evts[i])}\n\n`);
           return res.end();
         }
         if (req.method === 'POST' && parts[3] === 'cancel') return json(res, 200, { ok: true, status: saved.run.status });
-        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved });
+        if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, ...saved, run: { ...saved.run, lastActivityAt: saved.run.endedAt || saved.run.startedAt, alive: false } });
         return fail(res, 404, 'Route not found.');
       }
       if (req.method === 'GET' && parts[3] === 'events') {
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
         res.write(': connected\n\n');
-        for (const evt of run.events) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+        for (const item of run.events) if (item.seq > after) res.write(`id: ${item.seq}\ndata: ${JSON.stringify(item.event)}\n\n`);
         if (run.status !== 'running') return res.end();
         run.clients.add(res);
         const ping = setInterval(() => res.write(': ping\n\n'), 20000);

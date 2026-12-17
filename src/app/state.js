@@ -151,7 +151,13 @@ export function invalidateUiShells(){
  for(const sel of ['#projectsView','#squadsView','#opsChat']){const el=$(sel);if(el)el.innerHTML='';}
  if(ui?.opsChat)ui.opsChat.pid='';
 }
-export function setState(next){const prev=lang();state=next;setLang(state?.settings?.lang);if(lang()!==prev)invalidateUiShells();applyShellI18n();}
+export const RUN_STATES=Object.freeze(['working','waiting','done','error','disconnected','unknown']);
+export const STREAM_SILENCE_MS=30000;
+export function silenceThresholdMs(){const n=Number(ui?.silenceThresholdMs);return Number.isFinite(n)&&n>=50?n:STREAM_SILENCE_MS;}
+export function silentDurationMs(ts,now=Date.now()){return Number.isFinite(ts)&&ts>0?Math.max(0,now-ts):0;}
+export function isStreamSilent(ts,now=Date.now()){return Number.isFinite(ts)&&ts>0&&now-ts>=silenceThresholdMs();}
+export function setLastRun(next){ui.lastRun=next?{...next}:null;}
+export function setState(next){const prev=lang();state=next;if(ui)ui.lastRun=null;setLang(state?.settings?.lang);if(lang()!==prev)invalidateUiShells();applyShellI18n();}
 export function setStorageAvailable(v){storageAvailable=v;}
 export function setLoadNotice(v){loadNotice=v;}
 export function setRunner(next){runner=next;}
@@ -197,7 +203,7 @@ state.agents.forEach(a=>{const k=templateAvatarKey(a);if(k&&a.image&&[TEMPLATE_A
   loadNotice=vars?.whereKey?t(key,{where:t(vars.whereKey),error:vars.error}):t(key,vars);
  }
 }
-export const ui={dismissedId:null,squadSel:null,squadDraft:null,squadPick:null,squadSlotPending:null,squadFlash:null,opsNew:null,opsFeature:null,opsFeatureDraft:null,opsPlan:null,opsFeatView:'list',opsLast:{scope:'fullstack',priority:'P1',sprintId:''},sprintOpen:{},selectedId:null,view:'home',lastView:'home',focus:false,modal:null,returnFocus:null,draft:null,pendingPlan:null,confirm:null,featureQuery:'',logFilter:'all',bridge:{online:false,checked:false,version:null,error:null,models:null,account:null,modelsAt:0},opsChat:{open:false,min:false,unread:0,pid:''},consoles:[],consoleId:null,settingsTab:'workspace',settingsScope:'user',settingsFile:null};
+export const ui={dismissedId:null,squadSel:null,squadDraft:null,squadPick:null,squadSlotPending:null,squadFlash:null,opsNew:null,opsFeature:null,opsFeatureDraft:null,opsPlan:null,opsFeatView:'list',opsLast:{scope:'fullstack',priority:'P1',sprintId:''},sprintOpen:{},selectedId:null,view:'home',lastView:'home',focus:false,modal:null,returnFocus:null,draft:null,pendingPlan:null,confirm:null,featureQuery:'',logFilter:'all',bridge:{online:false,checked:false,version:null,error:null,models:null,account:null,modelsAt:0},opsChat:{open:false,min:false,unread:0,pid:''},consoles:[],consoleId:null,lastRun:null,silenceThresholdMs:0,reconnectRetries:3,reconnectDelayMs:350,settingsTab:'workspace',settingsScope:'user',settingsFile:null};
 if(bootMemory?.chats){ui.featureChats=bootMemory.chats.feature||{};ui.agentChats=bootMemory.chats.agent||{};ui.docChats=bootMemory.chats.doc||{};}
 export let runner=null,timer=null;
 export const project=()=>state.projects.find(p=>p.id===state.projectId)||state.projects[0];

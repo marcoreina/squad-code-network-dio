@@ -237,6 +237,7 @@ export async function runCoWrite(msgs){
     live=chatStream(mine,c.group?a.id:null,()=>{if(!c.group)return;c.phase='speaking';if(c.sharing?.agentId!==a.id)c.sharing=null;teamsSync();});const exit=await streamRun(started.runId,live.onEvent);
     if(!mine())return;
     const lm=live.stop();c.runId=null;chatTyping(false);const secs=Math.max(1,Math.round((Date.now()-c.started)/1000));
+    if(exit.disconnected){if(lm)chatSettle(lm,{});chatPush({role:'system',text:t('chat.disconnected'),retry:msgs.map(x=>x.id)});break;}
     if(exit.isError){if(lm)chatSettle(lm,{});chatPush(exit.status==='cancelled'?{role:'system',text:t('chat.interrupted')}:{role:'system',text:t('chat.replyErr',{error:exit.error||t('chat.claudeFail')}),error:true,retry:msgs.map(x=>x.id)});break;}
     const out={},m=await (doc?applyDocWrite:applyCoWrite)(exit.result||'',exit.costUsd,{secs,m:lm,agent:c.group?a:null,out});
     if(!mine())return;
@@ -720,7 +721,8 @@ export async function runAgentChat(msgs,task){
   live=chatStream(mine);const exit=await streamRun(started.runId,live.onEvent);
   if(!mine())return;
   const lm=live.stop();c.runId=null;chatTyping(false);const secs=Math.max(1,Math.round((Date.now()-c.started)/1000));
-  if(exit.isError){if(lm)chatSettle(lm,{});chatPush(exit.status==='cancelled'?{role:'system',text:t('chat.interrupted')}:{role:'system',text:t('chat.replyErr',{error:exit.error||t('chat.claudeFail')}),error:true,retry:msgs.map(x=>x.id),task:task||null});}
+  if(exit.disconnected){if(lm)chatSettle(lm,{});chatPush({role:'system',text:t('chat.disconnected'),retry:msgs.map(x=>x.id),task:task||null});}
+  else if(exit.isError){if(lm)chatSettle(lm,{});chatPush(exit.status==='cancelled'?{role:'system',text:t('chat.interrupted')}:{role:'system',text:t('chat.replyErr',{error:exit.error||t('chat.claudeFail')}),error:true,retry:msgs.map(x=>x.id),task:task||null});}
   // A ```json block is only taken out of the reply when it carries an "ask" (a technical answer may show JSON on purpose).
   else{const raw=exit.result||'',{reply,data}=parseCoWrite(raw),ask=chatAsk(data);chatSettle(lm,{text:chatAskText(chatClean(ask?reply:raw),ask)||t('chat.noReply'),cost:exit.costUsd??null,secs,options:[...chatAskOptions(ask),{id:'menu',label:t('ac.backMenu')}]});}
  }catch(error){if(mine()){const lm=live?.stop();if(lm)chatSettle(lm,{});chatTyping(false);chatPush({role:'system',text:t('chat.replyErr',{error:error.message}),error:true,retry:msgs.map(x=>x.id),task:task||null});}}
