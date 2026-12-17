@@ -345,7 +345,7 @@ test('workspace is saved in SQLite, injected into the page and guarded against s
   const versions = async () => (await (await api('/api/workspace/snapshots')).json()).snapshots;
   let list = await versions();
   assert.equal(list.length, 1);
-  assert.equal(list[0].origin, 'disco');
+  assert.equal(list[0].origin, 'disk');
   assert.deepEqual((await (await api(`/api/workspace/snapshots/${list[0].id}`)).json()).workspace, ws);
 
   // Same content again: nothing is rewritten and the rev stays.
@@ -365,7 +365,7 @@ test('workspace is saved in SQLite, injected into the page and guarded against s
   assert.equal(res.status, 201);
   const kept = (await res.json()).id;
   list = await versions();
-  assert.equal(list.find(s => s.id === kept).origin, 'navegador');
+  assert.equal(list.find(s => s.id === kept).origin, 'browser');
   assert.deepEqual((await (await api(`/api/workspace/snapshots/${kept}`)).json()).workspace, next);
   assert.deepEqual((await (await api('/api/workspace')).json()).workspace, ws);
   assert.equal((await api('/api/workspace/snapshots/99999')).status, 404);
@@ -443,8 +443,8 @@ test('JSON files from the previous version are migrated once and kept in legacy-
   assert.ok(existsSync(path.join(dir, 'legacy-json', 'backups')));
   assert.equal(existsSync(path.join(dir, 'workspace.json')), false);
   const snaps = (await (await b.api('/api/workspace/snapshots')).json()).snapshots;
-  assert.deepEqual(snaps.map(s => s.origin).sort(), ['disco', 'migração']);
-  assert.equal(snaps.find(s => s.origin === 'disco').createdAt, '2026-10-01T10:00:00.000Z');
+  assert.deepEqual(snaps.map(s => s.origin).sort(), ['disk', 'migration']);
+  assert.equal(snaps.find(s => s.origin === 'disk').createdAt, '2026-10-01T10:00:00.000Z');
   assert.match(b.out(), /migrated/);
   await b.stop();
   // A workspace.json dropped there later is not imported again.
@@ -453,6 +453,59 @@ test('JSON files from the previous version are migrated once and kept in legacy-
   info = await (await b.api('/api/workspace')).json();
   assert.deepEqual(info.workspace, legacy);
   await b.stop();
+});
+
+test('SQLite v1->v2 migration converts legacy Portuguese snapshot origins and ADR statuses to English', () => {
+  const dir = tmp('squad-db-v2-'); extraDirs.push(dir);
+  const req = createRequire(import.meta.url);
+  const { openStore } = req(path.join(ROOT, 'db.js'));
+  // Seed a store, then downgrade it to v1 with Portuguese snapshot origins and ADR statuses.
+  let store = openStore(dir);
+  const ws = {
+    version: 2,
+    agents: [{ id: 'a1', name: 'VANGUARD', role: 'commander' }],
+    squads: [],
+    projects: [{
+      id: 'p1', name: 'Legacy Ops',
+      adrs: [
+        { id: 'adr-1', title: 'First', status: 'Accepted', content: '## Context' },
+        { id: 'adr-2', title: 'Second', status: 'Proposed', content: '## Context' },
+        { id: 'adr-3', title: 'Third', status: 'Superseded', content: '## Context' },
+      ],
+      features: [], sprints: [], logs: [], handoffs: [],
+    }],
+  };
+  store.syncWorkspace(ws, '', true);
+  store.backupWorkspace(ws);
+  store.close();
+
+  const db = new Database(path.join(dir, 'squad.db'));
+  try {
+    db.prepare("UPDATE snapshots SET origin = 'navegador'").run();
+    const s = db.prepare('SELECT created_at, rev, projects, agents, label, bytes, json FROM snapshots LIMIT 1').get();
+    db.prepare("INSERT INTO snapshots (created_at, origin, rev, projects, agents, label, bytes, json) VALUES (?, 'disco', ?, ?, ?, ?, ?, ?)").run(s.created_at, s.rev, s.projects, s.agents, s.label, s.bytes, s.json);
+    db.prepare("INSERT INTO snapshots (created_at, origin, rev, projects, agents, label, bytes, json) VALUES (?, 'migração', ?, ?, ?, ?, ?, ?)").run(s.created_at, s.rev, s.projects, s.agents, s.label, s.bytes, s.json);
+    const ptMap = { Accepted: 'Aceito', Proposed: 'Proposto', Superseded: 'Substituído' };
+    for (const row of db.prepare('SELECT rid, data FROM adrs').all()) {
+      const obj = JSON.parse(row.data);
+      obj.status = ptMap[obj.status] || obj.status;
+      db.prepare('UPDATE adrs SET data = ? WHERE rid = ?').run(JSON.stringify(obj), row.rid);
+    }
+    db.pragma('user_version = 1');
+  } finally { db.close(); }
+
+  store = openStore(dir);
+  try {
+    const origins = store.listSnapshots().map(x => x.origin).sort();
+    assert.deepEqual(origins, ['browser', 'disk', 'migration']);
+    const loaded = store.readWorkspace(true).workspace;
+    assert.deepEqual(loaded.projects[0].adrs.map(a => a.status), ['Accepted', 'Proposed', 'Superseded']);
+  } finally { store.close(); }
+
+  const checkDb = new Database(path.join(dir, 'squad.db'));
+  try {
+    assert.equal(checkDb.pragma('user_version', { simple: true }), 2);
+  } finally { checkDb.close(); }
 });
 
 test('a second bridge on a port in use explains it and leaves the database alone', async () => {

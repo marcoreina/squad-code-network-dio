@@ -22,17 +22,22 @@ export function codeStyleKeys(a){
  if(fam==='mobile')return /flutter|dart/.test(txt)?['style-dart']:/react/.test(txt)?['style-ts']:/swift|ios/.test(txt)?['style-swift']:/kotlin|android/.test(txt)?['style-kotlin']:[];
  if(fam==='dba')return /mongo/.test(txt)?['style-js']:/redis/.test(txt)?[]:['style-sql'];
  if(fam==='devops')return /terraform|iac/.test(txt)?['style-hcl','style-shell']:/docker|kubernetes|ci\/cd|\bgit\b/.test(txt)?['style-yaml','style-shell']:['style-shell'];
- if(fam==='qa'&&/acessib|a11y|\beye\b/.test(txt))return[];
+ if(fam==='qa'&&/accessib|acessib|a11y|\beye\b/.test(txt))return[];
  if(fam==='data')return /kafka|stream/.test(txt)?[]:/analytics|\bbi\b/.test(txt)?['style-sql']:['style-sql','style-python'];
  return[...(CONV_STYLE_SUGGEST[fam]||[])];
 }
-export function convTemplateOf(family,key){return CONVENTION_FAMILIES[family]?.templates.find(tpl=>tpl.key===key);}
-export function convSubsetOf(key){return CONVENTION_SUBSETS.find(s=>s.key===key);}
-export function defaultConventionTemplate(family,a){const fam=CONVENTION_FAMILIES[family]||CONVENTION_FAMILIES.general,txt=`${a?.specialty||''} ${a?.icon||''} ${a?.name||''}`;return fam.templates.find(x=>x.hint&&x.hint.test(txt))||fam.templates[0];}
-export function defaultConventions(a,preset){
- const family=conventionFamilyOf(a),tpl=(preset?.template&&convTemplateOf(family,preset.template))||defaultConventionTemplate(family,a);
+export const convFamilies=(l=lang())=>conventionsFor(l).families;
+export const convGroups=(l=lang())=>conventionsFor(l).groups;
+export const convSubsets=(l=lang())=>conventionsFor(l).subsets;
+export function convTemplateOf(family,key,l=lang()){return convFamilies(l)[family]?.templates.find(tpl=>tpl.key===key);}
+export function convSubsetOf(key,l=lang()){return convSubsets(l).find(s=>s.key===key);}
+export function convTemplateMatches(family,key,text){return['en','pt-BR'].some(l=>convTemplateOf(family,key,l)?.content===text);}
+export function convSubsetMatches(key,text){return['en','pt-BR'].some(l=>convSubsetOf(key,l)?.content===text);}
+export function defaultConventionTemplate(family,a,l=lang()){const fams=convFamilies(l),fam=fams[family]||fams.general,txt=`${a?.specialty||''} ${a?.icon||''} ${a?.name||''}`;return fam.templates.find(x=>x.hint&&x.hint.test(txt))||fam.templates[0];}
+export function defaultConventions(a,preset,l=lang()){
+ const family=conventionFamilyOf(a),tpl=(preset?.template&&convTemplateOf(family,preset.template,l))||defaultConventionTemplate(family,a,l);
  const keys=[...new Set([...codeStyleKeys(a),...(preset?.subsets||[])])];
- return{family,template:tpl.key,base:tpl.content,subsets:keys.map(convSubsetOf).filter(Boolean).map(s=>({id:id('conv'),name:s.name,content:s.content,source:'builtin:'+s.key}))};
+ return{family,template:tpl.key,base:tpl.content,subsets:keys.map(k=>convSubsetOf(k,l)).filter(Boolean).map(s=>({id:id('conv'),name:s.name,content:s.content,source:'builtin:'+s.key}))};
 }
 export function conventionsMarkdown(c){if(!c)return'';const parts=[];if(c.base?.trim())parts.push(c.base.trim());for(const s of c.subsets||[])if(s.content?.trim())parts.push(`## ${s.name||'Subset'}\n${s.content.trim()}`);return parts.join('\n\n');}
 export function convHeader(){return t('prompt.convHeader');}
@@ -40,19 +45,20 @@ export function agentSystemPrompt(a){const g=conventionsMarkdown(a?.conventions)
 export function conventionLabel(a){
  const c=a?.conventions||defaultConventions(a);if(!c)return'';
  const lib=c.template?.startsWith('lib:')?state.conventionLibrary.templates.find(tpl=>'lib:'+tpl.id===c.template):null,tpl=lib||convTemplateOf(c.family,c.template),n=(c.subsets||[]).length;
- return(tpl?tpl.name+(tpl.content!==c.base?t('conv.edited'):''):(c.base?.trim()?t('conv.custom'):t('conv.noGuide')))+(n?` + ${n} subset${n>1?'s':''}`:'');
+ const edited=lib?lib.content!==c.base:!convTemplateMatches(c.family,c.template,c.base);
+ return(tpl?tpl.name+(edited?t('conv.edited'):''):(c.base?.trim()?t('conv.custom'):t('conv.noGuide')))+(n?` + ${n} subset${n>1?'s':''}`:'');
 }
 export function conventionsPaneHTML(a){
- const c=a.conventions||defaultConventions(a),fam=CONVENTION_FAMILIES[c.family]?c.family:conventionFamilyOf(a);
- return`<div class="editor-pane hidden" data-pane="advanced"><div class="conv-head"><div><div class="eyebrow">${E(t('conv.heading'))}</div><p class="hint">${E(t('conv.desc'))}</p></div><span class="tag accent" id="convFamilyLabel">${E((CONVENTION_FAMILIES[fam]?.label||'').toUpperCase())}</span></div><input type="hidden" id="convFamily" name="convFamily" value="${fam}"><input type="hidden" id="convTemplate" name="convTemplate" value="${E(c.template||'')}"><div class="field conv-tpl-field"><label for="convTemplateSelect">${E(t('conv.baseTemplate'))}</label><div class="conv-tpl-row"><select id="convTemplateSelect" aria-describedby="convTplSummary"></select><button type="button" class="icon-button small" id="convLibDel" data-action="conv-lib-del-template" data-id="" hidden title="${E(t('conv.delFromLibTip'))}" aria-label="${E(t('conv.delFromLibAria'))}">${icon('trash')}</button></div><span class="hint" id="convTplSummary"></span></div><div class="conv-undo" id="convUndo" hidden>${icon('check')}<span id="convUndoText">${E(t('conv.applied'))}</span><button type="button" class="link-button" data-action="conv-undo">${E(t('conv.undoUpper'))}</button></div><div class="field"><label for="convBase">${E(t('conv.baseGuide'))}</label><textarea id="convBase" name="convBase" class="code conv-base" maxlength="20000" spellcheck="false">${E(c.base||'')}</textarea></div><div class="conv-save"><input id="convTplName" maxlength="60" placeholder="${E(t('conv.tplNamePlaceholder'))}" aria-label="${E(t('conv.tplNameAria'))}"><button type="button" class="btn ghost sm" data-action="conv-save-template">${icon('upload')}${E(t('conv.saveTemplateBtn'))}</button></div><div class="conv-sub-head"><div><div class="eyebrow">${E(t('conv.subsetsHeading'))}</div><span class="hint">${E(t('conv.subsetsDesc'))}</span></div><button type="button" class="btn ghost sm" data-action="conv-add-toggle" id="convAddBtn" aria-expanded="false">${icon('search')}${E(t('conv.addSubsetBtn'))}</button></div><div class="conv-picker" id="convPicker" hidden></div><div class="conv-subsets" id="convSubsets">${(c.subsets||[]).map(convSubsetHTML).join('')}</div><details class="conv-preview"><summary>${E(t('conv.previewHeading'))} <span id="convCount"></span></summary><div class="conv-md" id="convPreview"></div></details></div>`;
+ const fams=convFamilies(),c=a.conventions||defaultConventions(a),fam=fams[c.family]?c.family:conventionFamilyOf(a);
+ return`<div class="editor-pane hidden" data-pane="advanced"><div class="conv-head"><div><div class="eyebrow">${E(t('conv.heading'))}</div><p class="hint">${E(t('conv.desc'))}</p></div><span class="tag accent" id="convFamilyLabel">${E((fams[fam]?.label||'').toUpperCase())}</span></div><input type="hidden" id="convFamily" name="convFamily" value="${fam}"><input type="hidden" id="convTemplate" name="convTemplate" value="${E(c.template||'')}"><div class="field conv-tpl-field"><label for="convTemplateSelect">${E(t('conv.baseTemplate'))}</label><div class="conv-tpl-row"><select id="convTemplateSelect" aria-describedby="convTplSummary"></select><button type="button" class="icon-button small" id="convLibDel" data-action="conv-lib-del-template" data-id="" hidden title="${E(t('conv.delFromLibTip'))}" aria-label="${E(t('conv.delFromLibAria'))}">${icon('trash')}</button></div><span class="hint" id="convTplSummary"></span></div><div class="conv-undo" id="convUndo" hidden>${icon('check')}<span id="convUndoText">${E(t('conv.applied'))}</span><button type="button" class="link-button" data-action="conv-undo">${E(t('conv.undoUpper'))}</button></div><div class="field"><label for="convBase">${E(t('conv.baseGuide'))}</label><textarea id="convBase" name="convBase" class="code conv-base" maxlength="20000" spellcheck="false">${E(c.base||'')}</textarea></div><div class="conv-save"><input id="convTplName" maxlength="60" placeholder="${E(t('conv.tplNamePlaceholder'))}" aria-label="${E(t('conv.tplNameAria'))}"><button type="button" class="btn ghost sm" data-action="conv-save-template">${icon('upload')}${E(t('conv.saveTemplateBtn'))}</button></div><div class="conv-sub-head"><div><div class="eyebrow">${E(t('conv.subsetsHeading'))}</div><span class="hint">${E(t('conv.subsetsDesc'))}</span></div><button type="button" class="btn ghost sm" data-action="conv-add-toggle" id="convAddBtn" aria-expanded="false">${icon('search')}${E(t('conv.addSubsetBtn'))}</button></div><div class="conv-picker" id="convPicker" hidden></div><div class="conv-subsets" id="convSubsets">${(c.subsets||[]).map(convSubsetHTML).join('')}</div><details class="conv-preview"><summary>${E(t('conv.previewHeading'))} <span id="convCount"></span></summary><div class="conv-md" id="convPreview"></div></details></div>`;
 }
 // Template dropdown: only the agent's own type (3-5 options) plus same-type templates from the library.
-export function convTemplateContent(fam,key){if(!key)return undefined;if(key.startsWith('lib:'))return state.conventionLibrary.templates.find(tpl=>'lib:'+tpl.id===key)?.content;return convTemplateOf(fam,key)?.content;}
+export function convTemplateContent(fam,key,l=lang()){if(!key)return undefined;if(key.startsWith('lib:'))return state.conventionLibrary.templates.find(tpl=>'lib:'+tpl.id===key)?.content;return convTemplateOf(fam,key,l)?.content;}
 export function convTemplateSummary(fam,key){if(key?.startsWith('lib:')){const tpl=state.conventionLibrary.templates.find(x=>'lib:'+x.id===key);return tpl?t('conv.fromLibrary',{date:new Date(tpl.createdAt).toLocaleDateString(lang())}):'';}return convTemplateOf(fam,key)?.summary||'';}
 export function refreshConvTemplates(){
  const sel=$('#convTemplateSelect');if(!sel)return;
- const fam=$('#convFamily')?.value||'general',key=$('#convTemplate')?.value||'',base=$('#convBase')?.value??'',f=CONVENTION_FAMILIES[fam]||CONVENTION_FAMILIES.general,lib=state.conventionLibrary.templates.filter(tpl=>tpl.family===fam);
- const content=convTemplateContent(fam,key),edited=content===undefined||content!==base;
+ const fams=convFamilies(),fam=$('#convFamily')?.value||'general',key=$('#convTemplate')?.value||'',base=$('#convBase')?.value??'',f=fams[fam]||fams.general,lib=state.conventionLibrary.templates.filter(tpl=>tpl.family===fam);
+ const content=convTemplateContent(fam,key),edited=content===undefined||(key.startsWith('lib:')?content!==base:!convTemplateMatches(fam,key,base));
  sel.innerHTML=`${edited?`<option value="__custom" selected>${E(base.trim()?t('conv.customEdited'):t('conv.noBaseGuide'))}</option>`:''}<optgroup label="${E(f.label)}">${f.templates.map(tpl=>`<option value="${tpl.key}" ${!edited&&tpl.key===key?'selected':''}>${E(tpl.name)}</option>`).join('')}</optgroup>${lib.length?`<optgroup label="${E(t('conv.myLibrary'))}">${lib.map(tpl=>`<option value="lib:${E(tpl.id)}" ${!edited&&'lib:'+tpl.id===key?'selected':''}>${E(tpl.name)}</option>`).join('')}</optgroup>`:''}`;
  const sum=$('#convTplSummary');if(sum)sum.textContent=edited?(content!==undefined?t('conv.basedOnEdited',{name:sel.querySelector(`option[value="${CSS.escape(key)}"]`)?.textContent||''}):t('conv.writtenByYou')):convTemplateSummary(fam,key);
  const del=$('#convLibDel');if(del){const libSel=!edited&&key.startsWith('lib:');del.hidden=!libSel;del.dataset.id=libSel?key.slice(4):'';}
@@ -68,7 +74,7 @@ export function convApplyValue(value){
 export function syncConvFamily(){
  const famEl=$('#convFamily'),base=$('#convBase');if(!famEl||!base)return;
  const who={role:$('#agentRole')?.value,specialty:$('#agentSpecialty')?.value||'',icon:$('#agentIcon')?.value||'',name:$('#agentName')?.value||''},nf=conventionFamilyOf(who);if(nf===famEl.value)return;
- const untouched=!base.value.trim()||(CONVENTION_FAMILIES[famEl.value]?.templates||[]).some(tpl=>tpl.content===base.value);famEl.value=nf;
+ const untouched=!base.value.trim()||['en','pt-BR'].some(l=>(convFamilies(l)[famEl.value]?.templates||[]).some(tpl=>tpl.content===base.value));famEl.value=nf;
  if(untouched){const tpl=defaultConventionTemplate(nf,who);base.value=tpl.content;$('#convTemplate').value=tpl.key;}
  refreshConvTemplates();refreshConvPicker();updateConvPreview();
 }
@@ -80,16 +86,16 @@ export function setConvTheme(v){convTheme=v;}
 export function setConvCursor(v){convCursor=v;}
 export const convNorm=txt=>String(txt||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 export function convPickerHTML(){
- const lib=state.conventionLibrary.subsets.length;
- return`<div class="conv-search"><span class="conv-search-field">${icon('search')}<input id="convSearch" type="search" autocomplete="off" spellcheck="false" placeholder="${E(t('conv.searchPlaceholder'))}" aria-label="${E(t('conv.searchAria'))}" aria-controls="convResults"></span><div class="conv-themes" role="group" aria-label="${E(t('conv.themesAria'))}">${CONVENTION_GROUPS.map(g=>`<button type="button" class="conv-theme" data-action="conv-theme" data-group="${g.key}" aria-pressed="false">${icon(g.icon)}${E(g.label)}</button>`).join('')}${lib?`<button type="button" class="conv-theme" data-action="conv-theme" data-group="lib" aria-pressed="false">${icon('star')}${E(t('conv.myLibrary'))}</button>`:''}</div><div class="conv-results" id="convResults" role="listbox" aria-label="Subsets"></div></div>`;
+ const lib=state.conventionLibrary.subsets.length,groups=convGroups();
+ return`<div class="conv-search"><span class="conv-search-field">${icon('search')}<input id="convSearch" type="search" autocomplete="off" spellcheck="false" placeholder="${E(t('conv.searchPlaceholder'))}" aria-label="${E(t('conv.searchAria'))}" aria-controls="convResults"></span><div class="conv-themes" role="group" aria-label="${E(t('conv.themesAria'))}">${groups.map(g=>`<button type="button" class="conv-theme" data-action="conv-theme" data-group="${g.key}" aria-pressed="false">${icon(g.icon)}${E(g.label)}</button>`).join('')}${lib?`<button type="button" class="conv-theme" data-action="conv-theme" data-group="lib" aria-pressed="false">${icon('star')}${E(t('conv.myLibrary'))}</button>`:''}</div><div class="conv-results" id="convResults" role="listbox" aria-label="Subsets"></div></div>`;
 }
 export function convSearchSections(){
- const fam=$('#convFamily')?.value||'general',suggest=CONVENTION_FAMILIES[fam]?.suggest||[],q=convNorm($('#convSearch')?.value||'').trim(),words=q.split(/\s+/).filter(Boolean);
- const groupLabel=k=>CONVENTION_GROUPS.find(g=>g.key===k)?.label||'';
+ const fams=convFamilies(),groups=convGroups(),subsets=convSubsets(),fam=$('#convFamily')?.value||'general',suggest=fams[fam]?.suggest||[],q=convNorm($('#convSearch')?.value||'').trim(),words=q.split(/\s+/).filter(Boolean);
+ const groupLabel=k=>groups.find(g=>g.key===k)?.label||'';
  const match=(s,g)=>{if(convTheme&&g!==convTheme)return false;if(!words.length)return true;const hay=convNorm(`${s.name} ${s.desc||''} ${s.tags||''} ${groupLabel(g)}`);return words.every(w=>hay.includes(w));};
  const sections=[];
- if(!words.length&&!convTheme&&suggest.length)sections.push({key:'suggest',label:t('conv.suggested'),icon:'sparkle',items:suggest.map(convSubsetOf).filter(Boolean).map(s=>({s,src:'builtin:'+s.key}))});
- for(const g of CONVENTION_GROUPS){const items=CONVENTION_SUBSETS.filter(s=>s.group===g.key&&match(s,g.key)).map(s=>({s,src:'builtin:'+s.key}));if(items.length)sections.push({key:g.key,label:g.label,icon:g.icon,items});}
+ if(!words.length&&!convTheme&&suggest.length)sections.push({key:'suggest',label:t('conv.suggested'),icon:'sparkle',items:suggest.map(k=>convSubsetOf(k)).filter(Boolean).map(s=>({s,src:'builtin:'+s.key}))});
+ for(const g of groups){const items=subsets.filter(s=>s.group===g.key&&match(s,g.key)).map(s=>({s,src:'builtin:'+s.key}));if(items.length)sections.push({key:g.key,label:g.label,icon:g.icon,items});}
  const lib=state.conventionLibrary.subsets.filter(s=>match({name:s.name,desc:s.content.slice(0,400),tags:'my library minha biblioteca'},'lib'));
  if(lib.length)sections.push({key:'lib',label:t('conv.myLibrary'),icon:'star',items:lib.map(s=>({s:{...s,icon:'star',desc:s.content.replace(/\s+/g,' ').slice(0,90)},src:'lib:'+s.id,lib:true}))});
  return sections;

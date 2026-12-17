@@ -9,6 +9,11 @@ import { bundleApp } from '../scripts/build.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
+const EMBEDDED_PORTRAITS = (() => {
+  const ctx = { PORTRAITS: {}, AVATARS: [] };
+  vm.runInNewContext(readFileSync(path.join(ROOT, 'src/avatars.js'), 'utf8'), ctx, { filename: 'src/avatars.js' });
+  return ctx.PORTRAITS;
+})();
 
 function makeElement(tag = 'div', id = '') {
   const classes = new Set();
@@ -144,7 +149,7 @@ function loadApp({ immediateTimers = false } = {}) {
     innerWidth: 1600,
     innerHeight: 900,
     fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }),
-    PORTRAITS: { commander: 'data:image/jpeg;base64,AA==' },
+    PORTRAITS: { commander: 'data:image/jpeg;base64,AA==', ...EMBEDDED_PORTRAITS },
     AVATARS: [],
     MapNetwork,
     document,
@@ -159,7 +164,37 @@ function loadApp({ immediateTimers = false } = {}) {
   vm.runInContext(APP_BUNDLE, ctx, { filename: 'src/app/main.js (bundled)' });
   vm.runInContext(
     `globalThis.__exports = {
+      ROLES,
+      ROLES_PT,
+      LEGACY_ROLES,
+      LEGACY_ROLES_PT,
+      AGENT_PRESETS,
+      OP_CATEGORIES,
+      PRESETS_PT,
+      SETUP_FEATURE,
+      SETUP_FEATURE_PT,
+      CONVENTIONS_BY_LANG,
+      SOULS_BY_LANG,
+      genericHellos,
       CLAUDE_MODELS,
+      TEMPLATE_AVATARS,
+      PORTRAITS,
+      migrateCatalogAgents,
+      roleText,
+      roleDescription,
+      rolePrompt,
+      presetByName,
+      presetText,
+      presetPrompt,
+      presetDefaults,
+      createPresetAgent,
+      defaultSoul,
+      defaultConventions,
+      setupFeature,
+      seedWorkspace,
+      createOperation,
+      createFeature,
+      openAgentEditor,
       claudeModelGroups: typeof claudeModelGroups === 'function' ? claudeModelGroups : null,
       setClaudeModels: typeof setClaudeModels === 'function' ? setClaudeModels : null,
       modelInfo,
@@ -662,6 +697,7 @@ test('i18n dictionaries have identical keys, matching placeholders, and cover ev
   assert.equal(i18n.scopeLabel('setup'), 'Project setup');
   assert.equal(i18n.priorityLabel('P0'), 'P0 / Essential');
   assert.equal(i18n.roleName('commander'), 'Commander');
+  assert.equal(i18n.adrStatusLabel('Proposed'), 'Proposed');
   assert.equal(i18n.adrStatusLabel('Proposto'), 'Proposed');
   assert.equal(i18n.slotLabel('prd'), 'PRD SCOUT');
   assert.equal(i18n.opCatLabel('dba'), 'Databases');
@@ -674,6 +710,7 @@ test('i18n dictionaries have identical keys, matching placeholders, and cover ev
   assert.equal(i18n.scopeLabel('setup'), 'Setup do projeto');
   assert.equal(i18n.priorityLabel('P0'), 'P0 / Essencial');
   assert.equal(i18n.roleName('commander'), 'Comandante');
+  assert.equal(i18n.adrStatusLabel('Proposed'), 'Proposto');
   assert.equal(i18n.adrStatusLabel('Proposto'), 'Proposto');
   assert.equal(i18n.slotLabel('prd'), 'RECONHECEDOR PRD');
   assert.equal(i18n.opCatLabel('dba'), 'Banco de Dados');
@@ -739,7 +776,7 @@ test('prompts, project exports, and ADR status normalization follow active langu
   assert.match(claudePt, /Responda em português do Brasil\./);
   assert.match(agentPt, /## Handoff[\s\S]*Responda em português do Brasil\./);
 
-  // docWriteChanges normalizes English ADR status names back to canonical ADR_STATUS keys
+  // docWriteChanges normalizes both English and legacy Portuguese ADR status names to canonical ADR_STATUS keys
   const adrAgent = state.agents.find(a => a.role === 'architect');
   const changes = app.docWriteChanges(
     { group: [adrAgent.id] },
@@ -750,14 +787,16 @@ test('prompts, project exports, and ADR status normalization follow active langu
         { title: 'Drop Mongo', status: 'Deprecated', content: '## Context\nOld' },
         { title: 'New Queue', status: 'Proposed', content: '## Context\nAsync' },
         { title: 'Old Cache', status: 'Superseded', content: '## Context\nLegacy' },
+        { title: 'Legacy PT', status: 'Aceito', content: '## Context\nPT' },
+        { title: 'Legacy Rej', status: 'Rejeitado', content: '## Context\nNo' },
       ],
     },
     { agent: adrAgent },
   );
   assert.equal(changes.length, 1);
   assert.deepEqual(
-    changes[0].value.map(x => x.status),
-    ['Aceito', 'Descartado', 'Proposto', 'Substituído'],
+    Array.from(changes[0].value, x => x.status),
+    ['Accepted', 'Deprecated', 'Proposed', 'Superseded', 'Accepted', 'Rejected'],
   );
   app.setLang('en');
 });
@@ -832,4 +871,200 @@ test('normalizeWorkspace throws localized import validation errors in en and pt-
   }
   app.setLang('en');
 });
+
+test('English catalogs, seed workspace, renamed avatars, localized fallbacks, and legacy workspace migrations work cleanly', () => {
+  const app = loadApp();
+  const state = app.getState();
+  const project = state.projects[0];
+
+  // Seed workspace is English with canonical English ADR status
+  assert.equal(project.features[0].title, 'Project setup');
+  assert.equal(project.adrs[0].status, 'Accepted');
+  assert.match(project.briefing, /e-commerce platform/);
+  assert.match(project.logs[0].message, /Sample workspace loaded/);
+
+  // Every TEMPLATE_AVATARS entry resolves to an embedded PORTRAITS data URL (including renamed assets)
+  for (const [codename, key] of Object.entries(app.TEMPLATE_AVATARS)) {
+    assert.ok(app.PORTRAITS[key], `TEMPLATE_AVATARS[${codename}] -> "${key}" missing from PORTRAITS`);
+  }
+  assert.equal(app.TEMPLATE_AVATARS.BLUEPRINT, 'avatar-reviewer');
+  assert.equal(app.TEMPLATE_AVATARS.AEGIS, 'avatar-haven');
+  assert.equal(app.TEMPLATE_AVATARS.JACK, 'avatar-jack');
+  assert.equal(app.TEMPLATE_AVATARS.GUIDE, 'avatar-wayfarer');
+
+  // normalizeWorkspace localizes missing title/project name fallbacks and migrates legacy ADR status + retired presets + pre-v3 v2 Portuguese prompts/souls
+  const legacy = JSON.parse(JSON.stringify(state));
+  legacy.settings.catalogVersion = 2;
+  legacy.projects[0].name = '';
+  legacy.projects[0].features[1].title = '';
+  legacy.projects[0].adrs = [
+    { id: 'adr-pt-1', title: 'PT ADR', status: 'Aceito', content: '## Context' },
+    { id: 'adr-pt-2', title: 'PT ADR 2', status: 'Substituído', content: '## Context' },
+  ];
+  legacy.agents[0].name = 'ABELHA-RAINHA';
+  legacy.agents[0].template = 'ABELHA-RAINHA';
+  legacy.agents[0].prompt = 'Você é o comandante de desenvolvimento. Leia o briefing do projeto, decomponha as features em trabalho verificável, atribua os especialistas certos, respeite as dependências e mantenha os handoffs concisos. Exponha os bloqueios. Não invente resultados de execução. Exija aprovação humana antes de marcar uma feature como concluída.';
+  legacy.agents[0].soul = 'Coordenadora calorosa e agregadora. Pensa em várias frentes ao mesmo tempo e gosta de ver todo mundo andando junto. Fala no plural, celebra as entregas do time e divide o trabalho em partes que avançam em paralelo. Sempre de prontidão para reorganizar as tarefas quando algo muda.';
+  legacy.agents[0].hellos = ['Oi! Que bom te ver. O que a gente precisa entregar agora? Já vou pensando em como dividir entre o time 🙂', 'Olá! Me conta o que está na mesa, que eu vejo o que dá para tocar em paralelo.', 'Oi, tudo certo? Me passa a ideia e eu organizo quem pega o quê na squad.'];
+  // User-customized prompt must stay untouched
+  legacy.agents[1].prompt = 'Custom user prompt that must never be overwritten.';
+
+  app.setLang('en');
+  const normEn = app.normalizeWorkspace(legacy);
+  assert.equal(normEn.projects[0].name, 'New project');
+  assert.equal(normEn.projects[0].features[1].title, 'Untitled');
+  assert.deepEqual(Array.from(normEn.projects[0].adrs, a => a.status), ['Accepted', 'Superseded']);
+  assert.equal(normEn.agents[0].name, 'QUEEN BEE');
+  assert.equal(normEn.agents[0].template, 'QUEEN BEE');
+  assert.match(normEn.agents[0].soul, /Warm, unifying coordinator/);
+  assert.match(normEn.agents[0].hellos[0], /Great to see you/);
+  assert.equal(app.migrateCatalogAgents(normEn), true);
+  assert.equal(normEn.agents[0].prompt, app.ROLES.commander.prompt);
+  assert.equal(normEn.agents[1].prompt, 'Custom user prompt that must never be overwritten.');
+
+  app.setLang('pt-BR');
+  const normPt = app.normalizeWorkspace(legacy);
+  assert.equal(normPt.projects[0].name, 'Novo projeto');
+  assert.equal(normPt.projects[0].features[1].title, 'Sem título');
+  app.setLang('en');
+});
+
+test('every catalog entry exists in both en and pt-BR, creating in pt-BR yields Portuguese text, and existing agents are not rewritten', () => {
+  const app = loadApp();
+
+  // 1. ROLES & LEGACY_ROLES parity
+  const roleKeys = Object.keys(app.ROLES);
+  assert.deepEqual(Object.keys(app.ROLES_PT).sort(), [...roleKeys].sort());
+  for (const rk of roleKeys) {
+    const enR = app.roleText(rk, 'en');
+    const ptR = app.roleText(rk, 'pt-BR');
+    assert.ok(enR.description && ptR.description && enR.description !== ptR.description, `role ${rk} description parity`);
+    assert.ok(enR.prompt && ptR.prompt && enR.prompt !== ptR.prompt, `role ${rk} prompt parity`);
+  }
+  assert.deepEqual(Object.keys(app.LEGACY_ROLES_PT).sort(), Object.keys(app.LEGACY_ROLES).sort());
+
+  // 2. AGENT_PRESETS & SETUP_FEATURE parity
+  const allPresets = [
+    ...app.AGENT_PRESETS.commander,
+    ...app.AGENT_PRESETS.adr,
+    ...app.AGENT_PRESETS.prd,
+    ...app.AGENT_PRESETS.op,
+  ];
+  assert.equal(allPresets.length, 69);
+  for (const p of allPresets) {
+    assert.ok(Object.hasOwn(app.PRESETS_PT, p.name), `PRESETS_PT missing ${p.name}`);
+    const ptP = app.presetText(p, 'pt-BR');
+    if (p.description) assert.ok(ptP.description && ptP.description !== p.description, `preset ${p.name} description parity`);
+    if (p.style) assert.ok(ptP.style && ptP.style !== p.style, `preset ${p.name} style parity`);
+    if (p.specialty) assert.ok(ptP.specialty, `preset ${p.name} specialty parity`);
+    const enPrompt = app.presetPrompt(p, 'en');
+    const ptPrompt = app.presetPrompt(p, 'pt-BR');
+    assert.ok(enPrompt && ptPrompt && enPrompt !== ptPrompt, `presetPrompt parity for ${p.name}`);
+  }
+  assert.equal(app.setupFeature('en').title, 'Project setup');
+  assert.equal(app.setupFeature('pt-BR').title, 'Setup do projeto');
+  assert.notEqual(app.setupFeature('en').criteria, app.setupFeature('pt-BR').criteria);
+
+  // 3. SOULS_BY_LANG parity (generic, roleArea, and all 71 agent souls)
+  const soulsEn = app.SOULS_BY_LANG.en;
+  const soulsPt = app.SOULS_BY_LANG['pt-BR'];
+  assert.ok(soulsEn.generic.soul !== soulsPt.generic.soul);
+  assert.deepEqual(Object.keys(soulsPt.roleArea).sort(), Object.keys(soulsEn.roleArea).sort());
+  assert.deepEqual(Object.keys(soulsPt.agents).sort(), Object.keys(soulsEn.agents).sort());
+  assert.equal(Object.keys(soulsEn.agents).length, 71);
+  for (const k of Object.keys(soulsEn.agents)) {
+    assert.ok(soulsEn.agents[k].soul && soulsPt.agents[k].soul && soulsEn.agents[k].soul !== soulsPt.agents[k].soul, `soul parity for ${k}`);
+    assert.equal(soulsEn.agents[k].hellos.length, 3);
+    assert.equal(soulsPt.agents[k].hellos.length, 3);
+    assert.notEqual(soulsEn.agents[k].hellos[0], soulsPt.agents[k].hellos[0], `hellos parity for ${k}`);
+  }
+  assert.match(app.genericHellos('backend', '', 'pt-BR')[0], /Estou por aqui/);
+  assert.match(app.genericHellos('backend', '', 'en')[0], /ready to help/);
+
+  // 4. CONVENTIONS_BY_LANG parity (28 families, 125 templates, 11 groups, 59 subsets)
+  const convEn = app.CONVENTIONS_BY_LANG.en;
+  const convPt = app.CONVENTIONS_BY_LANG['pt-BR'];
+  const famKeys = Object.keys(convEn.families);
+  assert.equal(famKeys.length, 28);
+  assert.deepEqual(Object.keys(convPt.families), famKeys);
+  for (const fk of famKeys) {
+    const ef = convEn.families[fk];
+    const pf = convPt.families[fk];
+    assert.ok(ef.label && pf.label, `family ${fk} label`);
+    assert.deepEqual(Array.from(pf.templates, t => t.key), Array.from(ef.templates, t => t.key), `family ${fk} template keys`);
+    for (let i = 0; i < ef.templates.length; i++) {
+      assert.ok(ef.templates[i].content && pf.templates[i].content, `template ${ef.templates[i].key} content`);
+      assert.notEqual(ef.templates[i].content, pf.templates[i].content, `template ${ef.templates[i].key} must differ between en and pt-BR`);
+    }
+  }
+  assert.deepEqual(Array.from(convPt.groups, g => g.key), Array.from(convEn.groups, g => g.key));
+  assert.equal(convEn.subsets.length, 59);
+  assert.deepEqual(Array.from(convPt.subsets, s => s.key), Array.from(convEn.subsets, s => s.key));
+  for (let i = 0; i < convEn.subsets.length; i++) {
+    assert.ok(convEn.subsets[i].content && convPt.subsets[i].content);
+    assert.notEqual(convEn.subsets[i].content, convPt.subsets[i].content, `subset ${convEn.subsets[i].key} must differ between en and pt-BR`);
+  }
+
+  // 5. Creating agents and operations in pt-BR yields Portuguese text while keeping stored keys identical and existing English agents untouched
+  const state = app.getState();
+  const vanguardPromptEn = state.agents[0].prompt;
+  const vanguardBaseEn = state.agents[0].conventions.base;
+
+  state.settings.lang = app.setLang('pt-BR');
+  // Existing English agents are untouched on language switch
+  assert.equal(state.agents[0].prompt, vanguardPromptEn);
+  assert.equal(state.agents[0].conventions.base, vanguardBaseEn);
+
+  // Recruiting a preset agent in pt-BR yields Portuguese prompt, description, specialty, soul, hellos, and conventions with canonical keys
+  const ledger = app.createPresetAgent(app.presetByName('LEDGER'));
+  assert.equal(ledger.name, 'LEDGER');
+  assert.equal(ledger.template, 'LEDGER');
+  assert.equal(ledger.specialty, 'Arquitetura de dados');
+  assert.match(ledger.description, /Arquiteto de dados/);
+  assert.match(ledger.prompt, /Você é o arquiteto de software\..*Especialização: Arquitetura de dados\./);
+  assert.equal(ledger.soul, soulsPt.agents.LEDGER.soul);
+  assert.deepEqual(Array.from(ledger.hellos), Array.from(soulsPt.agents.LEDGER.hellos));
+  assert.equal(ledger.conventions.family, 'adr');
+  assert.equal(ledger.conventions.template, 'adr-tyree');
+  assert.equal(ledger.conventions.base, convPt.families.adr.templates.find(t => t.key === 'adr-tyree').content);
+  assert.deepEqual(Array.from(ledger.conventions.subsets, s => s.source), ['builtin:data-quality', 'builtin:lgpd']);
+  assert.equal(ledger.conventions.subsets[0].content, convPt.subsets.find(s => s.key === 'data-quality').content);
+
+  // Opening Agent Studio for brand-new agents in pt-BR populates Portuguese role defaults, template/generic soul & hellos, and conventions
+  app.openAgentEditor(null, { role: 'devops' });
+  const draftAgent = app.getUi().draft.agent;
+  assert.equal(draftAgent.prompt, app.ROLES_PT.devops.prompt);
+  assert.equal(draftAgent.description, app.ROLES_PT.devops.description);
+  assert.equal(draftAgent.soul, soulsPt.agents.DEPLOYER.soul);
+  assert.match(draftAgent.hellos[0], /colocar em produção/);
+  assert.equal(draftAgent.conventions.base, convPt.families.devops.templates[0].content);
+
+  app.openAgentEditor(null, { role: 'custom' });
+  const customDraft = app.getUi().draft.agent;
+  assert.equal(customDraft.soul, soulsPt.generic.soul);
+  assert.match(customDraft.hellos[0], /Estou por aqui/);
+
+  // Creating a new operation in pt-BR creates Portuguese F00 setup feature without rewriting OP-001's English F00
+  app.createOperation('Operação Brasil', state.squads[0]);
+  assert.equal(state.projects[0].features[0].title, 'Project setup');
+  const opPt = state.projects.find(p => p.name === 'Operação Brasil');
+  assert.ok(opPt);
+  assert.equal(opPt.features[0].title, 'Setup do projeto');
+  assert.match(opPt.features[0].criteria, /README/);
+  assert.equal(app.createFeature('Checkout Pix', 1).criteria, 'Critérios de aceitação definidos no briefing.');
+
+  // Switching back to en and running normalizeWorkspace + migrateCatalogAgents (reload simulation) does NOT rewrite the pt-BR agent
+  state.settings.lang = app.setLang('en');
+  const reloaded = app.normalizeWorkspace(JSON.parse(JSON.stringify(state)));
+  app.migrateCatalogAgents(reloaded);
+  const reloadedLedger = reloaded.agents.find(a => a.name === 'LEDGER');
+  assert.equal(reloadedLedger.prompt, ledger.prompt);
+  assert.equal(reloadedLedger.soul, ledger.soul);
+  assert.deepEqual(Array.from(reloadedLedger.hellos), Array.from(ledger.hellos));
+  assert.equal(reloadedLedger.conventions.base, ledger.conventions.base);
+  const reloadedVanguard = reloaded.agents.find(a => a.name === 'VANGUARD');
+  assert.equal(reloadedVanguard.prompt, vanguardPromptEn);
+});
+
+
 

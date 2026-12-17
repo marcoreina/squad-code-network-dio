@@ -1,5 +1,5 @@
 import { BRIDGE_TOKEN, bridgeFetch, checkBridge, commandPreviewHTML, liveMode, loadClaudeModels, refreshCommandPreview, runTag, runtime } from './bridge.js';
-import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, migrateCatalogAgents, presetByName, roleLabel, roleOf, roleOptions, roleShort, templatePortrait } from './catalog.js';
+import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, migrateCatalogAgents, normalizeAdrStatus, presetByName, roleLabel, roleOf, roleOptions, roleShort, roleText, templatePortrait } from './catalog.js';
 import { FE_MD, agentChatStop, chatFamily, docAgentButton, docAgents, docChatStop, featureChatStop, openAgentTeams, openFeatureEditor, teamsCtaHTML, teamsPowerOff } from './chat.js';
 import { conventionFamilyOf, conventionsPaneHTML, defaultConventions, refreshConvTemplates, updateConvPreview } from './conventions-ui.js';
 import { $, $$, E, clock, clone, download, flashTransmission, id, money, nowISO, pad, toast } from './dom.js';
@@ -75,14 +75,14 @@ export function confirmAction(title,message,fn,label=t('common.confirm'),danger=
 export function emptyPanel(title,message,action='',label=''){return`<div class="empty-panel">${icon('radio')}<h3>${E(title)}</h3><p>${E(message)}</p>${action?`<button class="btn primary" data-action="${action}">${E(label)}</button>`:''}</div>`;}
 
 // A custom agent's untouched generic greetings follow its specialty/title while it is being edited.
-export function syncGenericHellos(){const d=ui.draft;if(d?.kind!=='agent'||agentTemplateOf(d.agent))return;const role=$('#agentRole')?.value||d.agent.role,spec=$('#agentSpecialty')?.value||'',prev=d.helloBase||{role:d.agent.role,specialty:d.agent.specialty||''},inputs=$$('#helloList input'),old=genericHellos(prev.role,prev.specialty);if(inputs.length===old.length&&inputs.every((inp,i)=>inp.value.trim()===old[i])){const next=genericHellos(role,spec);inputs.forEach((inp,i)=>{inp.value=next[i]||inp.value;});}d.helloBase={role,specialty:spec};}
+export function syncGenericHellos(){const d=ui.draft;if(d?.kind!=='agent'||agentTemplateOf(d.agent))return;const role=$('#agentRole')?.value||d.agent.role,spec=$('#agentSpecialty')?.value||'',prev=d.helloBase||{role:d.agent.role,specialty:d.agent.specialty||''},inputs=$$('#helloList input'),untouched=['en','pt-BR'].some(l=>{const old=genericHellos(prev.role,prev.specialty,l);return inputs.length===old.length&&inputs.every((inp,i)=>inp.value.trim()===old[i]);});if(untouched){const next=genericHellos(role,spec,lang());inputs.forEach((inp,i)=>{inp.value=next[i]||inp.value;});}d.helloBase={role,specialty:spec};}
 export function helloRowHTML(h,i){return`<div class="hello-row"><span class="hello-num">${i+1}</span><input name="hello" maxlength="300" value="${E(h)}" placeholder="${E(t('agent.helloPlaceholder'))}" autocomplete="off" aria-label="${E(t('agent.helloAria',{num:i+1}))}"><button type="button" class="icon-button small" data-action="hello-remove" aria-label="${E(t('agent.helloRemove'))}" title="${E(t('agent.helloRemove'))}">${icon('trash')}</button></div>`;}
 export function renumberHellos(){const rows=$$('#helloList .hello-row');rows.forEach((r,i)=>{r.querySelector('.hello-num').textContent=i+1;r.querySelector('input').setAttribute('aria-label',t('agent.helloAria',{num:i+1}));});const add=$('[data-action="hello-add"]');if(add)add.disabled=rows.length>=8;}
 export function openAgentEditor(agentId,opts={}){
  if(!guardMutation())return;
  const existing=agentById(agentId);
  if(!existing&&state.agents.length>=80)return toast(t('agent.limitReached'),'error');
- const role=ROLES[opts.role]?opts.role:'backend',r=ROLES[role];
+ const role=ROLES[opts.role]?opts.role:'backend',r=roleText(role);
  const a=opts.draft?clone(opts.draft):existing?clone(existing):{id:id('agent'),name:codenameTaken(r.name)?'':r.name,role,specialty:'',icon:'',model:r.model,effort:'',description:r.description,prompt:r.prompt,tools:['Read','Glob','Grep','Edit','Write'],image:'',nextId:'',productionStage:'discovery',hex:validHex(opts.hex)?{q:opts.hex.q,r:opts.hex.r}:null,linkId:'',desk:validDesk(opts.desk)?opts.desk:'',...defaultSoul({name:codenameTaken(r.name)?'':r.name,role})};
  if(!a.conventions)a.conventions=defaultConventions(a);
  const tpl=existing?agentTemplateOf(a):null;
@@ -242,7 +242,7 @@ export function saveProject(form){
  if(!guardMutation())return;const isNew=!!ui.opsNew,d=new FormData(form),p=isNew?ui.opsNew:clone(project()),name=String(d.get('name')||'').trim(),briefing=String(d.get('briefing')||'').trim(),sq=squadById(d.get('squadId'));
  if(!name){$('#projectName').focus();return toast(t('ops.errName'),'error');}if(!sq)return toast(t('ops.errPickSquad'),'error');{const miss=squadMissing(sq,false);if(miss.length)return toast(t('ops.errSquadIncompleteStudio',{name:sq.name,list:miss.join(', ')}),'error');}
  const adrIds=d.getAll('adrId'),adrStatus=d.getAll('adrStatus'),adrContent=d.getAll('adrContent'),today=new Date().toISOString().slice(0,10);
- const adrs=d.getAll('adrTitle').map((title,i)=>{const old=(p.adrs||[]).find(x=>x.id===adrIds[i]);return{id:String(adrIds[i]||id('adr')).slice(0,100),title:String(title).trim().slice(0,120),status:ADR_STATUS.includes(adrStatus[i])?adrStatus[i]:'Proposto',date:old?.date||today,content:String(adrContent[i]||'').trim().slice(0,12000)};}).filter(x=>x.title).slice(0,50);
+ const adrs=d.getAll('adrTitle').map((title,i)=>{const old=(p.adrs||[]).find(x=>x.id===adrIds[i]);return{id:String(adrIds[i]||id('adr')).slice(0,100),title:String(title).trim().slice(0,120),status:normalizeAdrStatus(adrStatus[i],'Proposed'),date:old?.date||today,content:String(adrContent[i]||'').trim().slice(0,12000)};}).filter(x=>x.title).slice(0,50);
  const txt=(k,n)=>String(d.get(k)||'').trim().slice(0,n);
  Object.assign(p,{name,briefing,vision:txt('vision',8000),scopeIn:txt('scopeIn',8000),scopeOut:txt('scopeOut',8000),glossary:txt('glossary',8000),architecture:txt('architecture',12000),adrs});applySquad(p,sq);
  if(isNew){p.folder=projectFolderName(p,state.projects.map(x=>x.folder));const lines=String(d.get('features')||'').split('\n').map(s=>s.trim()).filter(Boolean);if(lines.length>100)return toast(t('ops.errFeaturesLimit'),'error');p.sprints=[createSprint(1)];p.features=lines.map((title,i)=>createFeature(title.slice(0,120),i+1,{sprintId:p.sprints[0].id}));ensureSetup(p);state.projects.push(p);}else state.projects[state.projects.findIndex(x=>x.id===p.id)]=p;
@@ -420,7 +420,7 @@ export async function dbSetupImport(file){
  let raw;try{raw=JSON.parse(await file.text());}catch{return toast(t('settings.restore.invalid'),'error');}
  dbSetupCreate(raw,'import');
 }
-export const VERSION_ORIGIN={disco:'settings.versions.origin.disco','navegador':'settings.versions.origin.navegador','migração':'settings.versions.origin.migracao'};
+export const VERSION_ORIGIN={disk:'settings.versions.origin.disk',browser:'settings.versions.origin.browser',migration:'settings.versions.origin.migration',disco:'settings.versions.origin.disk',navegador:'settings.versions.origin.browser','migração':'settings.versions.origin.migration'};
 export const versionWhen=at=>new Date(at).toLocaleString(lang(),{dateStyle:'short',timeStyle:'short'});
 export function versionsHTML(list){return list.length?list.map(v=>{const origin=VERSION_ORIGIN[v.origin]?t(VERSION_ORIGIN[v.origin]):v.origin;return`<div class="ws-version"><div><strong>${E(versionWhen(v.createdAt))}</strong><span>${E(t('settings.versions.meta',{origin,projects:v.projects??'?',agents:v.agents??'?'}))}</span>${v.label?`<small>${E(v.label)}</small>`:''}</div><button class="btn sm" data-action="ws-restore" data-id="${E(v.id)}" ${runner?'disabled':''}>${icon('upload')}${E(t('settings.versions.restore'))}</button></div>`;}).join(''):`<span class="hint">${E(t('settings.versions.empty'))}</span>`;}
 export async function loadVersions(){
