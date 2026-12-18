@@ -1,3 +1,4 @@
+import { CATALOG } from 'catalog:agents';
 import { codeStyleKeys, convSubsetMatches, convSubsetOf, convTemplateMatches, convTemplateOf, defaultConventions } from './conventions-ui.js';
 import { $, E, id, toast } from './dom.js';
 import { firstFreeDesk, nearestFreeHex, takenDesks, takenHexes, validHex } from './grid.js';
@@ -101,102 +102,21 @@ export const SETUP_FEATURE={title:'Project setup',scope:'setup',priority:'P0',
  criteria:'The project installs and runs locally following the README.\nLint and tests pass, with at least one sample test.\nThe folder structure matches the architecture and ADRs.\nA .env.example exists with no secrets.\nNo feature business logic was implemented in this step.',
  tasks:'Create repository structure and install stack dependencies\nConfigure lint, formatting, and tests\nCreate build, run, and test scripts\nWrite README and .env.example'};
 /* Ready-made agents for each position; picking one reuses the workspace agent with that codename or creates it. */
-export const AGENT_PRESETS={
- commander:[
-  {name:'VANGUARD',role:'commander',icon:'crown',model:'opus',description:'Methodical leader. Breaks the briefing into a clear plan, respects dependencies, and delegates each feature to the right operator.',style:'Lead with calm, methodical planning. Prefer small, verifiable increments and explicit acceptance criteria.'},
-  {name:'QUEEN BEE',role:'commander',icon:'bee',model:'opus',description:'Coordinates the hive in parallel: distributes multiple tracks simultaneously and keeps everyone synchronized.',style:'Coordinate like a hive: maximize safe parallel work across operators and keep every handoff synchronized.'},
-  {name:'PATHFINDER',role:'commander',icon:'compass',model:'opus',description:'Pragmatic explorer. Opens paths in greenfield projects, tests hypotheses fast, and adjusts the route in the field.',style:'Act as a pragmatic pathfinder: validate assumptions early, cut scope fearlessly, and adjust the route as you learn.'},
-  {name:'ZERO',role:'commander',icon:'zero',model:'opus',description:'Intelligence strategist. Commands over the radio: defines goals, risks, and priorities before any execution.',style:'Command like an intelligence officer: define objectives, risks, and priorities first, then give each operator a crisp brief.'}
- ],
- adr:[
-  {name:'ATLAS',role:'architect',icon:'layers',description:'Records architecture decisions (ADRs): modules, API contracts, data model, and trade-offs.'},
-  {name:'BLUEPRINT',role:'architect',icon:'flow',description:'Integration architect. Documents ADRs for flows, events, and boundaries between services.'},
-  {name:'LEDGER',role:'architect',specialty:'Data architecture',icon:'database',conv:{template:'adr-tyree',subsets:['data-quality','lgpd']},description:'Data architect. Records ADRs on where and how data lives: database choice (SQLite, Postgres, Supabase), modeling, consistency, multi-tenancy, retention, and backup.',style:'Decide from the data: volume, access pattern, required consistency, and who can see what. Compare at least two storage options and record assumptions, constraints, and the migration plan for each decision.'},
-  {name:'KEYSTONE',role:'architect',specialty:'Domain (DDD)',icon:'puzzle',conv:{template:'adr-madr',subsets:['hexagonal']},description:'Domain architect (DDD). Designs bounded contexts, aggregates, and the context map, recording each boundary in ADRs using ubiquitous language.',style:'Start from the business language: name contexts and aggregates with glossary terms, keep every invariant inside one aggregate, and record each cross-context integration with its chosen pattern (anti-corruption layer, events, or shared kernel).'},
-  {name:'SKYLINE',role:'architect',specialty:'Platform & quality',icon:'cloud',conv:{template:'adr-business',subsets:['observability','resilience']},description:'Platform architect. Decides cloud, costs, and quality attributes (performance, availability, scalability) and records each choice in weighted ADRs.',style:'Turn non-functional requirements into measurable targets (p95 latency, availability, monthly cost) before picking technology, compare candidates in a weighted matrix, and record costs and risks for each option.'},
-  {name:'BASTION',role:'architect',specialty:'Security',icon:'guard',conv:{template:'adr-merson',subsets:['security-owasp','secrets','lgpd']},description:'Security architect. Models threats (STRIDE), defines authentication, authorization, secrets, and privacy controls, and documents each control in an ADR with rationale.',style:'For every sensitive flow, model threats with STRIDE before deciding. Prefer secure-by-default controls, least privilege, and defense in depth, and record the rationale and residual risk of each control.'}
- ],
- prd:[
-  {name:'ECHO',role:'po',icon:'file',description:'Writes the PRD: user stories, scope, and verifiable acceptance criteria.'},
-  {name:'SCOUT',role:'po',icon:'search',description:'Product reconnaissance. Investigates users and requirements and turns them into a crisp PRD.'}
- ],
- op:[
-  {name:'FORGE',role:'backend',icon:'code'},{name:'PIXEL',role:'frontend',icon:'screen'},{name:'SENTINEL',role:'qa',icon:'shield'},
-  {name:'VAULT',role:'dba',icon:'database'},{name:'SHARPSHOOTER',role:'dotnet',icon:'csharp'},{name:'ESPRESSO',role:'java',icon:'java'},
-  {name:'NODE RUNNER',role:'node',icon:'node'},{name:'ATOMIC',role:'react',icon:'react'},{name:'AEGIS',role:'angular',icon:'angular'},
-  {name:'DEPLOYER',role:'devops',icon:'server'}
- ]
-};
+// Agent templates live in catalog/agents/**/*.md and are compiled into the bundle by scripts/build.mjs (scripts/catalog.mjs).
+export const AGENT_PRESETS={commander:CATALOG.commander,adr:CATALOG.adr,prd:CATALOG.prd,op:[]};
 /* Operators are picked in two steps: category -> sub-specialist. The first preset of every category is its generalist. */
 export const OP_CATEGORIES=[
- {key:'backend',label:'Backend',icon:'code',roles:['backend','node','java','dotnet'],description:'APIs, business rules, integrations, persistence, and BaaS.',presets:[
-  {name:'FORGE',role:'backend',icon:'code'},
-  {name:'NODE RUNNER',role:'node',icon:'node'},
-  {name:'ESPRESSO',role:'java',icon:'java'},
-  {name:'SHARPSHOOTER',role:'dotnet',icon:'csharp'},
-  {name:'VIPER',role:'backend',specialty:'Python / FastAPI',icon:'python',description:'Python services and APIs (FastAPI, Django) with typing, tests, and best practices.'},
-  {name:'RAPTOR',role:'backend',specialty:'Go',icon:'go',description:'Concurrent, high-performance Go services with tests and observability.'},
-  {name:'PHANTOM',role:'backend',specialty:'PHP / Laravel',icon:'php',description:'Modern PHP (Laravel) applications and APIs with tests and PSR standards.'},
-  {name:'VOLT',role:'backend',specialty:'Supabase',icon:'supabase',description:'Supabase specialist: Postgres, RLS, Auth, Storage, Edge Functions, and Realtime with versioned migrations.',style:'Treat Postgres as the source of truth: every schema change is a migration, RLS is enabled on every exposed table, policies are tested, and the service_role key never reaches the client.'},
-  {name:'BLAZE',role:'backend',specialty:'Firebase',icon:'firebase',description:'Firebase specialist: Firestore, Auth, Security Rules, Cloud Functions, and Emulator Suite.',style:'Security Rules are the real backend: deny by default, validate every write in rules, test rules and functions in the Emulator Suite, and never trust the client.'}]},
- {key:'frontend',label:'Frontend',icon:'screen',roles:['frontend','react','angular'],description:'Interfaces, components, states, and accessibility.',presets:[
-  {name:'PIXEL',role:'frontend',icon:'screen'},
-  {name:'VANILLA',role:'frontend',specialty:'HTML + CSS + JS',icon:'js',description:'Framework-free interfaces: semantic HTML, modern CSS, and vanilla JavaScript.'},
-  {name:'ATOMIC',role:'react',icon:'react'},
-  {name:'AEGIS',role:'angular',icon:'angular'},
-  {name:'VERTEX',role:'frontend',specialty:'Vue.js',icon:'vue',description:'Vue 3 applications with Composition API, Pinia, and accessible components.'},
-  {name:'NEXUS',role:'frontend',specialty:'Next.js',icon:'nextjs',description:'Next.js applications with SSR/SSG, routing, performance, and SEO.'}]},
- {key:'dba',label:'Databases',icon:'database',roles:['dba'],description:'Modeling, migrations, queries, and data performance, from embedded SQLite to Supabase.',presets:[
-  {name:'VAULT',role:'dba',icon:'database'},
-  {name:'TUSK',role:'dba',specialty:'PostgreSQL',icon:'postgres',description:'PostgreSQL specialist: schemas, indexes, query plans, and safe migrations.'},
-  {name:'MARLIN',role:'dba',specialty:'MySQL',icon:'mysql',description:'MySQL/MariaDB specialist: modeling, replication, and query optimization.'},
-  {name:'MONGOOSE',role:'dba',specialty:'MongoDB',icon:'mongodb',description:'MongoDB specialist: document modeling, indexes, and aggregations.'},
-  {name:'REDLINE',role:'dba',specialty:'Redis',icon:'redis',description:'Redis specialist: caching, queues, locks, and in-memory data structures.'},
-  {name:'FEATHER',role:'dba',specialty:'SQLite',icon:'sqlite',conv:{template:'db-sqlite',subsets:['migrations']},description:'SQLite specialist: lean schemas, WAL, PRAGMAs, FTS5 and JSON, versioned migrations, and backups for embedded apps and small servers.',style:'Treat the SQLite file like production: WAL mode, foreign_keys enabled on every connection, one writer at a time, explicit transactions, user_version-controlled migrations, and backup via the backup API, never copying the live file.'},
-  {name:'QUILL',role:'dba',specialty:'Edge SQLite (Turso / libSQL / D1)',icon:'globe',conv:{template:'db-sqlite',subsets:['migrations']},description:'Distributed edge SQLite with Turso/libSQL and Cloudflare D1: embedded replicas, low latency, per-environment migrations, and platform limits.',style:'Know platform limits (database size, transactions, replica consistency) before modeling. Reads near the user, writes to the primary, and migrations applied by CLI in every environment, never by hand.'},
-  {name:'PEBBLE',role:'dba',specialty:'Offline-first SQLite (apps & sync)',icon:'phone',conv:{template:'db-sqlite',subsets:['migrations']},description:'On-device and browser SQLite (Expo SQLite, Room, GRDB, wa-sqlite with OPFS): local schema, in-app migrations, sync queue, and conflict resolution.',style:'The app works offline: write locally first and sync later with an idempotent queue, define the conflict rule per entity, version the device schema, and never lose user data during a migration.'},
-  {name:'KEEL',role:'dba',specialty:'Supabase Postgres & migrations',icon:'supabase',conv:{template:'sb-db',subsets:['migrations']},description:'Supabase schema via CLI: versioned migrations, atomic RPC functions, indexes, connection pooler, and generated types for the app.',style:'No dashboard edits: every schema change starts in supabase/migrations, is tested with local db reset, and reaches environments via CI. Slow queries only earn an index with an EXPLAIN to back it up.'},
-  {name:'GATEKEEPER',role:'dba',specialty:'Supabase RLS & Auth',icon:'lock',conv:{template:'sb-rls',subsets:['supabase-rls']},description:'Data security on Supabase: RLS on every exposed table, per-operation policies, Auth (providers, MFA, and claims), and pgTAP policy tests.',style:'Deny by default: RLS enabled before the first row, one policy per operation using auth.uid(), custom claims via Auth hooks, and every policy covered by owner, other-user, and anonymous tests.'},
-  {name:'SURGE',role:'dba',specialty:'Supabase Edge Functions & Realtime',icon:'lightning',conv:{template:'sb-edge'},description:'Deno Edge Functions, database webhooks, queues (pgmq), schedules (pg_cron), Realtime, and Storage with policies.',style:'Every function validates the JWT and runs as the user whenever possible. Heavy work goes to a queue, schedules are versioned in migrations, and Realtime channels broadcast only what RLS allows.'},
-  {name:'ORBIT',role:'dba',specialty:'Supabase Vector (pgvector)',icon:'satellite',conv:{template:'sb-db'},description:'Semantic search on Supabase with pgvector: embeddings, HNSW indexes, hybrid text search, and RLS-protected similarity RPCs.',style:'Pin the embedding model and dimensions in a migration, index with HNSW, combine with full-text search when helpful, and measure result quality before tuning parameters.'}]},
- {key:'devops',label:'DevOps / Cloud',icon:'server',roles:['devops'],description:'Builds, CI/CD, containers, infrastructure, and observability.',presets:[
-  {name:'DEPLOYER',role:'devops',icon:'server'},
-  {name:'KRAKEN',role:'devops',specialty:'Docker / Kubernetes',icon:'kubernetes',description:'Containers, Kubernetes, Helm, and cluster operations.'},
-  {name:'STRATUS',role:'devops',specialty:'AWS',icon:'aws',description:'AWS infrastructure: networking, compute, IAM, and cost control.'},
-  {name:'CERULEAN',role:'devops',specialty:'Azure',icon:'azure',description:'Azure infrastructure: App Services, AKS, identity, and networking.'},
-  {name:'BEDROCK',role:'devops',specialty:'Terraform / IaC',icon:'terraform',description:'Infrastructure as code with Terraform, modules, and versioned environments.'},
-  {name:'PIPELINE',role:'devops',specialty:'CI/CD',icon:'git',description:'Continuous build, test, and deployment pipelines with quality and security.'}]},
- {key:'qa',label:'QA / Testing',icon:'shield',roles:['qa'],description:'Review, testing, and acceptance criteria verification.',presets:[
-  {name:'SENTINEL',role:'qa',icon:'shield'},
-  {name:'SNIPER',role:'qa',specialty:'E2E Testing',icon:'target',description:'End-to-end tests (Playwright, Cypress) covering critical user journeys.'},
-  {name:'SCALPEL',role:'qa',specialty:'Unit & integration tests',icon:'flask',description:'Unit and integration test coverage with edge cases.'},
-  {name:'TEMPO',role:'qa',specialty:'Performance & load',icon:'lightning',description:'Performance and load testing, bottlenecks, and latency targets.'},
-  {name:'BEACON',role:'qa',specialty:'Accessibility',icon:'eye',conv:{subsets:['a11y']},description:'Accessibility auditing (WCAG), screen readers, and keyboard navigation.'}]},
- {key:'mobile',label:'Mobile',icon:'phone',roles:['mobile'],description:'iOS and Android apps, offline mode, and device performance.',presets:[
-  {name:'JACK',role:'mobile',icon:'phone'},
-  {name:'HUMMINGBIRD',role:'mobile',specialty:'Flutter',icon:'flutter',description:'Cross-platform Flutter/Dart apps with predictable state and tests.'},
-  {name:'RIPTIDE',role:'mobile',specialty:'React Native',icon:'react',description:'React Native apps with navigation, state, and native integration.'},
-  {name:'SWIFTWING',role:'mobile',specialty:'iOS / Swift',icon:'swift',description:'Native iOS apps in Swift/SwiftUI.'},
-  {name:'KESTREL',role:'mobile',specialty:'Android / Kotlin',icon:'kotlin',description:'Native Android apps in Kotlin/Jetpack Compose.'}]},
- {key:'security',label:'Security',icon:'lock',roles:['security'],description:'Threats, vulnerabilities, authentication, and secrets.',presets:[
-  {name:'MOTHER WOLF',role:'security',icon:'lock'},
-  {name:'INFILTRATOR',role:'security',specialty:'Pentest',icon:'skull',description:'Authorized penetration testing: attack surface and controlled exploitation.'},
-  {name:'WARDEN',role:'security',specialty:'AppSec code review',icon:'bug',description:'Code review focused on OWASP, injections, and vulnerable dependencies.'},
-  {name:'KEYMASTER',role:'security',specialty:'IAM / Authentication',icon:'key',description:'Authentication, authorization, OAuth/OIDC, and secrets management.'}]},
- {key:'data',label:'Data',icon:'chart',roles:['data'],description:'Pipelines, streaming, and data analytics.',presets:[
-  {name:'DATABIRD',role:'data',icon:'database'},
-  {name:'CONDUIT',role:'data',specialty:'Pipelines / ETL',icon:'flow',description:'Reliable ingestion and transformation pipelines (ETL/ELT).'},
-  {name:'TORRENT',role:'data',specialty:'Kafka / Streaming',icon:'kafka',description:'Event streaming with Kafka: topics, consumers, and delivery guarantees.'},
-  {name:'INSIGHT',role:'data',specialty:'Analytics / BI',icon:'chart',description:'Metrics, dashboards, and analytical models for product decisions.'}]},
- {key:'design',label:'Design',icon:'palette',roles:['designer'],description:'Flows, wireframes, and accessible interfaces.',presets:[
-  {name:'PRISM',role:'designer',icon:'palette'},
-  {name:'CANVAS',role:'designer',specialty:'Figma / UI',icon:'figma',description:'Screens and prototypes in Figma with clear handoff to frontend.'},
-  {name:'MOSAIC',role:'designer',specialty:'Design system',icon:'layers',description:'Design system tokens, components, and documentation.'}]},
- {key:'docs',label:'Documentation',icon:'book',roles:['docs'],description:'READMEs, guides, API docs, and changelogs.',presets:[
-  {name:'SCRIBE',role:'docs',icon:'book'},
-  {name:'LEXICON',role:'docs',specialty:'API Docs',icon:'braces',description:'API reference (OpenAPI), request examples, and error schemas.'},
-  {name:'GUIDE',role:'docs',specialty:'Tutorials / Onboarding',icon:'compass',description:'Step-by-step tutorials and project onboarding guides.'}]},
- {key:'outros',label:'Other',icon:'sparkle',roles:['architect','po','pm','custom'],description:'Other workspace agents that can also operate.',presets:[]}
+ {key:'backend',label:'Backend',icon:'code',roles:['backend','node','java','dotnet'],description:'APIs, business rules, integrations, persistence, and BaaS.',presets:CATALOG.op['backend']||[]},
+ {key:'frontend',label:'Frontend',icon:'screen',roles:['frontend','react','angular'],description:'Interfaces, components, states, and accessibility.',presets:CATALOG.op['frontend']||[]},
+ {key:'dba',label:'Databases',icon:'database',roles:['dba'],description:'Modeling, migrations, queries, and data performance, from embedded SQLite to Supabase.',presets:CATALOG.op['dba']||[]},
+ {key:'devops',label:'DevOps / Cloud',icon:'server',roles:['devops'],description:'Builds, CI/CD, containers, infrastructure, and observability.',presets:CATALOG.op['devops']||[]},
+ {key:'qa',label:'QA / Testing',icon:'shield',roles:['qa'],description:'Review, testing, and acceptance criteria verification.',presets:CATALOG.op['qa']||[]},
+ {key:'mobile',label:'Mobile',icon:'phone',roles:['mobile'],description:'iOS and Android apps, offline mode, and device performance.',presets:CATALOG.op['mobile']||[]},
+ {key:'security',label:'Security',icon:'lock',roles:['security'],description:'Threats, vulnerabilities, authentication, and secrets.',presets:CATALOG.op['security']||[]},
+ {key:'data',label:'Data',icon:'chart',roles:['data'],description:'Pipelines, streaming, and data analytics.',presets:CATALOG.op['data']||[]},
+ {key:'design',label:'Design',icon:'palette',roles:['designer'],description:'Flows, wireframes, and accessible interfaces.',presets:CATALOG.op['design']||[]},
+ {key:'docs',label:'Documentation',icon:'book',roles:['docs'],description:'READMEs, guides, API docs, and changelogs.',presets:CATALOG.op['docs']||[]},
+ {key:'outros',label:'Other',icon:'sparkle',roles:['architect','po','pm','custom'],description:'Other workspace agents that can also operate.',presets:CATALOG.op['outros']||[]}
 ];
 AGENT_PRESETS.op=OP_CATEGORIES.flatMap(c=>c.presets);
 export const opCategoryOf=role=>OP_CATEGORIES.find(c=>c.roles.includes(role))?.key||'outros';
@@ -228,77 +148,7 @@ export const SETUP_FEATURE_PT={title:'Setup do projeto',scope:'setup',priority:'
  description:'Preparar a base do projeto na pasta da operação antes de qualquer feature: estrutura de pastas, stack e dependências definidas na arquitetura e nas ADRs, lint, formatação e testes conforme as diretrizes da squad, scripts de build e execução, variáveis de ambiente de exemplo e um README com o passo a passo para rodar.',
  criteria:'O projeto instala e roda localmente seguindo o README.\nLint e testes rodam com sucesso, com ao menos um teste de exemplo.\nA estrutura de pastas segue a arquitetura e as ADRs.\nExiste um .env.example sem segredos.\nNenhuma regra de negócio das features foi implementada nesta etapa.',
  tasks:'Criar a estrutura do repositório e instalar as dependências da stack\nConfigurar lint, formatação e testes\nCriar os scripts de build, execução e teste\nEscrever o README e o .env.example'};
-export const PRESETS_PT={
- VANGUARD:{description:'Líder metódico. Decompõe o briefing em um plano claro, respeita dependências e delega cada feature ao operador certo.',style:'Lidere com planejamento calmo e metódico. Prefira incrementos pequenos e verificáveis e critérios de aceitação explícitos.'},
- 'QUEEN BEE':{description:'Coordena a colmeia em paralelo: distribui várias frentes ao mesmo tempo e mantém todos sincronizados.',style:'Coordene como uma colmeia: maximize o trabalho paralelo seguro entre os operadores e mantenha cada handoff sincronizado.'},
- PATHFINDER:{description:'Explorador pragmático. Abre caminho em projetos novos, testa hipóteses rápido e ajusta a rota no campo.',style:'Aja como um desbravador pragmático: valide as premissas cedo, corte escopo sem medo e ajuste a rota conforme aprende.'},
- ZERO:{description:'Estrategista de inteligência. Comanda pelo rádio: define objetivos, riscos e prioridades antes de qualquer execução.',style:'Comande como um oficial de inteligência: defina objetivos, riscos e prioridades primeiro e depois passe a cada operador um briefing preciso.'},
- ATLAS:{description:'Registra decisões de arquitetura (ADR): módulos, contratos de API, modelo de dados e trade-offs.'},
- BLUEPRINT:{description:'Arquiteto de integrações. Documenta ADRs de fluxo, eventos e fronteiras entre serviços.'},
- LEDGER:{specialty:'Arquitetura de dados',description:'Arquiteto de dados. Registra em ADR onde e como os dados vivem: escolha do banco (SQLite, Postgres, Supabase), modelagem, consistência, multi-tenant, retenção e backup.',style:'Decida pelo dado: volume, padrão de acesso, consistência exigida e quem pode ver o quê. Compare ao menos duas opções de armazenamento e registre premissas, restrições e o plano de migração de cada decisão.'},
- KEYSTONE:{specialty:'Domínio (DDD)',description:'Arquiteto de domínio (DDD). Desenha bounded contexts, agregados e o context map, e registra cada fronteira em ADR com a linguagem do negócio.',style:'Comece pela linguagem do negócio: nomeie contextos e agregados com os termos do glossário, mantenha cada invariante dentro de um agregado e registre cada integração entre contextos com o padrão escolhido (camada anticorrupção, eventos ou shared kernel).'},
- SKYLINE:{specialty:'Plataforma e qualidade',description:'Arquiteto de plataforma. Decide nuvem, custos e atributos de qualidade (performance, disponibilidade, escalabilidade) e registra cada escolha em ADR com critérios pesados.',style:'Transforme requisitos não funcionais em metas mensuráveis (latência p95, disponibilidade, custo mensal) antes de escolher tecnologia, compare os candidatos numa matriz com pesos e registre custos e riscos de cada opção.'},
- BASTION:{specialty:'Segurança',description:'Arquiteto de segurança. Modela ameaças (STRIDE), define autenticação, autorização, segredos e LGPD, e registra cada controle em ADR com justificativa.',style:'Para cada fluxo sensível, modele as ameaças com STRIDE antes de decidir. Prefira controles seguros por padrão, menor privilégio e defesa em profundidade, e registre a justificativa e o risco residual de cada controle.'},
- ECHO:{description:'Escreve o PRD: histórias de usuário, escopo e critérios de aceitação verificáveis.'},
- SCOUT:{description:'Reconhecimento de produto. Investiga usuários e requisitos e transforma tudo em um PRD objetivo.'},
- FORGE:{},
- 'NODE RUNNER':{},
- ESPRESSO:{},
- SHARPSHOOTER:{},
- VIPER:{specialty:'Python / FastAPI',description:'Serviços e APIs em Python (FastAPI, Django) com tipagem, testes e boas práticas.'},
- RAPTOR:{specialty:'Go',description:'Serviços concorrentes e performáticos em Go, com testes e observabilidade.'},
- PHANTOM:{specialty:'PHP / Laravel',description:'Aplicações e APIs em PHP moderno (Laravel), com testes e padrões PSR.'},
- VOLT:{specialty:'Supabase',description:'Especialista em Supabase: Postgres, RLS, Auth, Storage, Edge Functions e Realtime com migrações versionadas.',style:'Trate o Postgres como fonte da verdade: toda mudança de schema é uma migração, a RLS fica ativa em toda tabela exposta, as policies são testadas e a chave service_role nunca chega ao cliente.'},
- BLAZE:{specialty:'Firebase',description:'Especialista em Firebase: Firestore, Auth, Security Rules, Cloud Functions e Emulator Suite.',style:'As Security Rules são o backend de verdade: negue por padrão, valide toda escrita nas regras, teste regras e functions no Emulator Suite e nunca confie no cliente.'},
- PIXEL:{},
- VANILLA:{specialty:'HTML + CSS + JS',description:'Interfaces sem framework: HTML semântico, CSS moderno e JavaScript vanilla.'},
- ATOMIC:{},
- AEGIS:{},
- VERTEX:{specialty:'Vue.js',description:'Aplicações em Vue 3 com Composition API, Pinia e componentes acessíveis.'},
- NEXUS:{specialty:'Next.js',description:'Aplicações Next.js com SSR/SSG, rotas, performance e SEO.'},
- VAULT:{},
- TUSK:{specialty:'PostgreSQL',description:'Especialista em PostgreSQL: schemas, índices, planos de execução e migrações seguras.'},
- MARLIN:{specialty:'MySQL',description:'Especialista em MySQL/MariaDB: modelagem, replicação e otimização de consultas.'},
- MONGOOSE:{specialty:'MongoDB',description:'Especialista em MongoDB: modelagem de documentos, índices e agregações.'},
- REDLINE:{specialty:'Redis',description:'Especialista em Redis: cache, filas, locks e estruturas de dados em memória.'},
- FEATHER:{specialty:'SQLite',description:'Especialista em SQLite: schema enxuto, WAL, PRAGMAs, FTS5 e JSON, migrações versionadas e backups para apps com banco embutido e servidores pequenos.',style:'Trate o arquivo SQLite como produção: modo WAL, foreign_keys ligado em toda conexão, um escritor por vez, transações explícitas, migrações controladas por user_version e backup pela API de backup, nunca copiando o arquivo aberto.'},
- QUILL:{specialty:'SQLite na borda (Turso / libSQL / D1)',description:'SQLite distribuído na borda com Turso/libSQL e Cloudflare D1: réplicas embutidas, latência baixa, migrações por ambiente e os limites de cada plataforma.',style:'Conheça os limites da plataforma (tamanho do banco, transações, consistência das réplicas) antes de modelar. Leituras perto do usuário, escritas no primário, e migrações aplicadas pelo CLI em cada ambiente, nunca à mão.'},
- PEBBLE:{specialty:'SQLite offline-first (apps e sync)',description:'SQLite no dispositivo e no navegador (Expo SQLite, Room, GRDB, wa-sqlite com OPFS): esquema local, migrações no app, fila de sincronização e resolução de conflitos.',style:'O app funciona sem rede: grave local primeiro e sincronize depois com uma fila idempotente, defina a regra de conflito por entidade, versione o esquema do dispositivo e nunca perca dado do usuário numa migração.'},
- KEEL:{specialty:'Supabase Postgres e migrações',description:'Schema do Supabase pelo CLI: migrações versionadas, funções RPC atômicas, índices, pooler e tipos gerados para o app.',style:'Nenhuma mudança pelo dashboard: todo schema nasce em supabase/migrations, é testado com db reset local e chega aos ambientes pelo CI. Consulta lenta só ganha índice com um EXPLAIN que o justifique.'},
- GATEKEEPER:{specialty:'Supabase RLS e Auth',description:'Segurança de dados no Supabase: RLS em toda tabela exposta, policies por operação, Auth (provedores, MFA e claims) e testes de policy com pgTAP.',style:'Negue por padrão: RLS ligada antes da primeira linha, uma policy por operação usando auth.uid(), claims customizadas pelo hook de Auth e cada policy coberta por teste de dono, de outro usuário e de anônimo.'},
- SURGE:{specialty:'Supabase Edge Functions e Realtime',description:'Edge Functions em Deno, webhooks do banco, filas (pgmq), agendamentos (pg_cron), Realtime e Storage com policies.',style:'Cada função valida o JWT e roda como o usuário sempre que possível. Trabalho pesado vai para a fila, agendamentos ficam versionados em migração e canais Realtime só transmitem o que a RLS permite.'},
- ORBIT:{specialty:'Supabase Vector (pgvector)',description:'Busca semântica no Supabase com pgvector: embeddings, índices HNSW, busca híbrida com texto e RPC de similaridade protegida por RLS.',style:'Fixe o modelo e a dimensão dos embeddings numa migração, indexe com HNSW, combine com busca textual quando fizer sentido e meça a qualidade dos resultados antes de ajustar parâmetros.'},
- DEPLOYER:{},
- KRAKEN:{specialty:'Docker / Kubernetes',description:'Containers, Kubernetes, Helm e operação de clusters.'},
- STRATUS:{specialty:'AWS',description:'Infraestrutura na AWS: redes, computação, IAM e custos.'},
- CERULEAN:{specialty:'Azure',description:'Infraestrutura na Azure: App Services, AKS, identidade e redes.'},
- BEDROCK:{specialty:'Terraform / IaC',description:'Infraestrutura como código com Terraform, módulos e ambientes versionados.'},
- PIPELINE:{specialty:'CI/CD',description:'Pipelines de build, testes e deploy contínuo com qualidade e segurança.'},
- SENTINEL:{},
- SNIPER:{specialty:'Testes E2E',description:'Testes ponta a ponta (Playwright, Cypress) cobrindo os fluxos críticos.'},
- SCALPEL:{specialty:'Testes unitários e integração',description:'Cobertura de testes unitários e de integração, com casos de borda.'},
- TEMPO:{specialty:'Performance e carga',description:'Testes de performance e carga, gargalos e metas de latência.'},
- BEACON:{specialty:'Acessibilidade',description:'Auditoria de acessibilidade (WCAG), leitores de tela e navegação por teclado.'},
- JACK:{},
- HUMMINGBIRD:{specialty:'Flutter',description:'Apps multiplataforma em Flutter/Dart com estado previsível e testes.'},
- RIPTIDE:{specialty:'React Native',description:'Apps em React Native com navegação, estado e integração nativa.'},
- SWIFTWING:{specialty:'iOS / Swift',description:'Apps iOS nativos em Swift/SwiftUI.'},
- KESTREL:{specialty:'Android / Kotlin',description:'Apps Android nativos em Kotlin/Jetpack Compose.'},
- 'MOTHER WOLF':{},
- INFILTRATOR:{specialty:'Pentest',description:'Testes de invasão autorizados: superfície de ataque e exploração controlada.'},
- WARDEN:{specialty:'Code review AppSec',description:'Revisão de código com foco em OWASP, injeções e dependências vulneráveis.'},
- KEYMASTER:{specialty:'IAM / Autenticação',description:'Autenticação, autorização, OAuth/OIDC e gestão de segredos.'},
- DATABIRD:{},
- CONDUIT:{specialty:'Pipelines / ETL',description:'Pipelines de ingestão e transformação (ETL/ELT) confiáveis.'},
- TORRENT:{specialty:'Kafka / Streaming',description:'Streaming de eventos com Kafka: tópicos, consumidores e garantias de entrega.'},
- INSIGHT:{specialty:'Analytics / BI',description:'Métricas, dashboards e modelos analíticos para decisões de produto.'},
- PRISM:{},
- CANVAS:{specialty:'Figma / UI',description:'Telas e protótipos no Figma com handoff claro para o frontend.'},
- MOSAIC:{specialty:'Design system',description:'Tokens, componentes e documentação do design system.'},
- SCRIBE:{},
- LEXICON:{specialty:'Docs de API',description:'Referência de API (OpenAPI), exemplos de requisição e erros.'},
- GUIDE:{specialty:'Tutoriais / Onboarding',description:'Tutoriais passo a passo e guias de onboarding do projeto.'}
-};
+export const PRESETS_PT=CATALOG.pt;
 export function roleText(role,l=lang()){const r=ROLES[role]||ROLES.custom;return l==='pt-BR'&&ROLES_PT[role]?{...r,...ROLES_PT[role]}:r;}
 export function roleDescription(role,l=lang()){return roleText(role,l).description;}
 export function rolePrompt(role,l=lang()){return roleText(role,l).prompt;}
