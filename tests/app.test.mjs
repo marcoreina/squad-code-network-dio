@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { bundleApp } from '../scripts/build.mjs';
-import { checkOpCategories, loadCatalog, parseAgentFile } from '../scripts/catalog.mjs';
+import { checkOpCategories, loadCatalog, parseAgentFile, parseRoleFile } from '../scripts/catalog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
@@ -1848,4 +1848,23 @@ test('catalog build check fails on empty or unknown op categories and the real c
   const { data, ...withoutData } = cat.op;
   assert.throws(() => checkOpCategories({ ...cat, op: withoutData }, src), /op\/data: category has no templates/);
   assert.throws(() => checkOpCategories({ ...cat, op: { ...cat.op, ghost: [{}] } }, src), /op\/ghost: no such category/);
+});
+
+test('catalog/roles/*.md compile to exactly the ROLES and ROLES_PT the app shipped before and reach the app', () => {
+  const golden = JSON.parse(readFileSync(path.join(ROOT, 'tests', 'fixtures', 'catalog-roles.json'), 'utf8'));
+  const cat = loadCatalog(ROOT);
+  assert.deepEqual(cat.roles, golden.roles);
+  assert.deepEqual(cat.rolesPt, golden.pt);
+  assert.equal(Object.keys(cat.roles).join(), Object.keys(golden.roles).join(), 'role order is preserved');
+
+  const app = loadApp();
+  const plain = v => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(app.ROLES), golden.roles);
+  assert.deepEqual(plain(app.ROLES_PT), golden.pt);
+
+  const ok = '---\nkey: qa\nname: TESTER\n---\n\n## en\nprompt: Test it\n\n## pt-BR\nprompt: Teste\n';
+  assert.equal(parseRoleFile(ok, 'r.md').fields.key, 'qa');
+  assert.throws(() => parseRoleFile('---\nname: X\n---\n## en\n## pt-BR\n', 'r.md'), /needs a key/);
+  assert.throws(() => parseRoleFile('---\nkey: x\nname: X\n---\n## en\nstyle: nope\n## pt-BR\n', 'r.md'), /unknown en field/);
+  assert.throws(() => parseRoleFile('---\nkey: x\nname: X\nprompt: p\n---\n## en\n## pt-BR\n', 'r.md'), /translatable/);
 });
