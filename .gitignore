@@ -27,4 +27,4 @@ Thumbs.db
 .idea/
 
 # Workspace saved by the bridge (data/squad.db, data/workspace.json, backups)
-data/
+/data/

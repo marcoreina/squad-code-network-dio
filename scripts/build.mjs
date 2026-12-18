@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { catalogPlugin } from './catalog.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SRC = path.join(ROOT, 'src');
@@ -29,6 +30,7 @@ export async function bundleApp() {
     write: false,
     charset: 'utf8',
     logLevel: 'silent',
+    plugins: [catalogPlugin(ROOT)],
   });
   return result.outputFiles[0].text.replace(/^\(\(\)\s*=>\s*\{/, "(() => {\n  'use strict';");
 }

@@ -1,0 +1,101 @@
+// Agent template catalog: catalog/agents/<group>/NN-slug.md -> { commander, adr, prd, op: { <category>: [...] }, pt }.
+// One Markdown file per template. Front matter (between `---` lines) holds the language-neutral fields; each `## <lang>` section
+// holds the translatable ones (`specialty`, `description`, `style`). `en` is the base and `pt-BR` pairs with it by template name.
+// Files in a folder are ordered by file name; the first template of an op category is its generalist.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+export const LANGS = ['en', 'pt-BR'];
+export const TEXT_FIELDS = ['specialty', 'description', 'style'];
+export const GROUPS = ['commander', 'adr', 'prd'];
+
+function value(raw) {
+  const v = raw.trim();
+  if (/^[{["]/.test(v) || /^(true|false|-?\d+(\.\d+)?)$/.test(v)) return JSON.parse(v);
+  return v;
+}
+
+/** Parses one template file into { fields, text: { en: {...}, 'pt-BR': {...} } }; throws with the file name on any problem. */
+export function parseAgentFile(source, file = 'template') {
+  const fail = msg => { throw new Error(`${file}: ${msg}`); };
+  const m = source.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  if (!m) fail('missing front matter (--- ... ---)');
+  const fields = {};
+  for (const line of m[1].split('\n')) {
+    const i = line.indexOf(':');
+    if (i < 1) fail(`bad front matter line "${line}"`);
+    const key = line.slice(0, i).trim();
+    if (TEXT_FIELDS.includes(key)) fail(`"${key}" is translatable: put it under a "## <lang>" section`);
+    try { fields[key] = value(line.slice(i + 1)); } catch { fail(`front matter "${key}" is not valid JSON`); }
+  }
+  if (typeof fields.name !== 'string' || !fields.name) fail('front matter needs a name');
+  if (typeof fields.role !== 'string' || !fields.role) fail('front matter needs a role');
+  const text = {};
+  let lang = null;
+  for (const line of m[2].split('\n')) {
+    const h = line.match(/^## (\S+)\s*$/);
+    if (h) { lang = h[1]; if (!LANGS.includes(lang)) fail(`unknown language section "${lang}"`); if (text[lang]) fail(`duplicate "## ${lang}" section`); text[lang] = {}; continue; }
+    if (!line.trim()) continue;
+    if (!lang) fail(`text outside a language section: "${line}"`);
+    const i = line.indexOf(':'), key = i > 0 ? line.slice(0, i).trim() : '';
+    if (!TEXT_FIELDS.includes(key)) fail(`unknown ${lang} field in "${line.slice(0, 40)}"`);
+    if (text[lang][key] !== undefined) fail(`duplicate ${lang} "${key}"`);
+    text[lang][key] = line.slice(i + 1).trim();
+  }
+  for (const l of LANGS) if (!text[l]) fail(`missing "## ${l}" section`);
+  const en = Object.keys(text.en).sort().join(), pt = Object.keys(text['pt-BR']).sort().join();
+  if (en !== pt) fail(`en and pt-BR define different fields (en: ${en || 'none'}; pt-BR: ${pt || 'none'})`);
+  return { fields, text };
+}
+
+const sorted = dir => readdirSync(dir).sort();
+const mdFiles = dir => sorted(dir).filter(f => f.endsWith('.md'));
+
+/** Reads every template under `<root>/catalog/agents` in the shapes catalog.js uses (AGENT_PRESETS groups, op categories, PRESETS_PT). */
+export function loadCatalog(root) {
+  const base = path.join(root, 'catalog', 'agents');
+  const out = { commander: [], adr: [], prd: [], op: {}, pt: {} };
+  const seen = new Map();
+  const add = (list, file) => {
+    const { fields, text } = parseAgentFile(readFileSync(file, 'utf8'), path.relative(root, file));
+    const key = fields.name.toUpperCase();
+    if (seen.has(key)) throw new Error(`${path.relative(root, file)}: duplicate template name "${fields.name}" (also in ${seen.get(key)})`);
+    seen.set(key, path.relative(root, file));
+    list.push({ ...fields, ...text.en });
+    out.pt[fields.name] = { ...text['pt-BR'] };
+  };
+  for (const g of GROUPS) for (const f of mdFiles(path.join(base, g))) add(out[g], path.join(base, g, f));
+  const opDir = path.join(base, 'op');
+  for (const cat of sorted(opDir)) {
+    if (!statSync(path.join(opDir, cat)).isDirectory()) continue;
+    out.op[cat] = [];
+    for (const f of mdFiles(path.join(opDir, cat))) add(out.op[cat], path.join(opDir, cat, f));
+  }
+  return out;
+}
+
+/** Every op category that catalog.js reads with `catalogOp('<key>')` (not `, true`) must have at least one template; unknown folders fail too. */
+export function checkOpCategories(catalog, catalogSource) {
+  const used = [...catalogSource.matchAll(/catalogOp\('([a-z]+)'(,true)?\)/g)].map(m => ({ key: m[1], optional: !!m[2] }));
+  if (!used.length) throw new Error('catalog.js: no catalogOp(...) categories found (checkOpCategories is out of date)');
+  for (const { key, optional } of used) if (!optional && !(catalog.op[key]?.length)) throw new Error(`catalog/agents/op/${key}: category has no templates`);
+  for (const key of Object.keys(catalog.op)) if (!used.some(u => u.key === key)) throw new Error(`catalog/agents/op/${key}: no such category in OP_CATEGORIES`);
+}
+
+/** esbuild plugin: `import { CATALOG } from 'catalog:agents'` resolves to the parsed catalog (a template error fails the build). */
+export function catalogPlugin(root) {
+  return {
+    name: 'agent-catalog',
+    setup(build) {
+      build.onResolve({ filter: /^catalog:agents$/ }, () => ({ path: 'catalog:agents', namespace: 'agent-catalog' }));
+      build.onLoad({ filter: /.*/, namespace: 'agent-catalog' }, () => {
+        const catalog = loadCatalog(root);
+        checkOpCategories(catalog, readFileSync(path.join(root, 'src', 'app', 'catalog.js'), 'utf8'));
+        const files = [];
+        const walk = d => { for (const f of sorted(d)) { const p = path.join(d, f); statSync(p).isDirectory() ? walk(p) : files.push(p); } };
+        walk(path.join(root, 'catalog', 'agents'));
+        return { contents: `export const CATALOG = ${JSON.stringify(catalog)};`, loader: 'js', resolveDir: root, watchFiles: files };
+      });
+    },
+  };
+}

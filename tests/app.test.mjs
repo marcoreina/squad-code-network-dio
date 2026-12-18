@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { bundleApp } from '../scripts/build.mjs';
+import { checkOpCategories, loadCatalog, parseAgentFile } from '../scripts/catalog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
@@ -1805,4 +1806,46 @@ test('camera keys pan and toggle follow only on map views without a modal, and f
   ui.view = 'home';
   app.render();
   assert.equal(ui.follow, false, 'follow clears when leaving the map views');
+});
+
+test('catalog/agents/*.md compile to exactly the presets the app shipped before (golden snapshot) and reach the app', () => {
+  const golden = JSON.parse(readFileSync(path.join(ROOT, 'tests', 'fixtures', 'catalog-presets.json'), 'utf8'));
+  const cat = loadCatalog(ROOT);
+  for (const g of ['commander', 'adr', 'prd']) assert.deepEqual(cat[g], golden[g], g);
+  for (const [key, list] of Object.entries(golden.op)) assert.deepEqual(cat.op[key] || [], list, `op/${key}`);
+  assert.deepEqual(cat.pt, golden.pt);
+
+  const app = loadApp();
+  const plain = v => JSON.parse(JSON.stringify(v));
+  for (const g of ['commander', 'adr', 'prd']) assert.deepEqual(plain(app.AGENT_PRESETS[g]), golden[g], `app ${g}`);
+  assert.deepEqual(plain(app.AGENT_PRESETS.op), Object.values(golden.op).flat());
+  assert.deepEqual(plain(app.PRESETS_PT), golden.pt);
+  for (const p of Object.values(app.AGENT_PRESETS).flat()) assert.ok(app.ROLES[p.role], `${p.name}: unknown role ${p.role}`);
+});
+
+test('agent template parser validates front matter, language sections, and field parity', () => {
+  const ok = '---\nname: TEST\nrole: backend\nicon: code\nconv: {"template":"adr-madr","subsets":["a"]}\n---\n\n## en\ndescription: Hello: world\n\n## pt-BR\ndescription: Olá: mundo\n';
+  const parsed = parseAgentFile(ok, 'ok.md');
+  assert.equal(parsed.fields.name, 'TEST');
+  assert.equal(JSON.stringify(parsed.fields.conv), '{"template":"adr-madr","subsets":["a"]}');
+  assert.equal(parsed.text.en.description, 'Hello: world');
+  assert.equal(parsed.text['pt-BR'].description, 'Olá: mundo');
+
+  assert.throws(() => parseAgentFile('name: X\n', 'a.md'), /a\.md: missing front matter/);
+  assert.throws(() => parseAgentFile('---\nname: X\n---\n## en\n## pt-BR\n', 'b.md'), /needs a role/);
+  assert.throws(() => parseAgentFile('---\nname: X\nrole: qa\ndescription: no\n---\n## en\n## pt-BR\n', 'c.md'), /translatable/);
+  assert.throws(() => parseAgentFile('---\nname: X\nrole: qa\n---\n## en\ndescription: only english\n', 'd.md'), /missing "## pt-BR"/);
+  assert.throws(() => parseAgentFile('---\nname: X\nrole: qa\n---\n## en\ndescription: a\n## pt-BR\n', 'e.md'), /different fields/);
+  assert.throws(() => parseAgentFile('---\nname: X\nrole: qa\n---\n## fr\n', 'f.md'), /unknown language/);
+});
+
+test('catalog build check fails on empty or unknown op categories and the real catalog passes it', () => {
+  const src = readFileSync(path.join(ROOT, 'src', 'app', 'catalog.js'), 'utf8');
+  const cat = loadCatalog(ROOT);
+  assert.doesNotThrow(() => checkOpCategories(cat, src));
+  assert.ok(cat.op.data?.length >= 1, 'the Data category ships templates');
+  assert.ok(Object.values(cat.op).flat().length + cat.commander.length + cat.adr.length + cat.prd.length === 69, 'all 69 templates are present');
+  const { data, ...withoutData } = cat.op;
+  assert.throws(() => checkOpCategories({ ...cat, op: withoutData }, src), /op\/data: category has no templates/);
+  assert.throws(() => checkOpCategories({ ...cat, op: { ...cat.op, ghost: [{}] } }, src), /op\/ghost: no such category/);
 });
