@@ -1,6 +1,7 @@
 // Agent template catalog: catalog/agents/<group>/NN-slug.md -> { commander, adr, prd, op: { <category>: [...] }, pt }.
 // One Markdown file per template. Front matter (between `---` lines) holds the language-neutral fields; each `## <lang>` section
 // holds the translatable ones (`specialty`, `description`, `style`). `en` is the base and `pt-BR` pairs with it by template name.
+// Roles: catalog/roles/NN-<key>.md (front matter `key` + role fields; translatable `description`, `prompt`) -> `roles` / `rolesPt`.
 // Files in a folder are ordered by file name; the first template of an op category is its generalist.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -17,6 +18,16 @@ function value(raw) {
 
 /** Parses one template file into { fields, text: { en: {...}, 'pt-BR': {...} } }; throws with the file name on any problem. */
 export function parseAgentFile(source, file = 'template') {
+  return parseTemplateFile(source, file, { required: ['name', 'role'], textFields: TEXT_FIELDS });
+}
+
+/** Same format for roles (`required: key, name`; translatable `description`, `prompt`). */
+export const ROLE_TEXT_FIELDS = ['description', 'prompt'];
+export function parseRoleFile(source, file = 'role') {
+  return parseTemplateFile(source, file, { required: ['key', 'name'], textFields: ROLE_TEXT_FIELDS });
+}
+
+function parseTemplateFile(source, file, { required, textFields }) {
   const fail = msg => { throw new Error(`${file}: ${msg}`); };
   const m = source.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   if (!m) fail('missing front matter (--- ... ---)');
@@ -25,11 +36,10 @@ export function parseAgentFile(source, file = 'template') {
     const i = line.indexOf(':');
     if (i < 1) fail(`bad front matter line "${line}"`);
     const key = line.slice(0, i).trim();
-    if (TEXT_FIELDS.includes(key)) fail(`"${key}" is translatable: put it under a "## <lang>" section`);
+    if (textFields.includes(key)) fail(`"${key}" is translatable: put it under a "## <lang>" section`);
     try { fields[key] = value(line.slice(i + 1)); } catch { fail(`front matter "${key}" is not valid JSON`); }
   }
-  if (typeof fields.name !== 'string' || !fields.name) fail('front matter needs a name');
-  if (typeof fields.role !== 'string' || !fields.role) fail('front matter needs a role');
+  for (const r of required) if (typeof fields[r] !== 'string' || !fields[r]) fail(`front matter needs a ${r}`);
   const text = {};
   let lang = null;
   for (const line of m[2].split('\n')) {
@@ -38,7 +48,7 @@ export function parseAgentFile(source, file = 'template') {
     if (!line.trim()) continue;
     if (!lang) fail(`text outside a language section: "${line}"`);
     const i = line.indexOf(':'), key = i > 0 ? line.slice(0, i).trim() : '';
-    if (!TEXT_FIELDS.includes(key)) fail(`unknown ${lang} field in "${line.slice(0, 40)}"`);
+    if (!textFields.includes(key)) fail(`unknown ${lang} field in "${line.slice(0, 40)}"`);
     if (text[lang][key] !== undefined) fail(`duplicate ${lang} "${key}"`);
     text[lang][key] = line.slice(i + 1).trim();
   }
@@ -70,6 +80,16 @@ export function loadCatalog(root) {
     if (!statSync(path.join(opDir, cat)).isDirectory()) continue;
     out.op[cat] = [];
     for (const f of mdFiles(path.join(opDir, cat))) add(out.op[cat], path.join(opDir, cat, f));
+  }
+  out.roles = {}; out.rolesPt = {};
+  const roleDir = path.join(root, 'catalog', 'roles');
+  for (const f of mdFiles(roleDir)) {
+    const file = path.join(roleDir, f), rel = path.relative(root, file);
+    const { fields, text } = parseRoleFile(readFileSync(file, 'utf8'), rel);
+    const { key, ...rest } = fields;
+    if (out.roles[key]) throw new Error(`${rel}: duplicate role "${key}"`);
+    out.roles[key] = { ...rest, ...text.en };
+    out.rolesPt[key] = { ...text['pt-BR'] };
   }
   return out;
 }
