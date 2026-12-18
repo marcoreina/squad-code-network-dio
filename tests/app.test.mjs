@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { bundleApp } from '../scripts/build.mjs';
-import { loadCatalog, parseAgentFile } from '../scripts/catalog.mjs';
+import { checkOpCategories, loadCatalog, parseAgentFile } from '../scripts/catalog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
@@ -1837,4 +1837,15 @@ test('agent template parser validates front matter, language sections, and field
   assert.throws(() => parseAgentFile('---\nname: X\nrole: qa\n---\n## en\ndescription: only english\n', 'd.md'), /missing "## pt-BR"/);
   assert.throws(() => parseAgentFile('---\nname: X\nrole: qa\n---\n## en\ndescription: a\n## pt-BR\n', 'e.md'), /different fields/);
   assert.throws(() => parseAgentFile('---\nname: X\nrole: qa\n---\n## fr\n', 'f.md'), /unknown language/);
+});
+
+test('catalog build check fails on empty or unknown op categories and the real catalog passes it', () => {
+  const src = readFileSync(path.join(ROOT, 'src', 'app', 'catalog.js'), 'utf8');
+  const cat = loadCatalog(ROOT);
+  assert.doesNotThrow(() => checkOpCategories(cat, src));
+  assert.ok(cat.op.data?.length >= 1, 'the Data category ships templates');
+  assert.ok(Object.values(cat.op).flat().length + cat.commander.length + cat.adr.length + cat.prd.length === 69, 'all 69 templates are present');
+  const { data, ...withoutData } = cat.op;
+  assert.throws(() => checkOpCategories({ ...cat, op: withoutData }, src), /op\/data: category has no templates/);
+  assert.throws(() => checkOpCategories({ ...cat, op: { ...cat.op, ghost: [{}] } }, src), /op\/ghost: no such category/);
 });

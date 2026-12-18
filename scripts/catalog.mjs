@@ -74,6 +74,14 @@ export function loadCatalog(root) {
   return out;
 }
 
+/** Every op category that catalog.js reads with `catalogOp('<key>')` (not `, true`) must have at least one template; unknown folders fail too. */
+export function checkOpCategories(catalog, catalogSource) {
+  const used = [...catalogSource.matchAll(/catalogOp\('([a-z]+)'(,true)?\)/g)].map(m => ({ key: m[1], optional: !!m[2] }));
+  if (!used.length) throw new Error('catalog.js: no catalogOp(...) categories found (checkOpCategories is out of date)');
+  for (const { key, optional } of used) if (!optional && !(catalog.op[key]?.length)) throw new Error(`catalog/agents/op/${key}: category has no templates`);
+  for (const key of Object.keys(catalog.op)) if (!used.some(u => u.key === key)) throw new Error(`catalog/agents/op/${key}: no such category in OP_CATEGORIES`);
+}
+
 /** esbuild plugin: `import { CATALOG } from 'catalog:agents'` resolves to the parsed catalog (a template error fails the build). */
 export function catalogPlugin(root) {
   return {
@@ -81,10 +89,12 @@ export function catalogPlugin(root) {
     setup(build) {
       build.onResolve({ filter: /^catalog:agents$/ }, () => ({ path: 'catalog:agents', namespace: 'agent-catalog' }));
       build.onLoad({ filter: /.*/, namespace: 'agent-catalog' }, () => {
+        const catalog = loadCatalog(root);
+        checkOpCategories(catalog, readFileSync(path.join(root, 'src', 'app', 'catalog.js'), 'utf8'));
         const files = [];
         const walk = d => { for (const f of sorted(d)) { const p = path.join(d, f); statSync(p).isDirectory() ? walk(p) : files.push(p); } };
         walk(path.join(root, 'catalog', 'agents'));
-        return { contents: `export const CATALOG = ${JSON.stringify(loadCatalog(root))};`, loader: 'js', resolveDir: root, watchFiles: files };
+        return { contents: `export const CATALOG = ${JSON.stringify(catalog)};`, loader: 'js', resolveDir: root, watchFiles: files };
       });
     },
   };

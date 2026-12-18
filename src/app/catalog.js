@@ -103,20 +103,22 @@ export const SETUP_FEATURE={title:'Project setup',scope:'setup',priority:'P0',
  tasks:'Create repository structure and install stack dependencies\nConfigure lint, formatting, and tests\nCreate build, run, and test scripts\nWrite README and .env.example'};
 /* Ready-made agents for each position; picking one reuses the workspace agent with that codename or creates it. */
 // Agent templates live in catalog/agents/**/*.md and are compiled into the bundle by scripts/build.mjs (scripts/catalog.mjs).
+// Operator templates of one OP_CATEGORIES category; scripts/catalog.mjs also checks at build time that every category used here has templates.
+const catalogOp=(key,allowEmpty=false)=>{const list=CATALOG.op[key]||[];if(!list.length&&!allowEmpty)throw new Error(`catalog/agents/op/${key}: no templates`);return list;};
 export const AGENT_PRESETS={commander:CATALOG.commander,adr:CATALOG.adr,prd:CATALOG.prd,op:[]};
 /* Operators are picked in two steps: category -> sub-specialist. The first preset of every category is its generalist. */
 export const OP_CATEGORIES=[
- {key:'backend',label:'Backend',icon:'code',roles:['backend','node','java','dotnet'],description:'APIs, business rules, integrations, persistence, and BaaS.',presets:CATALOG.op['backend']||[]},
- {key:'frontend',label:'Frontend',icon:'screen',roles:['frontend','react','angular'],description:'Interfaces, components, states, and accessibility.',presets:CATALOG.op['frontend']||[]},
- {key:'dba',label:'Databases',icon:'database',roles:['dba'],description:'Modeling, migrations, queries, and data performance, from embedded SQLite to Supabase.',presets:CATALOG.op['dba']||[]},
- {key:'devops',label:'DevOps / Cloud',icon:'server',roles:['devops'],description:'Builds, CI/CD, containers, infrastructure, and observability.',presets:CATALOG.op['devops']||[]},
- {key:'qa',label:'QA / Testing',icon:'shield',roles:['qa'],description:'Review, testing, and acceptance criteria verification.',presets:CATALOG.op['qa']||[]},
- {key:'mobile',label:'Mobile',icon:'phone',roles:['mobile'],description:'iOS and Android apps, offline mode, and device performance.',presets:CATALOG.op['mobile']||[]},
- {key:'security',label:'Security',icon:'lock',roles:['security'],description:'Threats, vulnerabilities, authentication, and secrets.',presets:CATALOG.op['security']||[]},
- {key:'data',label:'Data',icon:'chart',roles:['data'],description:'Pipelines, streaming, and data analytics.',presets:CATALOG.op['data']||[]},
- {key:'design',label:'Design',icon:'palette',roles:['designer'],description:'Flows, wireframes, and accessible interfaces.',presets:CATALOG.op['design']||[]},
- {key:'docs',label:'Documentation',icon:'book',roles:['docs'],description:'READMEs, guides, API docs, and changelogs.',presets:CATALOG.op['docs']||[]},
- {key:'outros',label:'Other',icon:'sparkle',roles:['architect','po','pm','custom'],description:'Other workspace agents that can also operate.',presets:CATALOG.op['outros']||[]}
+ {key:'backend',label:'Backend',icon:'code',roles:['backend','node','java','dotnet'],description:'APIs, business rules, integrations, persistence, and BaaS.',presets:catalogOp('backend')},
+ {key:'frontend',label:'Frontend',icon:'screen',roles:['frontend','react','angular'],description:'Interfaces, components, states, and accessibility.',presets:catalogOp('frontend')},
+ {key:'dba',label:'Databases',icon:'database',roles:['dba'],description:'Modeling, migrations, queries, and data performance, from embedded SQLite to Supabase.',presets:catalogOp('dba')},
+ {key:'devops',label:'DevOps / Cloud',icon:'server',roles:['devops'],description:'Builds, CI/CD, containers, infrastructure, and observability.',presets:catalogOp('devops')},
+ {key:'qa',label:'QA / Testing',icon:'shield',roles:['qa'],description:'Review, testing, and acceptance criteria verification.',presets:catalogOp('qa')},
+ {key:'mobile',label:'Mobile',icon:'phone',roles:['mobile'],description:'iOS and Android apps, offline mode, and device performance.',presets:catalogOp('mobile')},
+ {key:'security',label:'Security',icon:'lock',roles:['security'],description:'Threats, vulnerabilities, authentication, and secrets.',presets:catalogOp('security')},
+ {key:'data',label:'Data',icon:'chart',roles:['data'],description:'Pipelines, streaming, and data analytics.',presets:catalogOp('data')},
+ {key:'design',label:'Design',icon:'palette',roles:['designer'],description:'Flows, wireframes, and accessible interfaces.',presets:catalogOp('design')},
+ {key:'docs',label:'Documentation',icon:'book',roles:['docs'],description:'READMEs, guides, API docs, and changelogs.',presets:catalogOp('docs')},
+ {key:'outros',label:'Other',icon:'sparkle',roles:['architect','po','pm','custom'],description:'Other workspace agents that can also operate.',presets:catalogOp('outros',true)}
 ];
 AGENT_PRESETS.op=OP_CATEGORIES.flatMap(c=>c.presets);
 export const opCategoryOf=role=>OP_CATEGORIES.find(c=>c.roles.includes(role))?.key||'outros';
