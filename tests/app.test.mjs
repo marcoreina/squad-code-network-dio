@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { bundleApp } from '../scripts/build.mjs';
-import { checkOpCategories, checkRequiredRoles, loadCatalog, parseAgentFile, parseRoleFile } from '../scripts/catalog.mjs';
+import { buildSoulsScript, checkAgentSouls, checkOpCategories, checkRequiredRoles, loadCatalog, loadSouls, parseAgentFile, parseRoleFile, parseSoulFile } from '../scripts/catalog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
@@ -166,7 +166,8 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
 
   const ctx = vm.createContext(sandbox);
   for (const rel of ['src/conventions.js', 'src/souls.js']) {
-    vm.runInContext(readFileSync(path.join(ROOT, rel), 'utf8'), ctx, { filename: rel });
+    const code = rel === 'src/souls.js' ? buildSoulsScript(ROOT) : readFileSync(path.join(ROOT, rel), 'utf8');
+    vm.runInContext(code, ctx, { filename: rel });
   }
   vm.runInContext(APP_BUNDLE, ctx, { filename: 'src/app/main.js (bundled)' });
   vm.runInContext(
@@ -1913,4 +1914,40 @@ test('catalog/roles/*.md compile to exactly the ROLES and ROLES_PT the app shipp
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('catalog/souls/*.md compile to exactly the AGENT_SOULS and AGENT_SOULS_PT the app shipped before and pass validation', () => {
+  const golden = JSON.parse(readFileSync(path.join(ROOT, 'tests', 'fixtures', 'catalog-souls.json'), 'utf8'));
+  const { souls, soulsPt } = loadSouls(ROOT);
+  assert.deepEqual(souls, golden.en);
+  assert.deepEqual(soulsPt, golden.pt);
+  assert.equal(Object.keys(souls).join(), Object.keys(golden.en).join(), 'soul order is preserved');
+
+  const cat = loadCatalog(ROOT);
+  assert.doesNotThrow(() => checkAgentSouls(souls, cat));
+  const missing = { ...souls };
+  delete missing.VANGUARD;
+  assert.throws(() => checkAgentSouls(missing, cat), /missing soul for "VANGUARD"/);
+
+  const app = loadApp();
+  const plain = v => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(app.SOULS_BY_LANG.en.agents), golden.en);
+  assert.deepEqual(plain(app.SOULS_BY_LANG['pt-BR'].agents), golden.pt);
+
+  const makeSoul = (overrides = {}) => {
+    const fm = { name: 'TEST', ...overrides.fm };
+    const fmLines = Object.entries(fm).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join('\n');
+    const en = { soul: 'Calm engineer.', hellos: '["Hi!","Hello!"]', ...overrides.en };
+    const pt = { soul: 'Engenheiro calmo.', hellos: '["Oi!","Olá!"]', ...overrides.pt };
+    const sect = o => Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join('\n');
+    return `---\n${fmLines}\n---\n\n## en\n${sect(en)}\n\n## pt-BR\n${sect(pt)}\n`;
+  };
+
+  assert.equal(parseSoulFile(makeSoul(), 's.md').fields.name, 'TEST');
+  assert.throws(() => parseSoulFile(makeSoul({ fm: { name: undefined, other: 'x' } }), 's.md'), /needs a name/);
+  assert.throws(() => parseSoulFile(makeSoul({ en: { soul: '  ' } }), 's.md'), /missing non-empty en "soul"/);
+  assert.throws(() => parseSoulFile(makeSoul({ pt: { hellos: 'not json' } }), 's.md'), /JSON array/);
+  assert.throws(() => parseSoulFile(makeSoul({ en: { hellos: '[]' } }), 's.md'), /non-empty array/);
+  assert.throws(() => parseSoulFile(makeSoul({ pt: { hellos: '["ok",""]' } }), 's.md'), /non-empty array/);
+  assert.throws(() => parseSoulFile(makeSoul({ en: { description: 'nope' } }), 's.md'), /unknown en field/);
 });
