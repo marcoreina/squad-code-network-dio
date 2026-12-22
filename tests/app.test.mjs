@@ -2,11 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { bundleApp } from '../scripts/build.mjs';
-import { checkOpCategories, loadCatalog, parseAgentFile, parseRoleFile } from '../scripts/catalog.mjs';
+import { checkOpCategories, checkRequiredRoles, loadCatalog, parseAgentFile, parseRoleFile } from '../scripts/catalog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
@@ -1862,9 +1863,54 @@ test('catalog/roles/*.md compile to exactly the ROLES and ROLES_PT the app shipp
   assert.deepEqual(plain(app.ROLES), golden.roles);
   assert.deepEqual(plain(app.ROLES_PT), golden.pt);
 
-  const ok = '---\nkey: qa\nname: TESTER\n---\n\n## en\nprompt: Test it\n\n## pt-BR\nprompt: Teste\n';
-  assert.equal(parseRoleFile(ok, 'r.md').fields.key, 'qa');
-  assert.throws(() => parseRoleFile('---\nname: X\n---\n## en\n## pt-BR\n', 'r.md'), /needs a key/);
-  assert.throws(() => parseRoleFile('---\nkey: x\nname: X\n---\n## en\nstyle: nope\n## pt-BR\n', 'r.md'), /unknown en field/);
-  assert.throws(() => parseRoleFile('---\nkey: x\nname: X\nprompt: p\n---\n## en\n## pt-BR\n', 'r.md'), /translatable/);
+  const makeRole = (overrides = {}) => {
+    const fm = {
+      key: 'qa',
+      name: 'TESTER',
+      label: 'QA / Reviewer',
+      short: 'QA',
+      icon: 'shield',
+      model: 'sonnet',
+      hex: '{"q":2,"r":0}',
+      ...overrides.fm,
+    };
+    const fmLines = Object.entries(fm)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n');
+    const en = { description: 'Checks quality.', prompt: 'Test it.', ...overrides.en };
+    const pt = { description: 'Verifica qualidade.', prompt: 'Teste.', ...overrides.pt };
+    const sect = o => Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join('\n');
+    return `---\n${fmLines}\n---\n\n## en\n${sect(en)}\n\n## pt-BR\n${sect(pt)}\n`;
+  };
+
+  assert.equal(parseRoleFile(makeRole(), 'r.md').fields.key, 'qa');
+  for (const field of ['key', 'name', 'label', 'short', 'icon', 'model']) {
+    assert.throws(() => parseRoleFile(makeRole({ fm: { [field]: undefined } }), 'r.md'), new RegExp(`needs a ${field}`), `missing ${field}`);
+  }
+  assert.throws(() => parseRoleFile(makeRole({ fm: { hex: undefined } }), 'r.md'), /"hex" must have integer q and r/);
+  assert.throws(() => parseRoleFile(makeRole({ fm: { hex: '{"q":1.5,"r":0}' } }), 'r.md'), /"hex" must have integer q and r/);
+  assert.throws(() => parseRoleFile(makeRole({ fm: { hex: '{"q":1}' } }), 'r.md'), /"hex" must have integer q and r/);
+  assert.throws(() => parseRoleFile(makeRole({ fm: { prompt: 'p' } }), 'r.md'), /translatable/);
+  assert.throws(() => parseRoleFile(makeRole({ en: { style: 'nope' } }), 'r.md'), /unknown en field/);
+  assert.throws(() => parseRoleFile(makeRole({ en: { prompt: undefined }, pt: { prompt: undefined } }), 'r.md'), /missing non-empty en "prompt"/);
+  assert.throws(() => parseRoleFile(makeRole({ en: { description: undefined }, pt: { description: undefined } }), 'r.md'), /missing non-empty en "description"/);
+  assert.throws(() => parseRoleFile(makeRole({ pt: { prompt: '   ' } }), 'r.md'), /missing non-empty pt-BR "prompt"/);
+  assert.throws(() => parseRoleFile(makeRole({ en: { description: '' } }), 'r.md'), /missing non-empty en "description"/);
+
+  for (const req of ['commander', 'architect', 'po', 'custom']) {
+    const copy = { ...cat.roles };
+    delete copy[req];
+    assert.throws(() => checkRequiredRoles(copy), new RegExp(`missing required role "${req}"`));
+  }
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'squad-catalog-'));
+  try {
+    fs.cpSync(path.join(ROOT, 'catalog'), path.join(tmp, 'catalog'), { recursive: true });
+    const badPath = path.join(tmp, 'catalog', 'roles', '06-qa.md');
+    fs.writeFileSync(badPath, makeRole({ fm: { key: 'qaa' } }));
+    assert.throws(() => loadCatalog(tmp), /06-qa\.md: role key "qaa" does not match filename "06-qa\.md"/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
