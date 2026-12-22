@@ -34,5 +34,6 @@ style: ...
 - `## en` is the base text and `## pt-BR` pairs with it by `name`. Allowed fields: `specialty`, `description`, `style`, one per line. Both sections must define the same fields (a section may be empty).
 - `name` must be unique across the catalog. The build fails with the file name on any error.
 - Changing a template's prompt text (`description`/`style`) follows the catalog migration rules in `CLAUDE.md` (`PROMPT_PREV`).
-- Roles (`ROLES`), souls/hellos and the avatar mapping (`TEMPLATE_AVATARS`) still live in code (follow-ups T4-1b/c/d).
-- `tests/fixtures/catalog-presets.json` is the golden snapshot of the compiled catalog; update it only when a template intentionally changes.
+- Roles (`ROLES` / `ROLES_PT`) use the same format in `catalog/roles/NN-<key>.md`: front matter `key` (the role id, must match `NN-<key>.md`), `name` (default codename), `label`, `short`, `icon`, `model`, `hex` (`{"q":<int>,"r":<int>}`), and optional `portrait`; translatable fields are `description` and `prompt` (both required and non-empty in `en` and `pt-BR`). Note: the UI renders role names from `role.<key>` in `src/app/locales/*.js` (`roleName()`), not from `label` here. File order is the `ROLES` key order. Roles `commander`, `architect`, `po`, and `custom` are required by the app and checked at build time.
+- Souls/hellos and the avatar mapping (`TEMPLATE_AVATARS`) still live in code (follow-ups T4-1c/d).
+- `tests/fixtures/catalog-presets.json` and `catalog-roles.json` are the golden snapshots of the compiled catalog; update them only when a template or role intentionally changes.
