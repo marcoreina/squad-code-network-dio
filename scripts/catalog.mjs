@@ -2,12 +2,14 @@
 // One Markdown file per template. Front matter (between `---` lines) holds the language-neutral fields; each `## <lang>` section
 // holds the translatable ones (`specialty`, `description`, `style`). `en` is the base and `pt-BR` pairs with it by template name.
 // Roles: catalog/roles/NN-<key>.md (front matter `key` + role fields; translatable `description`, `prompt`) -> `roles` / `rolesPt`.
+// Souls: catalog/souls/NN-<slug>.md (front matter `name`; translatable `soul`, `hellos` JSON array) -> `souls` / `soulsPt`.
 // Files in a folder are ordered by file name; the first template of an op category is its generalist.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 export const LANGS = ['en', 'pt-BR'];
 export const TEXT_FIELDS = ['specialty', 'description', 'style'];
+export const SOUL_TEXT_FIELDS = ['soul', 'hellos'];
 export const GROUPS = ['commander', 'adr', 'prd'];
 
 function value(raw) {
@@ -129,6 +131,61 @@ export function checkOpCategories(catalog, catalogSource) {
   for (const key of Object.keys(catalog.op)) if (!used.some(u => u.key === key)) throw new Error(`catalog/agents/op/${key}: no such category in OP_CATEGORIES`);
 }
 
+/** Same format for agent souls (`required: name`; translatable `soul` string and `hellos` JSON array of strings). */
+export function parseSoulFile(source, file = 'soul') {
+  const parsed = parseTemplateFile(source, file, {
+    required: ['name'],
+    textFields: SOUL_TEXT_FIELDS,
+    requiredText: SOUL_TEXT_FIELDS,
+  });
+  for (const l of LANGS) {
+    let list;
+    try { list = JSON.parse(parsed.text[l].hellos); } catch { throw new Error(`${file}: ${l} "hellos" must be a JSON array of strings`); }
+    if (!Array.isArray(list) || !list.length || list.some(h => typeof h !== 'string' || !h.trim())) {
+      throw new Error(`${file}: ${l} "hellos" must be a non-empty array of non-empty strings`);
+    }
+    parsed.text[l].hellos = list;
+  }
+  return parsed;
+}
+
+/** Reads every soul file under `<root>/catalog/souls` into `{ souls, soulsPt }` preserving filename order. */
+export function loadSouls(root) {
+  const dir = path.join(root, 'catalog', 'souls');
+  const souls = {}, soulsPt = {};
+  const seen = new Map();
+  for (const f of mdFiles(dir)) {
+    const file = path.join(dir, f), rel = path.relative(root, file);
+    const { fields, text } = parseSoulFile(readFileSync(file, 'utf8'), rel);
+    const key = fields.name.toUpperCase();
+    if (seen.has(key)) throw new Error(`${rel}: duplicate soul name "${fields.name}" (also in ${seen.get(key)})`);
+    seen.set(key, rel);
+    souls[fields.name] = { ...text.en };
+    soulsPt[fields.name] = { ...text['pt-BR'] };
+  }
+  return { souls, soulsPt };
+}
+
+/** Ensures every agent preset and every non-custom role's default codename has a soul entry (`custom` uses GENERIC_SOUL). */
+export function checkAgentSouls(souls, catalog) {
+  const names = new Set();
+  for (const g of GROUPS) for (const p of catalog[g] || []) names.add(p.name);
+  for (const list of Object.values(catalog.op || {})) for (const p of list) names.add(p.name);
+  for (const [key, r] of Object.entries(catalog.roles || {})) if (key !== 'custom' && r.name) names.add(r.name);
+  for (const name of names) {
+    if (!souls?.[name]) throw new Error(`catalog/souls: missing soul for "${name}"`);
+  }
+}
+
+/** Reads `src/souls.js` and injects the compiled `AGENT_SOULS` and `AGENT_SOULS_PT` at the `/*CATALOG_SOULS*\/` marker. */
+export function buildSoulsScript(root, { souls, soulsPt } = loadSouls(root)) {
+  const src = readFileSync(path.join(root, 'src', 'souls.js'), 'utf8');
+  const marker = '/*CATALOG_SOULS*/';
+  if (!src.includes(marker)) throw new Error('src/souls.js: missing /*CATALOG_SOULS*/ marker');
+  const injected = `const AGENT_SOULS = ${JSON.stringify(souls)};\nconst AGENT_SOULS_PT = ${JSON.stringify(soulsPt)};`;
+  return src.replace(marker, () => injected);
+}
+
 /** esbuild plugin: `import { CATALOG } from 'catalog:agents'` resolves to the parsed catalog (a template error fails the build). */
 export function catalogPlugin(root) {
   return {
@@ -142,6 +199,7 @@ export function catalogPlugin(root) {
         const walk = d => { for (const f of sorted(d)) { const p = path.join(d, f); statSync(p).isDirectory() ? walk(p) : files.push(p); } };
         walk(path.join(root, 'catalog', 'agents'));
         walk(path.join(root, 'catalog', 'roles'));
+        walk(path.join(root, 'catalog', 'souls'));
         return { contents: `export const CATALOG = ${JSON.stringify(catalog)};`, loader: 'js', resolveDir: root, watchFiles: files };
       });
     },
