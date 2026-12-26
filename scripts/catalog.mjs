@@ -166,7 +166,7 @@ export function loadSouls(root) {
   return { souls, soulsPt };
 }
 
-/** Ensures every agent preset and every non-custom role's default codename has a soul entry (`custom` uses GENERIC_SOUL). */
+/** Ensures every agent preset and every non-custom role's default codename has a soul entry (`custom` uses GENERIC_SOUL), and rejects orphan souls. */
 export function checkAgentSouls(souls, catalog) {
   const names = new Set();
   for (const g of GROUPS) for (const p of catalog[g] || []) names.add(p.name);
@@ -174,6 +174,9 @@ export function checkAgentSouls(souls, catalog) {
   for (const [key, r] of Object.entries(catalog.roles || {})) if (key !== 'custom' && r.name) names.add(r.name);
   for (const name of names) {
     if (!souls?.[name]) throw new Error(`catalog/souls: missing soul for "${name}"`);
+  }
+  for (const name of Object.keys(souls || {})) {
+    if (!names.has(name)) throw new Error(`catalog/souls: unknown soul "${name}" (matches no preset or role codename)`);
   }
 }
 

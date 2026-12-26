@@ -1928,6 +1928,7 @@ test('catalog/souls/*.md compile to exactly the AGENT_SOULS and AGENT_SOULS_PT t
   const missing = { ...souls };
   delete missing.VANGUARD;
   assert.throws(() => checkAgentSouls(missing, cat), /missing soul for "VANGUARD"/);
+  assert.throws(() => checkAgentSouls({ ...souls, GHOST: souls.VANGUARD }, cat), /unknown soul "GHOST"/);
 
   const app = loadApp();
   const plain = v => JSON.parse(JSON.stringify(v));
