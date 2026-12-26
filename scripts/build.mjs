@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
-import { catalogPlugin } from './catalog.mjs';
+import { buildSoulsScript, catalogPlugin, checkAgentSouls, loadCatalog, loadSouls } from './catalog.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SRC = path.join(ROOT, 'src');
@@ -38,8 +38,10 @@ export async function bundleApp() {
 /** Builds index.html (and optionally ../squad-code-network.html). */
 export async function build({ copy = false, quiet = false } = {}) {
   const read = file => readFileSync(path.join(SRC, file), 'utf8');
+  const soulsData = loadSouls(ROOT);
+  checkAgentSouls(soulsData.souls, loadCatalog(ROOT));
   const appBundle = await bundleApp();
-  const scripts = [...PRELUDE_SCRIPTS.map(read), appBundle]
+  const scripts = [...PRELUDE_SCRIPTS.map(f => (f === 'souls.js' ? buildSoulsScript(ROOT, soulsData) : read(f))), appBundle]
     .join('\n')
     .replace(/<\/script/gi, '<\\/script');
   const css = read('styles.css');
