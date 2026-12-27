@@ -6,7 +6,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SQUAD/CODE is a single-page web app for organizing a squad of software-development
 agents (commander, ADR/PRD scouts, operators) that execute features through headless Claude
-Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, Markdown/ZIP exports, and editable catalog texts (`catalog.js` role/preset prompts & `SETUP_FEATURE`, `souls.js` souls & greetings, `conventions.js` families/templates/groups/subsets, and `seedWorkspace`) exist in both `en` (base) and `pt-BR` (`settings.lang`, defaulting to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`; catalog texts are picked from `settings.lang` when an agent or operation is created without rewriting existing agents), while bridge/SQLite errors, codenames, template/subset keys, assets, and canonical stored enums (`ADR_STATUS`, snapshot origins via SQLite `user_version = 2` migration) are in English with backward-compatible migrations for legacy workspaces. Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, Markdown/ZIP exports, and editable catalog texts (`catalog.js` role/preset prompts & `SETUP_FEATURE`, `souls.js` souls & greetings, `conventions.js` families/templates/groups/subsets, and `seedWorkspace`) exist in both `en` (base) and `pt-BR` (`settings.lang`, defaulting to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`; catalog texts are picked from `settings.lang` when an agent or operation is created without rewriting existing agents), while bridge/SQLite errors, codenames, template/subset keys, assets, and canonical stored enums (`ADR_STATUS`, snapshot origins via SQLite `user_version = 2` migration) are in English. Compatibility with older saved workspaces is not required (see "Compatibility policy" below). Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+
+## Compatibility policy
+
+The app has no real users yet, so older saved workspaces do not need to keep working:
+- Do not add migrations, and do not record old prompts, souls, greetings or avatars (`PROMPT_PREV`, `SOUL_PREV`, `SOUL_HELLOS_PREV`,
+  `TEMPLATE_AVATARS_V1`) when changing the catalog. The migration code described in this file still exists; T4-4 in `docs/TASKS.md` removes it.
+- Keep the bundled example workspace (`seedWorkspace`) up to date with every format or catalog change.
+- Keep the format version fields (workspace `version`, `settings.catalogVersion`, SQLite `user_version`), so that migrations can be
+  written once there are saved workspaces worth keeping.
 
 ## Commands
 
@@ -55,7 +64,8 @@ Consequences:
   `src/avatars.js` (`avatar-<file-name>` keys merged into `PORTRAITS`). `src/portraits.js` holds the
   embedded role portraits. Template agents get their photo from `TEMPLATE_AVATARS` (codename → `PORTRAITS`
   key), not from a stored copy: `image` stays `''` ("Automatic") and `portrait(a)` resolves it, falling back
-  to the specialty's default agent (`rolePortrait`). A new asset or template needs an entry there.
+  to the specialty's default agent (`rolePortrait`). A new template needs `avatar: <portrait-key>` in its
+  catalog front matter.
 
 ## Architecture
 
@@ -263,8 +273,8 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
 - SOUL: `src/souls.js` (`AGENT_SOULS` / `GENERIC_SOUL` in English + `AGENT_SOULS_PT` / `GENERIC_SOUL_PT` via `SOULS_BY_LANG` / `soulsFor(lang)`) gives each agent `soul`/`hellos` (greeting variations, one picked at random per chat)
   (`defaultSoul`); it shapes the chat tone and greeting (`soulBlock`, `feGreeting`) and is exported (`soulMarkdown`).
   Tone rules for every agent chat: human, no catchphrases, no dashes (`soulBlock`, `agentChatSystem()`, `coWriteSystem()`), and
-  `chatClean` strips dashes from reply bubbles. Changing a catalog soul/greeting list: keep the earlier version's `soulHash` /
-  `helloPrint` fingerprint in `SOUL_PREV` / `SOUL_HELLOS_PREV` so unedited legacy agents migrate (`normalizeSoul`, `normalizeHellos`).
+  `chatClean` strips dashes from reply bubbles. `SOUL_PREV` / `SOUL_HELLOS_PREV` hold fingerprints
+  of earlier versions (`normalizeSoul`, `normalizeHellos`); do not add new ones (see "Compatibility policy").
 - Guidelines (conventions): bilingual catalog in `src/conventions.js` (`CONVENTION_FAMILIES`, `CONVENTION_GROUPS`, `CONVENTION_SUBSETS` in English + `pt-BR` variants in `CONVENTIONS_BY_LANG` / `conventionsFor(lang)`, with identical template/group/subset keys); each agent stores
   `conventions = {family, template, base, subsets[]}`; `conventionFamilyOf(agent)` ties the guide to
   the agent's role/specialty.
@@ -276,8 +286,8 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
 - Catalog prompts (`ROLES[*].prompt` + `ROLES_PT`, preset `style`/`specialty` + `PRESETS_PT`, and `presetPrompt`) exist in both `en` (base) and `pt-BR`, picked from `settings.lang` when an agent is created (existing agents are never rewritten on language switch). `migrateCatalogAgents` (a top-level call after the catalog, since `normalizeWorkspace` runs before `AGENT_PRESETS` exists;
   also on import) moves prompts still equal to an earlier catalog version (`PROMPT_PREV`: `soulHash` → `role:`/`preset:`) to the
   current text for the workspace language (skipping current `pt-BR` prompts in `catalogVersion >= 3` workspaces so `pt-BR` agents stay untouched across reloads), once per workspace (`settings.catalogVersion` < 2) adds the stack's style subsets to unedited
-  Guidelines, and bumps `settings.catalogVersion` to `3`. Changing a catalog prompt: add its previous fingerprints to
-  `PROMPT_PREV`; a new one-time migration bumps `catalogVersion`.
+  Guidelines, and bumps `settings.catalogVersion` to `3`. Changing a catalog prompt needs no new
+  `PROMPT_PREV` entry (see "Compatibility policy").
 
 **Execution path.** `startRun` → `launchNext` → `simulationStep` (demo) or `liveStep` →
 `executeLiveStep`, which POSTs `{prompt: buildStepPrompt(...), systemPrompt: agentSystemPrompt(a),
@@ -448,8 +458,8 @@ Before starting, read `docs/TASKS.md`: reserve the task (`doing`), work on a `cl
 
 **Agent template catalog (T4-1).** Presets (`AGENT_PRESETS` commander/adr/prd/op and `PRESETS_PT`) are no longer written in `src/app/catalog.js`: they are compiled from `catalog/agents/**/*.md` by `scripts/catalog.mjs` through the esbuild virtual module `catalog:agents` (see `catalog/README.md` for the file format). `OP_CATEGORIES` keeps its metadata in code and takes its `presets` from the catalog. A malformed template fails `npm run build` with the file name. `tests/fixtures/catalog-presets.json` is the golden snapshot checked by `tests/app.test.mjs`.
 
-**Role catalog (T4-1b).** `ROLES` / `ROLES_PT` are compiled from `catalog/roles/*.md` (front matter `key` + role fields, `## en` / `## pt-BR` with `description` and `prompt`) the same way as the presets; `catalog.js` no longer patches them with `Object.assign`. Golden snapshot: `tests/fixtures/catalog-roles.json`. Changing a role prompt still follows the `PROMPT_PREV` migration rules.
+**Role catalog (T4-1b).** `ROLES` / `ROLES_PT` are compiled from `catalog/roles/*.md` (front matter `key` + role fields, `## en` / `## pt-BR` with `description` and `prompt`) the same way as the presets; `catalog.js` no longer patches them with `Object.assign`. Golden snapshot: `tests/fixtures/catalog-roles.json`. Changing a role prompt needs no migration (see "Compatibility policy").
 
 **Soul catalog (T4-1c).** `AGENT_SOULS` / `AGENT_SOULS_PT` are compiled from `catalog/souls/*.md` (front matter `name`, `## en` / `## pt-BR` with `soul` and JSON array `hellos`) by `scripts/catalog.mjs` (`loadSouls`, `buildSoulsScript`) and injected into `src/souls.js` at `/*CATALOG_SOULS*/` during `scripts/build.mjs` (which also runs `checkAgentSouls`). `GENERIC_SOUL`, `ROLE_AREA`, and `SOUL_PREV`/`SOUL_HELLOS_PREV` stay in `src/souls.js`. Golden snapshot: `tests/fixtures/catalog-souls.json`.
 
-**Avatar front matter (T4-1d).** `TEMPLATE_AVATARS` is compiled from `avatar: <portrait-key>` front matter in `catalog/agents/**/*.md` and the two role-only default codenames (`PROPHET`, `COMPASS`) in `catalog/roles/*.md` via `scripts/catalog.mjs` (`CATALOG.avatars`, stripped from preset/role objects). `checkAvatars` validates at build time against `loadPortraitKeys` (`src/portraits.js`) with no missing or orphan entries. `TEMPLATE_AVATARS_V1` stays in `src/app/catalog.js` for migrating agents still holding an earlier preset photo. Golden snapshot: `tests/fixtures/catalog-avatars.json`.
+**Avatar front matter (T4-1d).** `TEMPLATE_AVATARS` is compiled from `avatar: <portrait-key>` front matter in `catalog/agents/**/*.md` and the two role-only default codenames (`PROPHET`, `COMPASS`) in `catalog/roles/*.md` via `scripts/catalog.mjs` (`CATALOG.avatars`, stripped from preset/role objects). `checkAvatars` validates at build time against `loadPortraitKeys` (`src/portraits.js` + `src/avatars.js`) with no missing or orphan entries. `TEMPLATE_AVATARS_V1` stays in `src/app/catalog.js` for agents still holding an earlier preset photo until T4-4 removes it; do not add entries. Golden snapshot: `tests/fixtures/catalog-avatars.json`.

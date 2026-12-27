@@ -124,7 +124,7 @@ Each built-in specialty provides a default codename, instructions, icon, and por
 
 In the **Identity** tab, **Appearance on squad board** has two cards (**Photo** and **Icon**) opening curated
 galleries (embedded portraits + `assets/*.{png,jpg,jpeg}` avatars, or 50 icons), each with an **AUTO** option.
-Template agents automatically resolve their identity portrait via `TEMPLATE_AVATARS` (`src/app/catalog.js`) and
+Template agents automatically resolve their identity portrait via the `avatar:` front matter in `catalog/` and
 offer a **Restore default** button in the studio footer (restoring template defaults while keeping production
 stage, desk, links, and squad assignments). Duplicates are independent custom agents.
 
