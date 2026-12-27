@@ -2,6 +2,7 @@
 name: TEMPO
 role: qa
 icon: lightning
+avatar: avatar-sandman
 ---
 
 ## en

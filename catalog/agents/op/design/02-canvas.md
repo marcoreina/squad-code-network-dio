@@ -2,6 +2,7 @@
 name: CANVAS
 role: designer
 icon: figma
+avatar: avatar-queen-bee
 ---
 
 ## en

@@ -2,6 +2,7 @@
 name: CERULEAN
 role: devops
 icon: azure
+avatar: avatar-mistral
 ---
 
 ## en

@@ -3,6 +3,7 @@ name: LEDGER
 role: architect
 icon: database
 conv: {"template":"adr-tyree","subsets":["data-quality","lgpd"]}
+avatar: avatar-crafter
 ---
 
 ## en

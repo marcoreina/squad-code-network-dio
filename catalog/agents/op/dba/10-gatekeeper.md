@@ -3,6 +3,7 @@ name: GATEKEEPER
 role: dba
 icon: lock
 conv: {"template":"sb-rls","subsets":["supabase-rls"]}
+avatar: avatar-haven
 ---
 
 ## en

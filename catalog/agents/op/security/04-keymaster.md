@@ -2,6 +2,7 @@
 name: KEYMASTER
 role: security
 icon: key
+avatar: avatar-mother-protocol
 ---
 
 ## en

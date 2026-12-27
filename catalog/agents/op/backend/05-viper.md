@@ -2,6 +2,7 @@
 name: VIPER
 role: backend
 icon: python
+avatar: avatar-shafter
 ---
 
 ## en

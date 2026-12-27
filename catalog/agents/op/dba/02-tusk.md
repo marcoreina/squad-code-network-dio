@@ -2,6 +2,7 @@
 name: TUSK
 role: dba
 icon: postgres
+avatar: avatar-phoenix
 ---
 
 ## en

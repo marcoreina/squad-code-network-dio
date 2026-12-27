@@ -2,6 +2,7 @@
 name: ATLAS
 role: architect
 icon: layers
+avatar: avatar-nomad
 ---
 
 ## en

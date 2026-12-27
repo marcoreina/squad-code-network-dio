@@ -6,6 +6,7 @@ name: PROPHET
 icon: layers
 model: opus
 hex: {"q":2,"r":-2}
+avatar: avatar-bishop
 ---
 
 ## en

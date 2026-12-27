@@ -2,6 +2,7 @@
 name: STRATUS
 role: devops
 icon: aws
+avatar: avatar-greyman
 ---
 
 ## en

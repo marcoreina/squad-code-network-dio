@@ -90,14 +90,20 @@ const mdFiles = dir => sorted(dir).filter(f => f.endsWith('.md'));
 /** Reads every template under `<root>/catalog/agents` in the shapes catalog.js uses (AGENT_PRESETS groups, op categories, PRESETS_PT). */
 export function loadCatalog(root) {
   const base = path.join(root, 'catalog', 'agents');
-  const out = { commander: [], adr: [], prd: [], op: {}, pt: {} };
+  const out = { commander: [], adr: [], prd: [], op: {}, pt: {}, avatars: {} };
   const seen = new Map();
   const add = (list, file) => {
-    const { fields, text } = parseAgentFile(readFileSync(file, 'utf8'), path.relative(root, file));
+    const rel = path.relative(root, file);
+    const { fields, text } = parseAgentFile(readFileSync(file, 'utf8'), rel);
     const key = fields.name.toUpperCase();
-    if (seen.has(key)) throw new Error(`${path.relative(root, file)}: duplicate template name "${fields.name}" (also in ${seen.get(key)})`);
-    seen.set(key, path.relative(root, file));
-    list.push({ ...fields, ...text.en });
+    if (seen.has(key)) throw new Error(`${rel}: duplicate template name "${fields.name}" (also in ${seen.get(key)})`);
+    seen.set(key, rel);
+    const { avatar, ...preset } = fields;
+    if (avatar !== undefined) {
+      if (typeof avatar !== 'string' || !avatar.trim()) throw new Error(`${rel}: front matter "avatar" must be a non-empty string`);
+      out.avatars[fields.name] = avatar.trim();
+    }
+    list.push({ ...preset, ...text.en });
     out.pt[fields.name] = { ...text['pt-BR'] };
   };
   for (const g of GROUPS) for (const f of mdFiles(path.join(base, g))) add(out[g], path.join(base, g, f));
@@ -112,15 +118,49 @@ export function loadCatalog(root) {
   for (const f of mdFiles(roleDir)) {
     const file = path.join(roleDir, f), rel = path.relative(root, file);
     const { fields, text } = parseRoleFile(readFileSync(file, 'utf8'), rel);
-    const { key, ...rest } = fields;
+    const { key, avatar, ...rest } = fields;
     const m = f.match(/^\d+-([a-z0-9-]+)\.md$/);
     if (!m || m[1] !== key) throw new Error(`${rel}: role key "${key}" does not match filename "${f}" (expected NN-${key}.md)`);
     if (out.roles[key]) throw new Error(`${rel}: duplicate role "${key}"`);
+    if (avatar !== undefined) {
+      if (typeof avatar !== 'string' || !avatar.trim()) throw new Error(`${rel}: front matter "avatar" must be a non-empty string`);
+      if (out.avatars[rest.name] && out.avatars[rest.name] !== avatar.trim()) {
+        throw new Error(`${rel}: avatar "${avatar.trim()}" conflicts with existing avatar "${out.avatars[rest.name]}" for "${rest.name}"`);
+      }
+      out.avatars[rest.name] = avatar.trim();
+    }
     out.roles[key] = { ...rest, ...text.en };
     out.rolesPt[key] = { ...text['pt-BR'] };
   }
   checkRequiredRoles(out.roles);
   return out;
+}
+
+/** Reads the set of embedded portrait keys from `src/portraits.js` and `src/avatars.js`. */
+export function loadPortraitKeys(root) {
+  const keys = new Set();
+  for (const file of ['portraits.js', 'avatars.js']) {
+    const src = readFileSync(path.join(root, 'src', file), 'utf8');
+    for (const m of src.matchAll(/"([^"]+)"\s*:\s*"data:/g)) keys.add(m[1]);
+  }
+  return keys;
+}
+
+/** Ensures every preset and non-custom role default codename has an avatar key that exists in `PORTRAITS` (`src/portraits.js` + `src/avatars.js`), with no orphans. */
+export function checkAvatars(catalog, portraitKeys) {
+  const names = new Set();
+  for (const g of GROUPS) for (const p of catalog[g] || []) names.add(p.name);
+  for (const list of Object.values(catalog.op || {})) for (const p of list) names.add(p.name);
+  for (const [key, r] of Object.entries(catalog.roles || {})) if (key !== 'custom' && r.name) names.add(r.name);
+  for (const name of names) {
+    const av = catalog.avatars?.[name];
+    if (!av) throw new Error(`catalog: missing "avatar" front matter for "${name}"`);
+    if (portraitKeys && !portraitKeys.has(av)) throw new Error(`catalog: avatar "${av}" for "${name}" not found in PORTRAITS`);
+  }
+  for (const [name, av] of Object.entries(catalog.avatars || {})) {
+    if (!names.has(name)) throw new Error(`catalog: unknown avatar entry "${name}" (matches no preset or role codename)`);
+    if (portraitKeys && !portraitKeys.has(av)) throw new Error(`catalog: avatar "${av}" for "${name}" not found in PORTRAITS`);
+  }
 }
 
 /** Every op category that catalog.js reads with `catalogOp('<key>')` (not `, true`) must have at least one template; unknown folders fail too. */
@@ -198,6 +238,7 @@ export function catalogPlugin(root) {
       build.onLoad({ filter: /.*/, namespace: 'agent-catalog' }, () => {
         const catalog = loadCatalog(root);
         checkOpCategories(catalog, readFileSync(path.join(root, 'src', 'app', 'catalog.js'), 'utf8'));
+        checkAvatars(catalog, loadPortraitKeys(root));
         const files = [];
         const walk = d => { for (const f of sorted(d)) { const p = path.join(d, f); statSync(p).isDirectory() ? walk(p) : files.push(p); } };
         walk(path.join(root, 'catalog', 'agents'));

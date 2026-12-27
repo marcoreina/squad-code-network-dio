@@ -2,6 +2,7 @@
 name: SWIFTWING
 role: mobile
 icon: swift
+avatar: avatar-mark-one
 ---
 
 ## en

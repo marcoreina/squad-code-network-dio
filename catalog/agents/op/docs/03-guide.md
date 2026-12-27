@@ -2,6 +2,7 @@
 name: GUIDE
 role: docs
 icon: compass
+avatar: avatar-wayfarer
 ---
 
 ## en

@@ -3,6 +3,7 @@ name: BEACON
 role: qa
 icon: eye
 conv: {"subsets":["a11y"]}
+avatar: avatar-beast
 ---
 
 ## en

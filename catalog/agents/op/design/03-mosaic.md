@@ -2,6 +2,7 @@
 name: MOSAIC
 role: designer
 icon: layers
+avatar: avatar-shafter
 ---
 
 ## en

@@ -3,6 +3,7 @@ name: BASTION
 role: architect
 icon: guard
 conv: {"template":"adr-merson","subsets":["security-owasp","secrets","lgpd"]}
+avatar: avatar-blader
 ---
 
 ## en

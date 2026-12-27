@@ -3,6 +3,7 @@ name: ZERO
 role: commander
 icon: zero
 model: opus
+avatar: avatar-trautman
 ---
 
 ## en

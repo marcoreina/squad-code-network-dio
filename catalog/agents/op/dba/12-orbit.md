@@ -3,6 +3,7 @@ name: ORBIT
 role: dba
 icon: satellite
 conv: {"template":"sb-db"}
+avatar: avatar-mistral
 ---
 
 ## en

@@ -2,6 +2,7 @@
 name: SCOUT
 role: po
 icon: search
+avatar: avatar-crafter
 ---
 
 ## en

@@ -2,6 +2,7 @@
 name: VANILLA
 role: frontend
 icon: js
+avatar: avatar-lady-red
 ---
 
 ## en

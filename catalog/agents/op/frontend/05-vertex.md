@@ -2,6 +2,7 @@
 name: VERTEX
 role: frontend
 icon: vue
+avatar: avatar-messenger
 ---
 
 ## en

@@ -2,6 +2,7 @@
 name: SNIPER
 role: qa
 icon: target
+avatar: avatar-zero
 ---
 
 ## en

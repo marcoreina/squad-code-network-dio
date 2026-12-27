@@ -3,6 +3,7 @@ name: QUILL
 role: dba
 icon: globe
 conv: {"template":"db-sqlite","subsets":["migrations"]}
+avatar: avatar-messenger
 ---
 
 ## en

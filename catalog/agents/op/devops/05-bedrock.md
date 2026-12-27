@@ -2,6 +2,7 @@
 name: BEDROCK
 role: devops
 icon: terraform
+avatar: avatar-stone
 ---
 
 ## en

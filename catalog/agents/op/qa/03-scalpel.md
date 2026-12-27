@@ -2,6 +2,7 @@
 name: SCALPEL
 role: qa
 icon: flask
+avatar: avatar-blader
 ---
 
 ## en

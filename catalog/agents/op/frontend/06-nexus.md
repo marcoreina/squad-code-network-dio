@@ -2,6 +2,7 @@
 name: NEXUS
 role: frontend
 icon: nextjs
+avatar: avatar-alpha-ghost
 ---
 
 ## en

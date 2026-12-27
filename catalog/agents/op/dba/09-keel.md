@@ -3,6 +3,7 @@ name: KEEL
 role: dba
 icon: supabase
 conv: {"template":"sb-db","subsets":["migrations"]}
+avatar: avatar-hobbs
 ---
 
 ## en

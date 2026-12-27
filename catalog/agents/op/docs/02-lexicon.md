@@ -2,6 +2,7 @@
 name: LEXICON
 role: docs
 icon: braces
+avatar: avatar-codemaker
 ---
 
 ## en
