@@ -1,18 +1,15 @@
 import { CATALOG } from 'catalog:agents';
-import { codeStyleKeys, convSubsetMatches, convSubsetOf, convTemplateMatches, convTemplateOf, defaultConventions } from './conventions-ui.js';
+import { defaultConventions } from './conventions-ui.js';
 import { $, E, id, toast } from './dom.js';
 import { firstFreeDesk, nearestFreeHex, takenDesks, takenHexes, validHex } from './grid.js';
-import { lang, normalizeLang, roleGroupLabel, roleName, t } from './i18n.js';
+import { lang, roleGroupLabel, roleName, t } from './i18n.js';
 import { icon } from './icons.js';
-import { ensureSetup, log, normalizeWorkspace, portrait, project, save, squad, state, ui } from './state.js';
+import { log, state, ui } from './state.js';
 import { editorTab, openAgentEditor } from './views.js';
 
 // Roles live in catalog/roles/*.md (compiled by scripts/catalog.mjs): every specialty has a default codename and portrait.
 export const ROLES=CATALOG.roles;
 export const SCOPES={setup:'Project setup',fullstack:'Full-stack',backend:'Backend',frontend:'Frontend',architect:'Architecture',po:'Product',qa:'Quality'};
-// Specialties removed when the squad was narrowed to software development; old data is migrated.
-export const LEGACY_ROLES={writer:['docs','Copywriter'],analyst:['data','Data Analyst'],researcher:['custom','Researcher'],marketing:['custom','Marketing & Growth'],support:['custom','Support / Customer Success'],legal:['custom','Legal / Compliance'],finance:['custom','Finance']};
-export const LEGACY_SCOPES={writer:'docs',analyst:'data'};
 export const ROLE_GROUPS=[['leadership',['commander','pm']],['product',['po','designer']],['engineering',['architect','backend','frontend','mobile','qa','dba','dotnet','java','node','react','angular']],['platform',['devops','security','data']],['docs',['docs']],['other',['custom']]];
 export const roleOf=a=>ROLES[a?.role]||ROLES.custom;
 export const roleLabel=a=>a?.specialty||roleName(a?.role||'custom');
@@ -21,9 +18,7 @@ export const roleShort=a=>a?.specialty?(a.specialty.normalize('NFD').replace(/[^
 export const ROLE_DEFAULT_PORTRAIT={po:'avatar-delta',architect:'avatar-bishop',backend:'avatar-recharger',frontend:'avatar-katana',qa:'avatar-spectral'};
 // Identity photo of every template agent (compiled from `avatar:` front matter in catalog/agents/**/*.md and catalog/roles/*.md).
 export const TEMPLATE_AVATARS=CATALOG.avatars;
-// Earlier preset photos: agents still showing one of them follow the current identity photo.
-export const TEMPLATE_AVATARS_V1={ZERO:['avatar-greyman'],'QUEEN BEE':['avatar-mother-protocol','avatar-queen-bee'],VAULT:['avatar-databird'],ECHO:['avatar-phasma'],ATOMIC:['avatar-delta']};
-export const templateAvatarKey=a=>{const n=retiredPresetName(a?.name)||a?.name;return TEMPLATE_AVATARS[a?.template]?a.template:TEMPLATE_AVATARS[n]?n:'';};
+export const templateAvatarKey=a=>TEMPLATE_AVATARS[a?.template]?a.template:TEMPLATE_AVATARS[a?.name]?a.name:'';
 export const templatePortrait=a=>PORTRAITS[TEMPLATE_AVATARS[templateAvatarKey(a)]]||'';
 // Agents created from scratch take the photo of their specialty's default agent (FORGE, PRISM, MOTHER WOLF…).
 export const rolePortrait=role=>{const k=ROLES[role]?.portrait;return PORTRAITS[TEMPLATE_AVATARS[ROLES[role]?.name]]||PORTRAITS[ROLE_DEFAULT_PORTRAIT[k]||k]||PORTRAITS[ROLE_DEFAULT_PORTRAIT[role]]||PORTRAITS[role]||PORTRAITS[ROLE_DEFAULT_PORTRAIT.backend];};
@@ -84,7 +79,6 @@ AGENT_PRESETS.op=OP_CATEGORIES.flatMap(c=>c.presets);
 export const opCategoryOf=role=>OP_CATEGORIES.find(c=>c.roles.includes(role))?.key||'outros';
 // Portuguese (pt-BR) catalog texts paired by key with the English base above.
 export const ROLES_PT=CATALOG.rolesPt;
-export const LEGACY_ROLES_PT={writer:['docs','Redator / Copywriter'],analyst:['data','Analista de Dados'],researcher:['custom','Pesquisador'],marketing:['custom','Marketing & Growth'],support:['custom','Suporte / Sucesso do Cliente'],legal:['custom','Jurídico / Compliance'],finance:['custom','Finanças']};
 export const SETUP_FEATURE_PT={title:'Setup do projeto',scope:'setup',priority:'P0',
  description:'Preparar a base do projeto na pasta da operação antes de qualquer feature: estrutura de pastas, stack e dependências definidas na arquitetura e nas ADRs, lint, formatação e testes conforme as diretrizes da squad, scripts de build e execução, variáveis de ambiente de exemplo e um README com o passo a passo para rodar.',
  criteria:'O projeto instala e roda localmente seguindo o README.\nLint e testes rodam com sucesso, com ao menos um teste de exemplo.\nA estrutura de pastas segue a arquitetura e as ADRs.\nExiste um .env.example sem segredos.\nNenhuma regra de negócio das features foi implementada nesta etapa.',
@@ -93,27 +87,17 @@ export const PRESETS_PT=CATALOG.pt;
 export function roleText(role,l=lang()){const r=ROLES[role]||ROLES.custom;return l==='pt-BR'&&ROLES_PT[role]?{...r,...ROLES_PT[role]}:r;}
 export function roleDescription(role,l=lang()){return roleText(role,l).description;}
 export function rolePrompt(role,l=lang()){return roleText(role,l).prompt;}
-export function legacyRoleOf(role,l=lang()){return(l==='pt-BR'?LEGACY_ROLES_PT[role]:null)||LEGACY_ROLES[role]||null;}
 export function setupFeature(l=lang()){return l==='pt-BR'?SETUP_FEATURE_PT:SETUP_FEATURE;}
 export function presetText(p,l=lang()){if(!p)return null;return l==='pt-BR'&&PRESETS_PT[p.name]?{...p,...PRESETS_PT[p.name]}:p;}
-// Declared (hoisted): migrateCatalogAgents uses it right after the catalog. Coding style lives in Guidelines (style-* subsets), never here.
+// Coding style lives in Guidelines (style-* subsets), never here.
 export function presetPrompt(p,l=lang()){const pt=l==='pt-BR',lp=presetText(p,l),r=roleText(p.role,l);return r.prompt+(lp.style?' '+lp.style:'')+(lp.specialty?(pt?` Especialização: ${lp.specialty}. Prefira os padrões, as ferramentas e as boas práticas dessa stack.`:` Specialization: ${lp.specialty}. Prefer the standards, tools, and best practices of this stack.`):'');}
-// SOUL of an agent: its template's soul (catalog codename), or the generic one. Declared (hoisted): used by normalizeWorkspace at load.
-export function soulKey(a){const n=retiredPresetName(a?.name)||a?.name;return AGENT_SOULS[a?.template]?a.template:AGENT_SOULS[n]?n:'';}
+// SOUL of an agent: its template's soul (catalog codename), or the generic one.
+export function soulKey(a){return AGENT_SOULS[a?.template]?a.template:AGENT_SOULS[a?.name]?a.name:'';}
 export function defaultSoul(a,l=lang()){const cat=soulsFor(l),s=cat.agents[soulKey(a)];return s?{soul:s.soul,hellos:[...s.hellos]}:{soul:cat.generic.soul,hellos:genericHellos(a?.role,a?.specialty,l)};}
-// Greeting lists still equal to an earlier catalog version (fingerprints in SOUL_HELLOS_PREV) move to the current one; edited lists are kept.
-export function helloPrint(list){return list.map(h=>String(h).trim().toLowerCase().slice(0,24)).join('|');}
-export function normalizeHellos(a,l='en',migrateV2Pt=false){const k=soulKey(a)||'__generic',d=defaultSoul(a,l).hellos,prev=SOUL_HELLOS_PREV[k]||[],ptCat=soulsFor('pt-BR'),ptList=k==='__generic'?ptCat.generic.hellos:ptCat.agents[k]?.hellos,ptPrint=ptList?helloPrint(ptList):'';
- if(Array.isArray(a.hellos)){const arr=a.hellos.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,300)).filter(Boolean).slice(0,8),hp=helloPrint(arr);if(!migrateV2Pt&&ptPrint&&hp===ptPrint)return arr;return arr.length&&prev.includes(hp)?d:arr;}
- if(typeof a.hello==='string'){const h=a.hello.trim();if(!h)return[];return d.includes(h)||prev.some(x=>helloPrint([h])===x.split('|')[0])?d:[h.slice(0,300)];}
- return d;}
-// A soul still equal to an earlier catalog version (SOUL_PREV) moves to the current one; edited or cleared souls are kept.
-export function normalizeSoul(a,s,l='en',migrateV2Pt=false){const k=soulKey(a),h=soulHash(s),ptCat=soulsFor('pt-BR'),ptSoul=k?ptCat.agents[k]?.soul:ptCat.generic.soul;if(!migrateV2Pt&&ptSoul&&soulHash(ptSoul)===h)return s;if(k)return(SOUL_PREV[k]||[]).includes(h)?defaultSoul(a,l).soul:s;return(SOUL_PREV.__generic||[]).includes(h)?soulsFor(l).generic.soul:s;}
-export function retiredPresetName(n,role){const r=({NOMAD:['PATHFINDER','commander'],PROFETA:['PATHFINDER','commander'],'ABELHA-RAINHA':['QUEEN BEE','commander'],VALETE:['JACK','mobile'],'ORÁCULO':['ECHO','po']})[n];return r&&(!role||r[1]===role)?r[0]:'';}
 /* Template agents: the preset is found by the agent's `template` (kept across renames) or by its codename.
    Catalog presets first, then each specialty's default agent (e.g. PROPHET, the default architect). */
 export function presetByName(n){
- if(!n)return null;n=retiredPresetName(n)||n; // renamed presets keep their old agents linked
+ if(!n)return null;
  const p=[...AGENT_PRESETS.commander,...AGENT_PRESETS.adr,...AGENT_PRESETS.prd,...AGENT_PRESETS.op].find(x=>x.name===n);if(p)return p;
  const e=Object.entries(ROLES).find(([,r])=>r.name===n);return e?{name:n,role:e[0]}:null;
 }
@@ -134,28 +118,4 @@ export function createPresetAgent(p,l=lang()){
  const r=ROLES[p.role],a={id:id('agent'),...presetDefaults(p,l),nextId:'',productionStage:'ready',hex:null,linkId:'',desk:''};
  a.hex=nearestFreeHex(validHex(r.hex)?r.hex:{q:0,r:0},takenHexes(),0)||{q:0,r:0};a.desk=firstFreeDesk(takenDesks(),p.role);
  state.agents.push(a);log(t('log.agentRecruited',{name:a.name}),'agent',a.id);save();return a;
-}
-/* Catalog migration. Prompts still equal to an earlier catalog version (PROMPT_PREV: soulHash of the prompt -> role:<role> or
-   preset:<NAME>; v1 = earlier English prompts, v2 = pre-v3 Portuguese prompts) take the current one for the workspace language;
-   edited prompts and agents created in v3+ workspaces (catalogVersion >= 3) are kept. Once per workspace (catalogVersion < 2),
-   unedited Guidelines get the coding style of their stack. Runs here, after the catalog exists, at load and on import. */
-export const PROMPT_PREV={"o1wlnx":"role:commander","1pkcuel":"role:po","e8imzs":"role:architect","fd249p":"role:backend","3qow2h":"role:frontend","1pnln5c":"role:qa","1an03j0":"role:pm","pb1tl3":"role:designer","9b6env":"role:mobile","nm2kvn":"role:devops","1k8cq17":"role:security","o3n84l":"role:data","1qlg14d":"role:docs","15i35jf":"role:dba","1ephhds":"role:dotnet","1dek3f6":"role:java","e9xxf5":"role:node","y87tv3":"role:react","136l1wn":"role:angular","co9wyy":"role:custom","dnnx9a":"preset:VANGUARD","nkh1cz":"preset:QUEEN BEE","13xl9dd":"preset:PATHFINDER","6p6f7z":"preset:ZERO","1inta0d":"preset:VIPER","1cuajam":"preset:RAPTOR","iculh0":"preset:PHANTOM","1b0rv1d":"preset:VOLT","s0sgba":"preset:BLAZE","1iocx15":"preset:VANILLA","x6aq2p":"preset:VERTEX","10xj01q":"preset:NEXUS","1qbt11g":"preset:TUSK","14myodw":"preset:MARLIN","6hkkbs":"preset:MONGOOSE","1yuzkwl":"preset:REDLINE","de395l":"preset:KRAKEN","1ot0cyz":"preset:STRATUS","1atqskh":"preset:CERULEAN","691kmc":"preset:BEDROCK","1frsci8":"preset:PIPELINE","1am8x2h":"preset:SNIPER","15ydpqh":"preset:SCALPEL","wgvpte":"preset:TEMPO","19blymd":"preset:BEACON","1bcm2yo":"preset:HUMMINGBIRD","va3teg":"preset:RIPTIDE","catmc5":"preset:SWIFTWING","qq13b9":"preset:KESTREL","87m21t":"preset:INFILTRATOR","7m763r":"preset:WARDEN","1u2ijeb":"preset:KEYMASTER","15enmzl":"preset:CONDUIT","594jtv":"preset:TORRENT","128m4v6":"preset:INSIGHT","9nh2d7":"preset:CANVAS","1vpxkil":"preset:MOSAIC","sxnjai":"preset:LEXICON","1gm5nh8":"preset:GUIDE","15blw0j":"role:commander","1y6ys1w":"role:po","fhqigm":"role:architect","3um1rt":"role:backend","1ccfc3v":"role:frontend","1t83edc":"role:qa","2xdr7q":"role:pm","ngm5er":"role:designer","19aota0":"role:mobile","1p3o7b":"role:devops","16744i9":"role:security","1l0ilfy":"role:data","vlyq5t":"role:docs","b629ka":"role:dba","102ge9m":"role:dotnet","1ujcu7t":"role:java","odj9d1":"role:node","16r1gwy":"role:react","1cq9i3h":"role:angular","1j41s66":"role:custom","7kgz2j":"preset:VANGUARD","1mhg7d7":"preset:QUEEN BEE","1s4pe8m":"preset:PATHFINDER","d01n2":"preset:ZERO","1eoakok":"preset:LEDGER","1bygtxx":"preset:KEYSTONE","1k6sn27":"preset:SKYLINE","zzixso":"preset:BASTION","u7t6cr":"preset:VIPER","kphm2k":"preset:RAPTOR","1r04e1m":"preset:PHANTOM","1jiayz":"preset:VOLT","15sluva":"preset:BLAZE","3gtput":"preset:VANILLA","1g8uf7h":"preset:VERTEX","1g659f2":"preset:NEXUS","1at8fsl":"preset:TUSK","dsk93r":"preset:MARLIN","1dv1njv":"preset:MONGOOSE","1obfto6":"preset:REDLINE","1pxrps5":"preset:FEATHER","r1r3om":"preset:QUILL","139rz26":"preset:PEBBLE","15pseu6":"preset:KEEL","pzr0bb":"preset:GATEKEEPER","fx6yhs":"preset:SURGE","wdtrdg":"preset:ORBIT","bqzwvv":"preset:KRAKEN","tnb7z1":"preset:STRATUS","1mnuybn":"preset:CERULEAN","1ce5466":"preset:BEDROCK","q1mphu":"preset:PIPELINE","1dmw85z":"preset:SNIPER","9i5c6v":"preset:SCALPEL","10fqc48":"preset:TEMPO","1s8qjcn":"preset:BEACON","1ycnsol":"preset:HUMMINGBIRD","3yfi5z":"preset:RIPTIDE","x63h60":"preset:SWIFTWING","1asf5ga":"preset:KESTREL","1nqs0h1":"preset:INFILTRATOR","1wublvv":"preset:WARDEN","10cukqf":"preset:KEYMASTER","1n0a8k4":"preset:CONDUIT","ec5tj6":"preset:TORRENT","1nbbd3h":"preset:INSIGHT","dfy13x":"preset:CANVAS","k7lmlf":"preset:MOSAIC","yxl2vk":"preset:LEXICON","5h8bli":"preset:GUIDE"};
-export function migrateCatalogAgents(ws){
- let changed=false;const wsLang=normalizeLang(ws.settings?.lang),ver=ws.settings?.catalogVersion||1,migrateV2Pt=ver<3;
- for(const a of ws.agents){
-  const h=soulHash(a.prompt),k=PROMPT_PREV[h];if(!k)continue;const cut=k.indexOf(':'),kind=k.slice(0,cut),name=k.slice(cut+1);
-  const p=kind==='preset'?presetByName(name):null,ptNow=p?presetPrompt(p,'pt-BR'):rolePrompt(name,'pt-BR');
-  if(!migrateV2Pt&&ptNow&&soulHash(ptNow)===h)continue;
-  const next=p?presetPrompt(p,wsLang):rolePrompt(name,wsLang);if(next&&next!==a.prompt){a.prompt=next;changed=true;}
- }
- if(ver<2){
-  for(const a of ws.agents){
-   const c=a.conventions;if(!c||(c.subsets||[]).some(s=>String(s.source).startsWith('builtin:style-')))continue;
-   const allowed=agentTemplateOf(a)?.conv?.subsets||[],untouched=convTemplateMatches(c.family,c.template,c.base)&&(c.subsets||[]).every(s=>{const key=String(s.source).replace(/^builtin:/,'');return String(s.source).startsWith('builtin:')&&allowed.includes(key)&&convSubsetMatches(key,s.content);});
-   const add=untouched?codeStyleKeys(a).map(k=>convSubsetOf(k,wsLang)).filter(Boolean):[];if(!add.length)continue;
-   c.subsets=[...add.map(s=>({id:id('conv'),name:s.name,content:s.content,source:'builtin:'+s.key})),...(c.subsets||[])];changed=true;
-  }
- }
- if(ver<3){ws.settings.catalogVersion=3;changed=true;}
- return changed;
 }

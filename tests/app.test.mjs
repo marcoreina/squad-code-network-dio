@@ -179,8 +179,6 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       homeAttentionHTML,
       ROLES,
       ROLES_PT,
-      LEGACY_ROLES,
-      LEGACY_ROLES_PT,
       AGENT_PRESETS,
       OP_CATEGORIES,
       PRESETS_PT,
@@ -194,7 +192,6 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       RUN_STATES,
       STREAM_SILENCE_MS,
       PORTRAITS,
-      migrateCatalogAgents,
       roleText,
       roleDescription,
       rolePrompt,
@@ -936,38 +933,25 @@ test('English catalogs, seed workspace, renamed avatars, localized fallbacks, an
   assert.equal(app.TEMPLATE_AVATARS.JACK, 'avatar-jack');
   assert.equal(app.TEMPLATE_AVATARS.GUIDE, 'avatar-wayfarer');
 
-  // normalizeWorkspace localizes missing title/project name fallbacks and migrates legacy ADR status + retired presets + pre-v3 v2 Portuguese prompts/souls
-  const legacy = JSON.parse(JSON.stringify(state));
-  legacy.settings.catalogVersion = 2;
-  legacy.projects[0].name = '';
-  legacy.projects[0].features[1].title = '';
-  legacy.projects[0].adrs = [
+  // normalizeWorkspace localizes missing title/project name fallbacks and normalizes ADR statuses
+  const sample = JSON.parse(JSON.stringify(state));
+  sample.projects[0].name = '';
+  sample.projects[0].features[1].title = '';
+  sample.projects[0].adrs = [
     { id: 'adr-pt-1', title: 'PT ADR', status: 'Aceito', content: '## Context' },
     { id: 'adr-pt-2', title: 'PT ADR 2', status: 'Substituído', content: '## Context' },
   ];
-  legacy.agents[0].name = 'ABELHA-RAINHA';
-  legacy.agents[0].template = 'ABELHA-RAINHA';
-  legacy.agents[0].prompt = 'Você é o comandante de desenvolvimento. Leia o briefing do projeto, decomponha as features em trabalho verificável, atribua os especialistas certos, respeite as dependências e mantenha os handoffs concisos. Exponha os bloqueios. Não invente resultados de execução. Exija aprovação humana antes de marcar uma feature como concluída.';
-  legacy.agents[0].soul = 'Coordenadora calorosa e agregadora. Pensa em várias frentes ao mesmo tempo e gosta de ver todo mundo andando junto. Fala no plural, celebra as entregas do time e divide o trabalho em partes que avançam em paralelo. Sempre de prontidão para reorganizar as tarefas quando algo muda.';
-  legacy.agents[0].hellos = ['Oi! Que bom te ver. O que a gente precisa entregar agora? Já vou pensando em como dividir entre o time 🙂', 'Olá! Me conta o que está na mesa, que eu vejo o que dá para tocar em paralelo.', 'Oi, tudo certo? Me passa a ideia e eu organizo quem pega o quê na squad.'];
-  // User-customized prompt must stay untouched
-  legacy.agents[1].prompt = 'Custom user prompt that must never be overwritten.';
+  sample.agents[1].prompt = 'Custom user prompt that must never be overwritten.';
 
   app.setLang('en');
-  const normEn = app.normalizeWorkspace(legacy);
+  const normEn = app.normalizeWorkspace(sample);
   assert.equal(normEn.projects[0].name, 'New project');
   assert.equal(normEn.projects[0].features[1].title, 'Untitled');
   assert.deepEqual(Array.from(normEn.projects[0].adrs, a => a.status), ['Accepted', 'Superseded']);
-  assert.equal(normEn.agents[0].name, 'QUEEN BEE');
-  assert.equal(normEn.agents[0].template, 'QUEEN BEE');
-  assert.match(normEn.agents[0].soul, /Warm, unifying coordinator/);
-  assert.match(normEn.agents[0].hellos[0], /Great to see you/);
-  assert.equal(app.migrateCatalogAgents(normEn), true);
-  assert.equal(normEn.agents[0].prompt, app.ROLES.commander.prompt);
   assert.equal(normEn.agents[1].prompt, 'Custom user prompt that must never be overwritten.');
 
   app.setLang('pt-BR');
-  const normPt = app.normalizeWorkspace(legacy);
+  const normPt = app.normalizeWorkspace(sample);
   assert.equal(normPt.projects[0].name, 'Novo projeto');
   assert.equal(normPt.projects[0].features[1].title, 'Sem título');
   app.setLang('en');
@@ -976,7 +960,7 @@ test('English catalogs, seed workspace, renamed avatars, localized fallbacks, an
 test('every catalog entry exists in both en and pt-BR, creating in pt-BR yields Portuguese text, and existing agents are not rewritten', () => {
   const app = loadApp();
 
-  // 1. ROLES & LEGACY_ROLES parity
+  // 1. ROLES parity
   const roleKeys = Object.keys(app.ROLES);
   assert.deepEqual(Object.keys(app.ROLES_PT).sort(), [...roleKeys].sort());
   for (const rk of roleKeys) {
@@ -985,7 +969,6 @@ test('every catalog entry exists in both en and pt-BR, creating in pt-BR yields 
     assert.ok(enR.description && ptR.description && enR.description !== ptR.description, `role ${rk} description parity`);
     assert.ok(enR.prompt && ptR.prompt && enR.prompt !== ptR.prompt, `role ${rk} prompt parity`);
   }
-  assert.deepEqual(Object.keys(app.LEGACY_ROLES_PT).sort(), Object.keys(app.LEGACY_ROLES).sort());
 
   // 2. AGENT_PRESETS & SETUP_FEATURE parity
   const allPresets = [
@@ -1097,10 +1080,9 @@ test('every catalog entry exists in both en and pt-BR, creating in pt-BR yields 
   assert.match(opPt.features[0].criteria, /README/);
   assert.equal(app.createFeature('Checkout Pix', 1).criteria, 'Critérios de aceitação definidos no briefing.');
 
-  // Switching back to en and running normalizeWorkspace + migrateCatalogAgents (reload simulation) does NOT rewrite the pt-BR agent
+  // Switching back to en and running normalizeWorkspace (reload simulation) does NOT rewrite the pt-BR agent
   state.settings.lang = app.setLang('en');
   const reloaded = app.normalizeWorkspace(JSON.parse(JSON.stringify(state)));
-  app.migrateCatalogAgents(reloaded);
   const reloadedLedger = reloaded.agents.find(a => a.name === 'LEDGER');
   assert.equal(reloadedLedger.prompt, ledger.prompt);
   assert.equal(reloadedLedger.soul, ledger.soul);

@@ -315,9 +315,6 @@ each bridge start, before importing or restoring a backup, and when another tab 
 kept, each restorable with one click). If the bridge goes offline, changes stay in the browser (`SAVED IN BROWSER
 ONLY` in the footer) and sync on the next load.
 
-Upgrading from older JSON storage (`data/workspace.json` + `data/backups/`): on first start the bridge imports
-those files into SQLite and moves them to `data/legacy-json/`.
-
 When opened directly as a file (`index.html`, demo mode), state lives only in browser `localStorage`. Use **Export
 workspace** / **Import backup** in Settings to back up and restore JSON snapshots.
 
@@ -373,7 +370,7 @@ squad-code-network/
 │   │   ├── chat.js     # Feature co-writing, Agent Teams, and agent chat
 │   │   ├── bridge.js   # Bridge fetch, SSE streaming, console, command preview
 │   │   ├── squads.js   # Squad Studio command tree and slot picker
-│   │   ├── catalog.js  # Roles, scopes, agent presets, and migrations
+│   │   ├── catalog.js  # Roles, scopes, and agent presets
 │   │   └── ...         # conventions-ui.js, dom.js, export.js, grid.js, icons.js, models.js
 │   ├── city.js         # 3D hexagonal city and isometric office (Three.js)
 │   ├── conventions.js  # Agent guidelines catalog (base templates + subsets)

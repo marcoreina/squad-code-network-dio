@@ -1,5 +1,5 @@
 import { BRIDGE_TOKEN, bridgeFetch, checkBridge, commandPreviewHTML, liveMode, loadClaudeModels, openConsole, refreshCommandPreview, runTag, runtime } from './bridge.js';
-import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, migrateCatalogAgents, normalizeAdrStatus, presetByName, roleLabel, roleOf, roleOptions, roleShort, roleText, templatePortrait } from './catalog.js';
+import { ADR_STATUS, AGENT_STAGES, CODENAMES, CODENAME_RE, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TOOLS, TOOL_INFO, agentTemplateOf, codenameTaken, defaultSoul, normalizeAdrStatus, presetByName, roleLabel, roleOf, roleOptions, roleShort, roleText, templatePortrait } from './catalog.js';
 import { FE_MD, agentChatStop, chatFamily, docAgentButton, docAgents, docChatStop, featureChatStop, openAgentTeams, openFeatureEditor, teamsCtaHTML, teamsPowerOff } from './chat.js';
 import { conventionFamilyOf, conventionsPaneHTML, defaultConventions, refreshConvTemplates, updateConvPreview } from './conventions-ui.js';
 import { $, $$, E, clock, clone, download, flashTransmission, id, money, nowISO, pad, toast } from './dom.js';
@@ -372,7 +372,7 @@ export function openHelp(){
 }
 // Import and saved versions: with the bridge, the current workspace becomes a saved version first, so the swap can be undone.
 export function restoreWorkspace(raw,label){
- const imported=normalizeWorkspace(raw);migrateCatalogAgents(imported);
+ const imported=normalizeWorkspace(raw);
  confirmAction(t('settings.restore.title'),t('settings.restore.msg',{agents:imported.agents.length,projects:imported.projects.length,label,note:t(diskSync.on?'settings.restore.noteDb':'settings.restore.noteBrowser')}),async()=>{if(diskSync.on)await bridgeFetch('/api/workspace/backups',{method:'POST',body:JSON.stringify(state)}).catch(()=>{});setState(imported);ui.selectedId=project().commanderId;ui.view='network';save();render();MapNetwork.home();toast(t('settings.restore.toast'));},t('settings.restore.btn'));
 }
 export async function importWorkspace(file){
@@ -403,7 +403,7 @@ export function freshWorkspace(name){
 export function dbSetupLock(on){$$('#modalRoot button,#modalRoot input').forEach(el=>{el.disabled=on;});}
 export async function dbSetupCreate(raw,kind){
  if(ui.dbSetupBusy||!diskSync.setup)return;let ws;
- try{ws=normalizeWorkspace(raw);migrateCatalogAgents(ws);}catch(error){return toast(error.message||t('dbSetup.invalid'),'error');}
+ try{ws=normalizeWorkspace(raw);}catch(error){return toast(error.message||t('dbSetup.invalid'),'error');}
  ui.dbSetupBusy=true;dbSetupLock(true);
  try{
   const r=await bridgeFetch('/api/setup',{method:'POST',body:JSON.stringify(ws)});
