@@ -230,7 +230,7 @@ export const DOC_ROWS={
  glossary:{get title(){return t('ops.docGlossary');},path:'docs/project/glossary.md',doc:'kickoff',fields:['glossary']},
  architecture:{get title(){return t('ops.docArchitecture');},path:'docs/architecture/',doc:'kickoff',fields:['architecture']}
 };
-// Agenda of the meetup (top bar chips and the "## Pauta" of the prompt): each item is filled like projectGaps checks it.
+// Agenda of the meetup (top bar chips and the "## Agenda" of the prompt): each item is filled like projectGaps checks it.
 export const TEAMS_AGENDA=[['briefing','teams.agenda.briefing',['briefing']],['vision','teams.agenda.vision',['vision']],['scope','teams.agenda.scope',['scopeIn','scopeOut']],['glossary','teams.agenda.glossary',['glossary']],['architecture','teams.agenda.architecture',['architecture'],true]];
 export function adrBlockHTML(a,i){return`<div class="adr-block"><input type="hidden" name="adrId" value="${E(a.id)}"><div class="adr-head"><span class="adr-num">ADR-${String(i+1).padStart(3,'0')}</span><input name="adrTitle" value="${E(a.title)}" maxlength="120" placeholder="${E(t('ops.adrTitlePlaceholder'))}" aria-label="${E(t('ops.adrTitleAria'))}"><select name="adrStatus" aria-label="${E(t('ops.adrStatusAria'))}">${ADR_STATUS.map(x=>`<option value="${E(x)}" ${a.status===x?'selected':''}>${E(adrStatusLabel(x))}</option>`).join('')}</select><button type="button" class="icon-button small" data-action="adr-remove" aria-label="${E(t('ops.adrRemoveAria'))}">${icon('trash')}</button></div><textarea name="adrContent" class="code" maxlength="12000" aria-label="${E(t('ops.adrContentAria'))}">${E(a.content)}</textarea></div>`;}
 export function renumberAdrs(list=$('#adrList')){[...(list?.querySelectorAll('.adr-num')||[])].forEach((el,i)=>el.textContent='ADR-'+String(i+1).padStart(3,'0'));}
@@ -527,7 +527,7 @@ export function renderHome(){
  root.scrollTop=scroll;
 }
 export function opsBlock(id,sig,html){const el=document.getElementById(id);if(!el||opsSig[id]===sig)return;opsSig[id]=sig;el.innerHTML=html();}
-export const PRIORITIES=[['P0','P0 / Essencial'],['P1','P1 / Importante'],['P2','P2 / Incremento']];
+export const PRIORITIES=['P0','P1','P2'];
 function opsRunBadge(rst){
  if(rst==='disconnected')return['tone-disconnected',t('console.state.disconnected')];
  if(rst==='unknown'){const secs=Math.max(1,Math.floor(silentDurationMs(runner?.lastActivityAt)/1000));return['tone-unknown',t('console.state.unknown',{secs})];}

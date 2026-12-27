@@ -115,7 +115,7 @@ body:not(.reduce-motion) .map-node.selected .node-icon{animation:sel-icon 2.8s e
 .cmd-lines b{font-weight:400;color:var(--cyan)}
 .cmd-lines i{font-style:normal;color:#e8c07a}
 .cmd-preview>.hint{display:block;padding:0 14px 12px}
-/* General home (PAINEL) */
+/* General home (Dashboard) */
 .home-mode .left-hud,.home-mode .right-hud,.home-mode .bottom-hud,.home-mode .map-side-controls,.home-mode .restore-hud{opacity:0;pointer-events:none}
 .home-mode #mapNodes{opacity:.25}
 .home-view{position:absolute;z-index:3;top:106px;left:0;right:0;bottom:0;overflow:auto;background:linear-gradient(180deg,#080a0bd9,#080a0bf2 40%);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
@@ -410,7 +410,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 #mapViewport[data-view=office] .map-node .node-caption{display:none}
 #mapViewport.dragging .agent-card{cursor:grabbing}
 
-/* PROJETOS page: operations list + inline briefing + features. */
+/* PROJECTS page: operations list + inline briefing + features. */
 .ops-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;align-items:start}
 .ops-list{position:sticky;top:0;display:flex;flex-direction:column;gap:8px}
 .ops-list-head{display:flex;justify-content:space-between;font:9px var(--mono);letter-spacing:1.5px;color:var(--muted);padding:0 2px 4px}
@@ -450,7 +450,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 .ops-section .hint{margin-top:12px}
 @media (max-width:900px){.ops-layout{grid-template-columns:1fr}.ops-list{position:static}.ops-feature{flex-wrap:wrap}.ops-feature .grow{flex-basis:60%}}
 
-/* PROJETOS page: features toolbar, list/board toggle, inline plan and feature detail panel. */
+/* PROJECTS page: features toolbar, list/board toggle, inline plan and feature detail panel. */
 .ops-feature-tools{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .ops-feature-tools .search-box{flex:1;max-width:420px}
 .ops-segmented{display:inline-flex;border:1px solid #ffffff26}
@@ -482,7 +482,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 .ops-feature-open{display:block;text-align:left;min-width:0;background:none;border:0;padding:0;color:inherit;cursor:pointer}
 .ops-kanban{margin:0;overflow-x:auto}
 .ops-plan{border:1px solid #30c5e84d;background:#08131699;padding:16px 18px;margin-bottom:16px}
-/* PROJETOS page: sprints as accordions; feature rows are dragged between them to change sprint. */
+/* PROJECTS page: sprints as accordions; feature rows are dragged between them to change sprint. */
 .ops-sprints{display:flex;flex-direction:column;gap:10px}
 .sprint{border:1px solid #ffffff17;background:#070b0d;transition:border-color .15s,background .15s}
 .sprint:not(.collapsed){border-color:#30c5e833}
@@ -580,7 +580,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 .squad-pick:hover .squad-card{border-color:#30c5e866}
 .squad-pick input:checked+.squad-card{border-color:var(--cyan);background:#0b171b;box-shadow:inset 3px 0 0 var(--cyan)}
 .squad-pick input:focus-visible+.squad-card{outline:1px solid var(--cyan)}
-/* Nova operação wizard (op-new) and the SQUAD tab's operation picker (op-pick). */
+/* New operation wizard (op-new) and the SQUAD tab's operation picker (op-pick). */
 .op-new-ask{margin:0 0 14px;font-size:14px;color:var(--muted)}
 .op-new-ask strong{color:var(--ink);font-weight:600}
 .op-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -726,7 +726,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 .reduce-motion .sq-pop,.reduce-motion .sq-pop-backdrop{animation:none}
 @media (max-width:900px){.sq-pop .sq-detail{grid-template-columns:80px 1fr}.sq-pop .sq-detail-icon{width:80px;height:100px}}
 
-/* Selector pop-up: agent instructions excerpt with "Ver mais"; hidden while the full agent studio is open. */
+/* Selector pop-up: agent instructions excerpt with "See more"; hidden while the full agent studio is open. */
 .sq-detail-prompt{margin-top:10px;padding:10px 12px;border:1px solid #ffffff12;background:#060a0c}
 .sq-detail-prompt[hidden]{display:none}
 .sq-detail-prompt .eyebrow{display:block;margin-bottom:6px}
@@ -747,7 +747,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 .sq-commander .sq-ring.photo img{transform:scale(.92)}
 
 /* Squad Studio motion: the commander ring rotates and breathes; every 5s a pulse wave flows DOWN the chain of command
-   (trunk -> reconhecimento bus -> ADR/PRD -> operação bus -> operators). Delays are phase offsets of one shared cycle. */
+   (trunk -> scouts bus -> ADR/PRD -> operation bus -> operators). Delays are phase offsets of one shared cycle. */
 .sq-commander .sq-ring:after{animation:sq-spin 16s linear infinite}
 .sq-commander .sq-ring:before{content:"";position:absolute;inset:-9px;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,transparent 0 72%,#30c5e833 80%,#30c5e8 92%,#e6fbff 95%,transparent 96%);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));animation:sq-spin 4s linear infinite reverse}
 .sq-commander.empty .sq-ring:before{display:none}
@@ -825,7 +825,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 .sq-cat-now{position:absolute;top:8px;right:8px;font:6.5px var(--mono);letter-spacing:1px;font-style:normal;color:#071719;background:var(--cyan);padding:2px 5px}
 .sq-pop .sq-strip.cats:before,.sq-pop .sq-strip.cats:after{width:190px;margin-left:-95px}
 
-/* Agent studio: AVANÇADO tab (conventions & best practices). */
+/* Agent studio: ADVANCED tab (conventions & best practices). */
 .conv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:14px}
 .conv-head .hint{margin:6px 0 0;max-width:520px}
 .conv-undo{display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:10px;border:1px solid #30c5e844;background:#0b171b;font-size:11px;color:#bfe9f4}
@@ -861,7 +861,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 .conv-md .md-check{color:var(--cyan)}
 @media (max-width:900px){.conv-head{flex-direction:column}.conv-save{flex-direction:column}}
 
-/* DIRETRIZES tab: template dropdown and subset search menu. */
+/* Guidelines tab: template dropdown and subset search menu. */
 .conv-head .tag{flex-shrink:0;margin-top:2px}
 .conv-tpl-field{margin-bottom:10px}
 .conv-tpl-row{display:flex;gap:8px;align-items:center}
@@ -919,7 +919,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 @keyframes crt-beam{0%{background-position:0 100%,0 0}40%,100%{background-position:0 0,0 0}}
 /* Phones: the wrapped band description needs room above the commander ring. */
 @media (max-width:720px){.sq-band:first-child{padding-top:54px}}
-/* Project documentation (PROJETOS > briefing form): collapsible blocks and the ADR list. */
+/* Project documentation (PROJECTS > briefing form): collapsible blocks and the ADR list. */
 .ops-docs{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .ops-doc{border:1px solid #ffffff17;background:#070b0d}
 .ops-doc[open]{border-color:#30c5e844}
@@ -937,7 +937,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 .ops-doc.fe-updated{border-color:var(--cyan);box-shadow:0 0 18px #30c5e822}
 .ops-doc-badges{margin-left:auto;display:flex;align-items:center;gap:6px;flex-shrink:0}
 .ops-doc-badges .ops-doc-state{margin-left:0}
-/* Reconhecedor who co-writes the document (PROJECT_DOCS): portrait with a pen, opens the document editor. */
+/* Scout who co-writes the document (PROJECT_DOCS): portrait with a pen, opens the document editor. */
 .ops-doc-agent{position:relative;flex-shrink:0;width:26px;height:26px;margin:-5px -4px -5px 0;padding:0;border:1px solid #30c5e855;border-radius:50%;background:#0b1114;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}
 .ops-doc-agent img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .ops-doc-agent:after{content:'\270E';position:absolute;right:-4px;bottom:-3px;width:12px;height:12px;border-radius:50%;background:var(--cyan);color:#041014;font:700 8px/12px var(--sans);text-align:center}
@@ -1000,7 +1000,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 .fe-chat-head strong{display:block;font:600 13px var(--sans)}
 .fe-chat-head small{font:8px var(--mono);letter-spacing:1.3px;color:var(--cyan)}@media (max-width:900px){.modal.feature-editor{height:auto}.feature-editor .modal-body{overflow:auto;display:block}.fe-layout{grid-template-columns:1fr}.fe-form{overflow:visible}.fe-chat{border-left:0;border-top:1px solid #ffffff14}}
 @media (max-width:640px){.fe-form{padding:18px 16px}.fe-title{font-size:18px}}
-/* Feature editor: Markdown blocks (view like the DIRETRIZES preview / edit the source), collapsible; model chip. */
+/* Feature editor: Markdown blocks (view like the Guidelines preview / edit the source), collapsible; model chip. */
 .fe-md{margin-top:12px;border:1px solid #ffffff12;background:#070b0d;transition:border-color .3s,box-shadow .5s}
 .fe-md.fe-updated{border-color:var(--cyan);box-shadow:inset 0 0 0 1px #30c5e855,0 0 18px #30c5e822}
 .fe-md-head{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-bottom:1px solid #ffffff0d}
@@ -1040,7 +1040,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 /* Native option lists: dark background so the (light) text stays readable on Windows. */
 select option,select optgroup{background-color:#0b1215;color:#e3eaed}
 .fe-select select{color-scheme:dark}
-/* Checklist items show only the ☐/☑ glyph, not the list bullet (feature editor and DIRETRIZES preview). */
+/* Checklist items show only the ☐/☑ glyph, not the list bullet (feature editor and Guidelines preview). */
 .conv-md li:has(>.md-check){list-style:none;margin-left:-16px}
 /* Co-writing conversation, iMessage style (dark): bubbles with tails, typing dots, pop-in, smooth scroll, pill composer.
    The header above keeps the app style; the panel background is the tail mask colour (--im-bg). */
@@ -1190,7 +1190,7 @@ select option,select optgroup{background-color:#0b1215;color:#e3eaed}
 .ac-opt:active{transform:scale(.95)}
 .ac-opt[data-opt="menu"]{border-color:#3a3a3c;background:none;color:var(--im-muted)}
 .ac-hint{font-size:11.5px;color:var(--im-muted);padding-left:4px}
-/* Live reply: the bubble grows while the model writes, with a caret; the typing row keeps only its Parar button. */
+/* Live reply: the bubble grows while the model writes, with a caret; the typing row keeps only its Stop button. */
 .fe-typing-row.streaming .fe-typing{display:none}
 .fe-bubble.live .fe-bubble-md>:last-child::after{content:'';display:inline-block;width:7px;height:1em;margin-left:3px;vertical-align:-2px;border-radius:2px;background:currentColor;opacity:.55;animation:fe-caret 1s steps(1) infinite}
 @keyframes fe-caret{50%{opacity:0}}
@@ -1234,7 +1234,7 @@ select option,select optgroup{background-color:#0b1215;color:#e3eaed}
 .node-actions.pop .node-bubble.move{animation-delay:.05s}
 .node-actions.pop .node-bubble.edit{animation-delay:.1s}
 @keyframes nb-pop{from{opacity:0;scale:.4}to{opacity:1;scale:1}}
-/* Move mode (bubble "Deslocar"): banner with Cancelar, a tip that follows the cursor naming the hex / desk; bubbles hide. */
+/* Move mode (bubble "Move"): banner with Cancel, a tip that follows the cursor naming the hex / desk; bubbles hide. */
 #mapViewport.map-moving{cursor:crosshair}
 #mapViewport.map-moving .node-actions{display:none}
 .map-move-hint{position:absolute;left:50%;top:calc(var(--topbar-h,72px) + 16px);transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:12px;padding:7px 7px 7px 14px;background:#070b0df2;border:1px solid #30c5e866;box-shadow:0 10px 30px #000a;font:9px var(--mono);letter-spacing:1.2px;color:#9fb0b8;white-space:nowrap;cursor:default;animation:nb-pop .25s ease-out both}
@@ -1392,7 +1392,7 @@ select option,select optgroup{background-color:#0b1215;color:#e3eaed}
 @media (prefers-reduced-motion:reduce){.room-row,.room-call-line i,.room-baton-run i,.room-dots b{animation:none!important}}
 .room-status.idle i{background:#5e737e;box-shadow:none}
 /* Operation chat (app.js openOpsChat/opsChatBuild): a group chat in the left HUD's place, WhatsApp style. While it is open on the
-   Squad map the roster (with Novo agente, Briefing, Squad Studio) and the bottom strip's agent/briefing buttons step aside. */
+   Squad map the roster (with New agent, Briefing, Squad Studio) and the bottom strip's agent/briefing buttons step aside. */
 #workspace.ops-chat-on .left-hud{display:none}
 #workspace.ops-chat-on .legend-strip [data-action=agent-new],#workspace.ops-chat-on .legend-strip [data-action=briefing]{display:none}
 #workspace.ops-chat-dock .bottom-hud{left:calc(var(--oc-w,380px) + 24px)}
@@ -1481,7 +1481,7 @@ body.oc-resizing .ops-chat{transition:none}
 body.reduce-motion .ops-chat,body.reduce-motion .oc-mini-dot.live{animation:none}
 @media (prefers-reduced-motion:reduce){.ops-chat,.oc-mini-dot.live{animation:none}}
 /* Agent Teams: the kickoff meetup (modal kind 'teams'), full screen like a Teams call. Top bar, video stage with the agents' tiles
-   (or the shared screen of whoever is writing) and the side panel with the chat and the Documentos tab. */
+   (or the shared screen of whoever is writing) and the side panel with the chat and the Documents tab. */
 .at-cta{display:flex;align-items:center;gap:12px;padding:7px 14px 7px 8px;border:1px solid #30c5e855;background:linear-gradient(90deg,#30c5e816,#30c5e805);color:var(--ink);cursor:pointer;text-align:left;transition:border-color .15s,background .15s}
 .at-cta:hover,.at-cta:focus-visible{border-color:var(--cyan);background:#30c5e822;outline:none}
 .at-cta-faces{display:flex}.at-cta-faces img{width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid #070b0d;background:#0b1114}.at-cta-faces img+img{margin-left:-10px}
@@ -1566,7 +1566,7 @@ body:not(.reduce-motion) .at-tile[data-state="idle"] .at-tile-face{animation:at-
 /* A click on an agent's camera tags it in the chat. */
 .at-tile[data-agent]{cursor:pointer}
 .at-tile[data-agent]:hover{border-color:#30c5e877}
-/* @mentions (Teams style): chips in the bubbles, the participants list above the field and the "Para:" line. */
+/* @mentions (Teams style): chips in the bubbles, the participants list above the field and the "To:" line. */
 .at-mention{display:inline;padding:0 4px;margin:0 1px;border:0;border-radius:4px;background:#30c5e826;color:#7fe0f5;font:inherit;font-weight:600;line-height:inherit;cursor:pointer}
 .at-mention:hover,.at-mention:focus-visible{background:#30c5e840;color:#fff;outline:none}
 .fe-bubble.user .at-mention{background:#ffffff1f;color:#fff}
@@ -1602,7 +1602,7 @@ body.at-resizing{cursor:col-resize;user-select:none}
 .at-stage[data-mode="share"] .at-guest-tag{top:6px;right:6px;padding:2px 5px;font-size:7px}
 body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .45s ease-in both;pointer-events:none}
 @keyframes at-leave{to{opacity:0;transform:scale(.9) translateY(8px)}}
-/* Sair: CRT power-off on the inert ghost of the overlay (teamsPowerOff): everything inside freezes, the screen flashes, collapses to a line, then a dot. */
+/* Leave: CRT power-off on the inert ghost of the overlay (teamsPowerOff): everything inside freezes, the screen flashes, collapses to a line, then a dot. */
 .overlay.at-off{pointer-events:none;animation:at-off-fade .86s ease-in both}.overlay.at-off *,.overlay.at-off *:before,.overlay.at-off *:after{animation:none!important;transition:none!important}.overlay.at-off .modal.agent-teams{animation:at-power-off .76s cubic-bezier(.3,0,.2,1) both!important;transform-origin:50% 50%;will-change:transform,filter,opacity}.overlay.at-off:after{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:#e6fbff;box-shadow:0 0 14px 3px #30c5e8cc,0 0 48px 14px #30c5e866;opacity:0;animation:at-off-line .76s cubic-bezier(.3,0,.2,1) both}
 @keyframes at-power-off{0%{transform:scale(1);filter:brightness(1)}18%{transform:scale(1.012);filter:brightness(1.7) contrast(1.15)}50%{transform:scale(1,.004);filter:brightness(2.6);opacity:1}76%{transform:scale(.03,.004);filter:brightness(3);opacity:1}100%{transform:scale(0,.004);opacity:0}}
 @keyframes at-off-line{0%,36%{opacity:0;transform:scaleX(1)}50%{opacity:1;transform:scaleX(1)}76%{opacity:1;transform:scaleX(.03)}88%{opacity:1;transform:scaleX(.006)}100%{opacity:0;transform:scaleX(0)}}
@@ -10764,7 +10764,7 @@ vFcT = position.y + 0.5;
       for (let i = 0; i < 8; i++) { const a = r() * Math.PI * 2, d = r() * R * .9; g.fillStyle = i < 2 ? '#ffd2d6' : 'rgba(255,90,105,.9)'; g.beginPath(); g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, i < 2 ? 4 : 2.5, 0, Math.PI * 2); g.fill(); }
       for (let i = 0; i < 9; i++) { const h = 20 + r() * 78; g.fillStyle = i === 4 ? 'rgba(255,205,210,.92)' : 'rgba(255,70,85,.75)'; g.fillRect(232 + i * 14, 132 - h, 9, h); }
       for (let i = 0; i < 6; i++) { g.fillStyle = `rgba(255,${110 + i * 14},${120 + i * 12},${(.35 + r() * .4).toFixed(2)})`; g.fillRect(232, 156 + i * 15, 40 + r() * 80, 6); }
-      g.fillStyle = 'rgba(255,140,150,.8)'; g.font = '600 12px monospace'; g.fillText('OPERAÇÃO', 380, 44);
+      g.fillStyle = 'rgba(255,140,150,.8)'; g.font = '600 12px monospace'; g.fillText('OPERATION', 380, 44);
       g.fillStyle = 'rgba(255,205,210,.96)'; g.font = '700 40px monospace'; g.fillText(`T-${String(1 + Math.floor(r() * 9)).padStart(2, '0')}:${String(Math.floor(r() * 60)).padStart(2, '0')}`, 376, 92);
       g.strokeStyle = 'rgba(255,150,160,.9)'; g.lineWidth = 2; g.beginPath();
       for (let x = 376, y = 200; x <= 500; x += 8) { y = Math.max(150, Math.min(240, y + (r() - .5) * 28)); if (x === 376) g.moveTo(x, y); else g.lineTo(x, y); }
@@ -11503,7 +11503,7 @@ vFcT = position.y + 0.5;
     if (morphing) { queuedMode = next; return; }
     gl?.finishRise();
     const swap = () => { pendingMode = null; mode = next; if (gl && mode === 'office') gl.ensureOffice(); gl?.hover(null); viewport.classList.remove('hex-hover-empty', 'war-hover', 'map-fading'); viewport.dataset.view = mode; home(); if (gl) gl.sync(); updatePositions(); invalidate(); };
-    // Animate only when the map is visible; on boot, behind the Painel or with reduced motion the swap is immediate.
+    // Animate only when the map is visible; on boot, behind the Dashboard or with reduced motion the swap is immediate.
     if (!booted || paused || reducedMotion()) { swap(); return; }
     pendingMode = next;
     if (!gl) { viewport.classList.add('map-fading'); setTimeout(swap, 170); return; }
@@ -11771,7 +11771,7 @@ vFcT = position.y + 0.5;
     if (JSON.stringify(calls) !== JSON.stringify(runLinks)) { runLinks = calls; gl.relink(); }
     gl.runSet(linkMode ? [] : crew.map(c => ({ id: c.id, tone: c.tone })));
   }
-  // City: a tag over each agent at work with its state (an errand's label for a moment, e.g. PASSANDO O BASTÃO → FORGE), and the
+  // City: a tag over each agent at work with its state (an errand's label for a moment, e.g. PASSING THE BATON → FORGE), and the
   // marker pulsing in the same tone.
   function placeCityTags() {
     const on = mode === 'city' && !paused && !linkMode, t = now(), want = new Map();
@@ -11858,7 +11858,7 @@ vFcT = position.y + 0.5;
     }
   }
 
-  /* ---------- move mode (bubble "Deslocar"): the next click on a free hex or desk moves the agent there ---------- */
+  /* ---------- move mode (bubble "Move"): the next click on a free hex or desk moves the agent there ---------- */
   const MOVE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>';
   const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const sameTarget = (a, b) => a === b || (!!a && !!b && (typeof a === 'string' || typeof b === 'string' ? a === b : hexKey(a) === hexKey(b)));
@@ -12030,9 +12030,9 @@ vFcT = position.y + 0.5;
       scene = data.agents; links = data.links || []; selected = data.selected; if (data.follow !== undefined) followOn = !!data.follow; linkMode = !!data.handoffMode; motion = !!data.motion;
       running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
-      // The frame loop stops behind the Painel: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
+      // The frame loop stops behind the Dashboard: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
       if (paused || reducedMotion()) { finishMorph(); finishCurl(); gl?.finishRise(); }
-      // City shape: instant on boot, behind the Painel or with reduced motion; otherwise the city rolls into the planet (or back).
+      // City shape: instant on boot, behind the Dashboard or with reduced motion; otherwise the city rolls into the planet (or back).
       gl?.setQuality(data.mapQuality);
       const shape = data.cityShape === 'planet' && gl ? 'planet' : 'flat';
       if (shape !== planet.want) setShape(shape, booted && !paused && !reducedMotion() && !morphing);
@@ -17769,7 +17769,7 @@ vFcT = position.y + 0.5;
     opsSig[id2] = sig;
     el.innerHTML = html();
   }
-  var PRIORITIES = [["P0", "P0 / Essencial"], ["P1", "P1 / Importante"], ["P2", "P2 / Incremento"]];
+  var PRIORITIES = ["P0", "P1", "P2"];
   function opsRunBadge(rst) {
     if (rst === "disconnected") return ["tone-disconnected", t("console.state.disconnected")];
     if (rst === "unknown") {
@@ -17873,7 +17873,7 @@ vFcT = position.y + 0.5;
   }
 
   // src/app/squads.js
-  var SQUAD_SLOTS = { commander: { label: "COMANDANTE", short: "CMD", role: "commander" }, adr: { label: "RECONHECEDOR ADR", short: "ADR", role: "architect" }, prd: { label: "RECONHECEDOR PRD", short: "PRD", role: "po" }, op: { label: "OPERADOR", short: "OPS", role: "backend" } };
+  var SQUAD_SLOTS = { commander: { short: "CMD", role: "commander" }, adr: { short: "ADR", role: "architect" }, prd: { short: "PRD", role: "po" }, op: { short: "OPS", role: "backend" } };
   var slotFits = (slot, a) => !!a && (slot === "op" ? a.role !== "commander" : a.role === SQUAD_SLOTS[slot].role);
   var squadById = (id2) => state.squads.find((q) => q.id === id2);
   var projectsOfSquad = (q) => state.projects.filter((p) => p.squadId === q.id);
@@ -18366,7 +18366,7 @@ vFcT = position.y + 0.5;
     const others = project().features.filter((x) => x.id !== f.id), a = coWriterAgent(), model = coWriterModel(a), live = liveMode(), depKeys = f.dependencies.map((x) => featureById(x)?.key).filter(Boolean);
     return `<div class="fe-layout"><form id="featureForm" class="fe-form" novalidate>
 <input id="featureTitle" class="fe-title" name="title" value="${E(f.title)}" maxlength="120" placeholder="${E(t("fe.titlePlaceholder"))}" autocomplete="off" autofocus aria-label="${E(t("fe.titlePlaceholder"))}">
-<div class="fe-meta"><label class="fe-select"><span>${E(t("fe.areaLabel"))}</span><select id="featureScope" name="scope">${Object.keys(SCOPES).filter((k) => k !== "setup" || f.setup).map((k) => `<option value="${k}" ${f.scope === k ? "selected" : ""}>${E(scopeLabel(k))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.priorityLabel"))}</span><select id="featurePriority" name="priority">${PRIORITIES.map(([v]) => `<option value="${v}" ${f.priority === v ? "selected" : ""}>${E(priorityLabel(v))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.sprintLabel"))}</span><select id="featureSprint" name="sprintId"${f.setup ? ` disabled title="${E(t("sprint.setupLocked"))}"` : ""}>${project().sprints.map((s) => `<option value="${E(s.id)}" ${sprintOf(f) === s ? "selected" : ""}>${E(sprintCode(s))} / ${E(s.name)}</option>`).join("")}</select></label></div>
+<div class="fe-meta"><label class="fe-select"><span>${E(t("fe.areaLabel"))}</span><select id="featureScope" name="scope">${Object.keys(SCOPES).filter((k) => k !== "setup" || f.setup).map((k) => `<option value="${k}" ${f.scope === k ? "selected" : ""}>${E(scopeLabel(k))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.priorityLabel"))}</span><select id="featurePriority" name="priority">${PRIORITIES.map((v) => `<option value="${v}" ${f.priority === v ? "selected" : ""}>${E(priorityLabel(v))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.sprintLabel"))}</span><select id="featureSprint" name="sprintId"${f.setup ? ` disabled title="${E(t("sprint.setupLocked"))}"` : ""}>${project().sprints.map((s) => `<option value="${E(s.id)}" ${sprintOf(f) === s ? "selected" : ""}>${E(sprintCode(s))} / ${E(s.name)}</option>`).join("")}</select></label></div>
 ${FE_MD.map((def) => feMdFieldHTML(def, f[def.field] || "")).join("")}
 <details class="fe-deps"${f.dependencies.some((x) => !featureById(x)?.setup) ? " open" : ""}><summary>${E(t("fe.depsLabel"))} <small id="feDepSummary">${depKeys.length ? E(depKeys.join(", ")) : E(t("common.none"))}</small></summary><div class="fe-dep-list">${f.setup ? `<p class="hint">${E(t("fe.setupDepsHint"))}</p>` : others.map((x) => `<label class="fe-dep"${x.setup ? ` title="${E(t("fe.setupDepTip"))}"` : ""}><input type="checkbox" name="dependencies" value="${E(x.id)}" ${f.dependencies.includes(x.id) || x.setup ? "checked" : ""}${x.setup ? " disabled" : ""}><span><b>${E(x.key)}</b> ${E(x.title)}</span></label>`).join("") || `<p class="hint">${E(t("fe.noOtherFeatures"))}</p>`}</div></details>
 </form>${feChatHTML(a, model, live)}</div>`;

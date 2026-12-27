@@ -60,10 +60,10 @@ process.stdin.on('end', () => {
   // With squad colleagues, call the first one through the Agent tool (as Claude Code streams it).
   const colleague = agents && Object.keys(agents)[0];
   if (colleague && !input.includes('SLEEP') && !input.includes('FAIL')) {
-    emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'Vou consultar um colega.' }, { type: 'tool_use', id: 'call-1', name: 'Agent', input: { subagent_type: colleague, description: 'consulta', prompt: 'Pode confirmar o contrato?' } }] } });
-    if (args.includes('--forward-subagent-text')) emit({ type: 'assistant', parent_tool_use_id: 'call-1', message: { content: [{ type: 'text', text: `Aqui é ${colleague}, analisando.` }, { type: 'tool_use', id: 'sub-1', name: 'Read', input: { file_path: 'docs/api.md' } }] } });
+    emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'I will ask a colleague.' }, { type: 'tool_use', id: 'call-1', name: 'Agent', input: { subagent_type: colleague, description: 'question', prompt: 'Can you confirm the contract?' } }] } });
+    if (args.includes('--forward-subagent-text')) emit({ type: 'assistant', parent_tool_use_id: 'call-1', message: { content: [{ type: 'text', text: `This is ${colleague}, analyzing.` }, { type: 'tool_use', id: 'sub-1', name: 'Read', input: { file_path: 'docs/api.md' } }] } });
     // Same framing as Claude Code 2.1.x for a foreground subagent's hand-back.
-    emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'call-1', content: [{ type: 'text', text: '[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  Contrato confirmado.\nagentId: fake-agent (use SendMessage to continue this agent)\n<usage>subagent_tokens: 10</usage>' }] }] } });
+    emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'call-1', content: [{ type: 'text', text: '[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  Contract confirmed.\nagentId: fake-agent (use SendMessage to continue this agent)\n<usage>subagent_tokens: 10</usage>' }] }] } });
   }
   if (input.includes('SLEEP')) { setTimeout(() => {}, 60_000); return; }
   if (input.includes('FAIL')) { process.stderr.write('fake failure\n'); emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'fake failure', session_id: 'fake-session' }); process.exit(1); }

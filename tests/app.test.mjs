@@ -369,7 +369,7 @@ test('approveFeature omits "demonstracao" and marks review log simulated:false f
   const project = app.getState().projects[0];
   const f = project.features[0];
   f.status = 'review';
-  f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implementado.', simulated: false, error: false }];
+  f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implemented.', simulated: false, error: false }];
 
   app.approveFeature(f.id, true);
   assert.equal(f.status, 'done');
@@ -388,7 +388,7 @@ test('approveFeature keeps demo toast and simulated:true log when outputs are on
   f.status = 'review';
   f.outputs = [
     { agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Demo', simulated: true, error: false },
-    { agentId: project.agentIds[0], at: new Date().toISOString(), text: '[FALHA]', simulated: false, error: true },
+    { agentId: project.agentIds[0], at: new Date().toISOString(), text: '[FAILED]', simulated: false, error: true },
   ];
 
   app.approveFeature(f.id, true);
@@ -402,7 +402,7 @@ test('approveFeature rework on real deliverable logs simulated:false', () => {
   const project = app.getState().projects[0];
   const f = project.features[0];
   f.status = 'review';
-  f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implementado.', simulated: false, error: false }];
+  f.outputs = [{ agentId: project.agentIds[0], at: new Date().toISOString(), text: 'Implemented.', simulated: false, error: false }];
 
   app.approveFeature(f.id, false, { notes: 'Fix error handling', step: 1, useResume: true });
   assert.equal(f.status, 'ready');
@@ -514,12 +514,12 @@ test('applyDocWrite drops non-owner writes, notifies chat, and blocks meetup gue
 
   // PO attempts to overwrite commander's briefing alongside PO's own vision field.
   await app.applyDocWrite(
-    'Atualizei.\n```json\n{"briefing":"Hijacked briefing","vision":"Visão validada"}\n```',
+    'Updated.\n```json\n{"briefing":"Hijacked briefing","vision":"Validated vision"}\n```',
     0.01,
     { agent: po },
   );
   assert.equal(docBriefing.value, 'Original briefing');
-  assert.equal(docVision.value, 'Visão validada');
+  assert.equal(docVision.value, 'Validated vision');
   const notice = c.messages.find(m => m.role === 'system');
   assert.ok(notice, 'should post system feedback for rejected non-owner write');
   assert.match(notice.text, /Briefing \(Commander\)/);
@@ -528,7 +528,7 @@ test('applyDocWrite drops non-owner writes, notifies chat, and blocks meetup gue
   app.setLang('pt-BR');
   const msgCountBeforePt = c.messages.length;
   await app.applyDocWrite(
-    'Atualizei.\n```json\n{"briefing":"Outro briefing"}\n```',
+    'Updated.\n```json\n{"briefing":"Another briefing"}\n```',
     0.01,
     { agent: po },
   );
@@ -540,11 +540,11 @@ test('applyDocWrite drops non-owner writes, notifies chat, and blocks meetup gue
   // Guest in the same meetup cannot write any field.
   const msgCountBeforeGuest = c.messages.length;
   await app.applyDocWrite(
-    'Opinião.\n```json\n{"vision":"Guest overwrite"}\n```',
+    'Opinion.\n```json\n{"vision":"Guest overwrite"}\n```',
     0,
     { agent: dev },
   );
-  assert.equal(docVision.value, 'Visão validada');
+  assert.equal(docVision.value, 'Validated vision');
   assert.equal(c.messages.slice(msgCountBeforeGuest).some(m => m.role === 'system'), false);
 });
 

@@ -695,7 +695,7 @@ vFcT = position.y + 0.5;
       for (let i = 0; i < 8; i++) { const a = r() * Math.PI * 2, d = r() * R * .9; g.fillStyle = i < 2 ? '#ffd2d6' : 'rgba(255,90,105,.9)'; g.beginPath(); g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, i < 2 ? 4 : 2.5, 0, Math.PI * 2); g.fill(); }
       for (let i = 0; i < 9; i++) { const h = 20 + r() * 78; g.fillStyle = i === 4 ? 'rgba(255,205,210,.92)' : 'rgba(255,70,85,.75)'; g.fillRect(232 + i * 14, 132 - h, 9, h); }
       for (let i = 0; i < 6; i++) { g.fillStyle = `rgba(255,${110 + i * 14},${120 + i * 12},${(.35 + r() * .4).toFixed(2)})`; g.fillRect(232, 156 + i * 15, 40 + r() * 80, 6); }
-      g.fillStyle = 'rgba(255,140,150,.8)'; g.font = '600 12px monospace'; g.fillText('OPERAÇÃO', 380, 44);
+      g.fillStyle = 'rgba(255,140,150,.8)'; g.font = '600 12px monospace'; g.fillText('OPERATION', 380, 44);
       g.fillStyle = 'rgba(255,205,210,.96)'; g.font = '700 40px monospace'; g.fillText(`T-${String(1 + Math.floor(r() * 9)).padStart(2, '0')}:${String(Math.floor(r() * 60)).padStart(2, '0')}`, 376, 92);
       g.strokeStyle = 'rgba(255,150,160,.9)'; g.lineWidth = 2; g.beginPath();
       for (let x = 376, y = 200; x <= 500; x += 8) { y = Math.max(150, Math.min(240, y + (r() - .5) * 28)); if (x === 376) g.moveTo(x, y); else g.lineTo(x, y); }
@@ -1434,7 +1434,7 @@ vFcT = position.y + 0.5;
     if (morphing) { queuedMode = next; return; }
     gl?.finishRise();
     const swap = () => { pendingMode = null; mode = next; if (gl && mode === 'office') gl.ensureOffice(); gl?.hover(null); viewport.classList.remove('hex-hover-empty', 'war-hover', 'map-fading'); viewport.dataset.view = mode; home(); if (gl) gl.sync(); updatePositions(); invalidate(); };
-    // Animate only when the map is visible; on boot, behind the Painel or with reduced motion the swap is immediate.
+    // Animate only when the map is visible; on boot, behind the Dashboard or with reduced motion the swap is immediate.
     if (!booted || paused || reducedMotion()) { swap(); return; }
     pendingMode = next;
     if (!gl) { viewport.classList.add('map-fading'); setTimeout(swap, 170); return; }
@@ -1702,7 +1702,7 @@ vFcT = position.y + 0.5;
     if (JSON.stringify(calls) !== JSON.stringify(runLinks)) { runLinks = calls; gl.relink(); }
     gl.runSet(linkMode ? [] : crew.map(c => ({ id: c.id, tone: c.tone })));
   }
-  // City: a tag over each agent at work with its state (an errand's label for a moment, e.g. PASSANDO O BASTÃO → FORGE), and the
+  // City: a tag over each agent at work with its state (an errand's label for a moment, e.g. PASSING THE BATON → FORGE), and the
   // marker pulsing in the same tone.
   function placeCityTags() {
     const on = mode === 'city' && !paused && !linkMode, t = now(), want = new Map();
@@ -1789,7 +1789,7 @@ vFcT = position.y + 0.5;
     }
   }
 
-  /* ---------- move mode (bubble "Deslocar"): the next click on a free hex or desk moves the agent there ---------- */
+  /* ---------- move mode (bubble "Move"): the next click on a free hex or desk moves the agent there ---------- */
   const MOVE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>';
   const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const sameTarget = (a, b) => a === b || (!!a && !!b && (typeof a === 'string' || typeof b === 'string' ? a === b : hexKey(a) === hexKey(b)));
@@ -1961,9 +1961,9 @@ vFcT = position.y + 0.5;
       scene = data.agents; links = data.links || []; selected = data.selected; if (data.follow !== undefined) followOn = !!data.follow; linkMode = !!data.handoffMode; motion = !!data.motion;
       running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
-      // The frame loop stops behind the Painel: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
+      // The frame loop stops behind the Dashboard: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
       if (paused || reducedMotion()) { finishMorph(); finishCurl(); gl?.finishRise(); }
-      // City shape: instant on boot, behind the Painel or with reduced motion; otherwise the city rolls into the planet (or back).
+      // City shape: instant on boot, behind the Dashboard or with reduced motion; otherwise the city rolls into the planet (or back).
       gl?.setQuality(data.mapQuality);
       const shape = data.cityShape === 'planet' && gl ? 'planet' : 'flat';
       if (shape !== planet.want) setShape(shape, booted && !paused && !reducedMotion() && !morphing);

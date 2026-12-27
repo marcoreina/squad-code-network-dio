@@ -135,7 +135,7 @@ random per chat) while keeping tone rules human and concise. You can also export
 
 ## 📐 Agent guidelines (conventions and best practices)
 
-The **Guidelines** (`DIRETRIZES`) tab in Agent Studio stores each agent's Markdown conventions guide (naming,
+The **Guidelines** tab in Agent Studio stores each agent's Markdown conventions guide (naming,
 formatting, directory structure, architectural patterns, testing, and delivery rules):
 
 - Follows the agent's detected family (Node.js, React, PostgreSQL, Supabase, Firebase, Kubernetes, ADR, PRD, etc.).

@@ -31,7 +31,7 @@ export function featureEditorHTML(f){
  const others=project().features.filter(x=>x.id!==f.id),a=coWriterAgent(),model=coWriterModel(a),live=liveMode(),depKeys=f.dependencies.map(x=>featureById(x)?.key).filter(Boolean);
  return`<div class="fe-layout"><form id="featureForm" class="fe-form" novalidate>
 <input id="featureTitle" class="fe-title" name="title" value="${E(f.title)}" maxlength="120" placeholder="${E(t('fe.titlePlaceholder'))}" autocomplete="off" autofocus aria-label="${E(t('fe.titlePlaceholder'))}">
-<div class="fe-meta"><label class="fe-select"><span>${E(t('fe.areaLabel'))}</span><select id="featureScope" name="scope">${Object.keys(SCOPES).filter(k=>k!=='setup'||f.setup).map(k=>`<option value="${k}" ${f.scope===k?'selected':''}>${E(scopeLabel(k))}</option>`).join('')}</select></label><label class="fe-select"><span>${E(t('fe.priorityLabel'))}</span><select id="featurePriority" name="priority">${PRIORITIES.map(([v])=>`<option value="${v}" ${f.priority===v?'selected':''}>${E(priorityLabel(v))}</option>`).join('')}</select></label><label class="fe-select"><span>${E(t('fe.sprintLabel'))}</span><select id="featureSprint" name="sprintId"${f.setup?` disabled title="${E(t('sprint.setupLocked'))}"`:''}>${project().sprints.map(s=>`<option value="${E(s.id)}" ${sprintOf(f)===s?'selected':''}>${E(sprintCode(s))} / ${E(s.name)}</option>`).join('')}</select></label></div>
+<div class="fe-meta"><label class="fe-select"><span>${E(t('fe.areaLabel'))}</span><select id="featureScope" name="scope">${Object.keys(SCOPES).filter(k=>k!=='setup'||f.setup).map(k=>`<option value="${k}" ${f.scope===k?'selected':''}>${E(scopeLabel(k))}</option>`).join('')}</select></label><label class="fe-select"><span>${E(t('fe.priorityLabel'))}</span><select id="featurePriority" name="priority">${PRIORITIES.map(v=>`<option value="${v}" ${f.priority===v?'selected':''}>${E(priorityLabel(v))}</option>`).join('')}</select></label><label class="fe-select"><span>${E(t('fe.sprintLabel'))}</span><select id="featureSprint" name="sprintId"${f.setup?` disabled title="${E(t('sprint.setupLocked'))}"`:''}>${project().sprints.map(s=>`<option value="${E(s.id)}" ${sprintOf(f)===s?'selected':''}>${E(sprintCode(s))} / ${E(s.name)}</option>`).join('')}</select></label></div>
 ${FE_MD.map(def=>feMdFieldHTML(def,f[def.field]||'')).join('')}
 <details class="fe-deps"${f.dependencies.some(x=>!featureById(x)?.setup)?' open':''}><summary>${E(t('fe.depsLabel'))} <small id="feDepSummary">${depKeys.length?E(depKeys.join(', ')):E(t('common.none'))}</small></summary><div class="fe-dep-list">${f.setup?`<p class="hint">${E(t('fe.setupDepsHint'))}</p>`:others.map(x=>`<label class="fe-dep"${x.setup?` title="${E(t('fe.setupDepTip'))}"`:''}><input type="checkbox" name="dependencies" value="${E(x.id)}" ${f.dependencies.includes(x.id)||x.setup?'checked':''}${x.setup?' disabled':''}><span><b>${E(x.key)}</b> ${E(x.title)}</span></label>`).join('')||`<p class="hint">${E(t('fe.noOtherFeatures'))}</p>`}</div></details>
 </form>${feChatHTML(a,model,live)}</div>`;
@@ -298,7 +298,7 @@ export function featureChatStop(discard=false){
  if(discard){chatStash(c);c.token=null;ui.featureChat=null;}
 }
 /* Agent Teams: the first data of an operation (PROJECT_DOCS.kickoff) is co-written in an online meetup, Teams style: a video stage
-   with the squad's commander, PRD and ADR reconhecedores, the chat beside it and a Documentos tab. The conversation is a group chat
+   with the squad's commander, PRD and ADR scouts, the chat beside it and a Documents tab. The conversation is a group chat
    of the co-writing engine (kind 'doc', ui.docChat, same DOM ids) shown in the modal kind 'teams'. The commander conducts: a round
    starts with whoever docTurnCrew picks and an agent can pass the word to a colleague ("next"). It starts from the page form, the
    person's unsaved edits included, and "Save to project" writes back into the form and saves the project (a new operation only
@@ -364,7 +364,7 @@ export function docCoWriteSystem(def,a,c,turn){
   rest.length||(def.adrs&&!adrs)?t('prompt.teams.nonOwnerRule',{fields:teamsNames([...rest.map(label),...(def.adrs&&!adrs?[t('prompt.teams.theAdrs')]:[])])}):'',
   t('prompt.teams.tailRules'),t('prompt.teams.guideRule',{area})].filter(Boolean).join('\n');
 }
-// Agenda of the meetup from the Documents tab (filled like projectGaps checks it): top bar chips and "## Agenda" / "## Pauta" of the prompt.
+// Agenda of the meetup from the Documents tab (filled like projectGaps checks it): top bar chips and the "## Agenda" of the prompt.
 export function teamsValue(field){return String(document.getElementById(FE_FIELD_ID[field])?.value||'').trim();}
 export function teamsAgenda(){const adrs=adrValues($('#docAdrList')),okAdrs=adrs.length&&adrs.every(x=>x.title.trim()&&x.content.trim());return TEAMS_AGENDA.map(([key,labelKey,fields,withAdrs])=>{const label=t(labelKey),filled=fields.every(f=>teamsValue(f));let detail=fields.map(f=>feCount(f,teamsValue(f))).join(' / ');if(withAdrs)detail+=` · ${adrs.length?`${adrs.length} ADR${adrs.length>1?'s':''}${okAdrs?'':t('teams.agendaIncomplete')}`:t('teams.agendaNoAdr')}`;return{key,label,field:fields[0],done:filled&&(!withAdrs||okAdrs),detail};});}
 export function docCoWritePrompt(a,c,msgs,turn){
