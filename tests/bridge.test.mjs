@@ -261,12 +261,12 @@ test('settings.json read/write with backup (user and project scope)', async () =
   assert.ok(existsSync(path.join(workdir, '.claude', 'settings.json')));
 
   // A project folder that has no run yet: reading does not create it, saving does.
-  const fresh = await (await api('/api/claude/settings?scope=local&project=op-002-loja')).json();
+  const fresh = await (await api('/api/claude/settings?scope=local&project=op-002-store')).json();
   assert.equal(fresh.exists, false);
-  assert.equal(existsSync(path.join(projectsRoot, 'op-002-loja')), false);
-  res = await api('/api/claude/settings?scope=project&project=op-002-loja', { method: 'PUT', body: JSON.stringify({ text: '{"model":"haiku"}' }) });
+  assert.equal(existsSync(path.join(projectsRoot, 'op-002-store')), false);
+  res = await api('/api/claude/settings?scope=project&project=op-002-store', { method: 'PUT', body: JSON.stringify({ text: '{"model":"haiku"}' }) });
   assert.equal(res.status, 200);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(projectsRoot, 'op-002-loja', '.claude', 'settings.json'), 'utf8')), { model: 'haiku' });
+  assert.deepEqual(JSON.parse(readFileSync(path.join(projectsRoot, 'op-002-store', '.claude', 'settings.json'), 'utf8')), { model: 'haiku' });
   assert.equal((await api('/api/claude/settings?scope=project&project=..%2Fx')).status, 400);
 
   res = await api('/api/claude/settings?scope=user', { method: 'PUT', body: JSON.stringify({ text: '[1,2]' }) });
@@ -450,7 +450,7 @@ test('run history survives a restart; a run cut by a dead bridge comes back inte
   let b = await startBridge(dir);
   let res = await b.api('/api/setup', { method: 'POST', body: JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'History ✓' }], squads: [] }) });
   assert.equal(res.status, 201);
-  res = await b.api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'hello', label: 'passo', options: { cwd: workdir, partial: true }, meta: { projectId: 'p1', agentId: 'agent-x', featureId: 'f1', kind: 'step', other: 'x' } }) });
+  res = await b.api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'hello', label: 'step', options: { cwd: workdir, partial: true }, meta: { projectId: 'p1', agentId: 'agent-x', featureId: 'f1', kind: 'step', other: 'x' } }) });
   assert.equal(res.status, 201);
   const done = (await res.json()).runId;
   const live = await collect(done, b.base, b.token);
@@ -493,7 +493,7 @@ test('operation room messages are saved incrementally, trimmed and handed to the
   assert.equal((await room({ seq: 820, upserts: msgs.slice(410) })).status, 200);
   // Invalid ids and kinds are ignored; one update, one removal and a long baton (cut to what the room shows).
   assert.equal((await (await room({ upserts: [{ id: 'x1', kind: 'say' }, { id: 'rm9999', kind: 'evil' }] })).json()).saved, 0);
-  await room({ seq: 821, upserts: [{ ...msgs[819], text: 'editado' }, { id: 'rm821', at: new Date().toISOString(), kind: 'baton', from: 'a1', to: null, text: 'x'.repeat(20000) }], removes: ['rm819'] });
+  await room({ seq: 821, upserts: [{ ...msgs[819], text: 'edited' }, { id: 'rm821', at: new Date().toISOString(), kind: 'baton', from: 'a1', to: null, text: 'x'.repeat(20000) }], removes: ['rm819'] });
   assert.equal((await api('/api/rooms/..%2Fx', { method: 'POST', body: '{}' })).status, 400);
 
   const db = new Database(path.join(dataRoot, 'squad.db'), { readonly: true });
@@ -503,16 +503,16 @@ test('operation room messages are saved incrementally, trimmed and handed to the
   assert.equal(r.messages.length, 200);
   assert.equal(r.messages.at(-1).id, 'rm821');
   assert.equal(r.messages.at(-1).text.length, 8001);
-  assert.equal(r.messages.find(m => m.id === 'rm820').text, 'editado');
+  assert.equal(r.messages.find(m => m.id === 'rm820').text, 'edited');
   assert.equal(r.messages.some(m => m.id === 'rm819'), false);
 });
 
 test('chats are saved per kind, capped and swept when their feature is gone', async () => {
   const msgs = n => Array.from({ length: n }, (_, i) => ({ id: 'm' + (i + 1), at: Date.now(), role: i % 2 ? 'agent' : 'user', text: 'msg ' + (i + 1) }));
   const put = (kind, key, data, projectId = 'p1') => api(`/api/chats/${kind}/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ projectId, data }) });
-  assert.equal((await put('agent', 'a1', { seq: 310, greeting: 'oi', focus: null, messages: msgs(310) })).status, 200);
+  assert.equal((await put('agent', 'a1', { seq: 310, greeting: 'hi', focus: null, messages: msgs(310) })).status, 200);
   assert.equal((await put('feature', 'f1', { seq: 2, greeting: 'hello ✓', messages: msgs(2) })).status, 200);
-  assert.equal((await put('doc', 'p1:kickoff:a1+a2', { seq: 1, greeting: 'bom dia', greetings: { a1: 'oi' }, since: 0, messages: msgs(1) })).status, 200);
+  assert.equal((await put('doc', 'p1:kickoff:a1+a2', { seq: 1, greeting: 'good morning', greetings: { a1: 'hi' }, since: 0, messages: msgs(1) })).status, 200);
   assert.equal((await put('feature', 'gone', { seq: 1, messages: msgs(1) })).status, 200);
   assert.equal((await put('evil', 'a1', { messages: [] })).status, 400);
   assert.equal((await put('agent', '../a1', { messages: [] })).status, 400);
@@ -521,9 +521,9 @@ test('chats are saved per kind, capped and swept when their feature is gone', as
   let chats = pageTag(await page(), 'squad-memory').chats;
   assert.equal(chats.agent.a1.messages.length, 300);
   assert.equal(chats.agent.a1.messages[0].id, 'm11');
-  assert.equal(chats.agent.a1.greeting, 'oi');
+  assert.equal(chats.agent.a1.greeting, 'hi');
   assert.equal(chats.feature.f1.messages.length, 2);
-  assert.deepEqual(chats.doc['p1:kickoff:a1+a2'].greetings, { a1: 'oi' });
+  assert.deepEqual(chats.doc['p1:kickoff:a1+a2'].greetings, { a1: 'hi' });
   assert.equal(chats.feature.gone, undefined); // no feature 'gone' in the workspace
   assert.equal((await api('/api/chats/agent/a1', { method: 'DELETE' })).status, 200);
   chats = pageTag(await page(), 'squad-memory').chats;

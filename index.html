@@ -115,7 +115,7 @@ body:not(.reduce-motion) .map-node.selected .node-icon{animation:sel-icon 2.8s e
 .cmd-lines b{font-weight:400;color:var(--cyan)}
 .cmd-lines i{font-style:normal;color:#e8c07a}
 .cmd-preview>.hint{display:block;padding:0 14px 12px}
-/* General home (PAINEL) */
+/* General home (Dashboard) */
 .home-mode .left-hud,.home-mode .right-hud,.home-mode .bottom-hud,.home-mode .map-side-controls,.home-mode .restore-hud{opacity:0;pointer-events:none}
 .home-mode #mapNodes{opacity:.25}
 .home-view{position:absolute;z-index:3;top:106px;left:0;right:0;bottom:0;overflow:auto;background:linear-gradient(180deg,#080a0bd9,#080a0bf2 40%);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
@@ -937,7 +937,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 .ops-doc.fe-updated{border-color:var(--cyan);box-shadow:0 0 18px #30c5e822}
 .ops-doc-badges{margin-left:auto;display:flex;align-items:center;gap:6px;flex-shrink:0}
 .ops-doc-badges .ops-doc-state{margin-left:0}
-/* Reconhecedor who co-writes the document (PROJECT_DOCS): portrait with a pen, opens the document editor. */
+/* Scout who co-writes the document (PROJECT_DOCS): portrait with a pen, opens the document editor. */
 .ops-doc-agent{position:relative;flex-shrink:0;width:26px;height:26px;margin:-5px -4px -5px 0;padding:0;border:1px solid #30c5e855;border-radius:50%;background:#0b1114;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}
 .ops-doc-agent img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .ops-doc-agent:after{content:'\270E';position:absolute;right:-4px;bottom:-3px;width:12px;height:12px;border-radius:50%;background:var(--cyan);color:#041014;font:700 8px/12px var(--sans);text-align:center}
@@ -1190,7 +1190,7 @@ select option,select optgroup{background-color:#0b1215;color:#e3eaed}
 .ac-opt:active{transform:scale(.95)}
 .ac-opt[data-opt="menu"]{border-color:#3a3a3c;background:none;color:var(--im-muted)}
 .ac-hint{font-size:11.5px;color:var(--im-muted);padding-left:4px}
-/* Live reply: the bubble grows while the model writes, with a caret; the typing row keeps only its Parar button. */
+/* Live reply: the bubble grows while the model writes, with a caret; the typing row keeps only its Stop button. */
 .fe-typing-row.streaming .fe-typing{display:none}
 .fe-bubble.live .fe-bubble-md>:last-child::after{content:'';display:inline-block;width:7px;height:1em;margin-left:3px;vertical-align:-2px;border-radius:2px;background:currentColor;opacity:.55;animation:fe-caret 1s steps(1) infinite}
 @keyframes fe-caret{50%{opacity:0}}
@@ -1602,7 +1602,7 @@ body.at-resizing{cursor:col-resize;user-select:none}
 .at-stage[data-mode="share"] .at-guest-tag{top:6px;right:6px;padding:2px 5px;font-size:7px}
 body:not(.reduce-motion) .at-tile.leaving,.at-tile.leaving{animation:at-leave .45s ease-in both;pointer-events:none}
 @keyframes at-leave{to{opacity:0;transform:scale(.9) translateY(8px)}}
-/* Sair: CRT power-off on the inert ghost of the overlay (teamsPowerOff): everything inside freezes, the screen flashes, collapses to a line, then a dot. */
+/* Leave: CRT power-off on the inert ghost of the overlay (teamsPowerOff): everything inside freezes, the screen flashes, collapses to a line, then a dot. */
 .overlay.at-off{pointer-events:none;animation:at-off-fade .86s ease-in both}.overlay.at-off *,.overlay.at-off *:before,.overlay.at-off *:after{animation:none!important;transition:none!important}.overlay.at-off .modal.agent-teams{animation:at-power-off .76s cubic-bezier(.3,0,.2,1) both!important;transform-origin:50% 50%;will-change:transform,filter,opacity}.overlay.at-off:after{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:#e6fbff;box-shadow:0 0 14px 3px #30c5e8cc,0 0 48px 14px #30c5e866;opacity:0;animation:at-off-line .76s cubic-bezier(.3,0,.2,1) both}
 @keyframes at-power-off{0%{transform:scale(1);filter:brightness(1)}18%{transform:scale(1.012);filter:brightness(1.7) contrast(1.15)}50%{transform:scale(1,.004);filter:brightness(2.6);opacity:1}76%{transform:scale(.03,.004);filter:brightness(3);opacity:1}100%{transform:scale(0,.004);opacity:0}}
 @keyframes at-off-line{0%,36%{opacity:0;transform:scaleX(1)}50%{opacity:1;transform:scaleX(1)}76%{opacity:1;transform:scaleX(.03)}88%{opacity:1;transform:scaleX(.006)}100%{opacity:0;transform:scaleX(0)}}
@@ -17769,7 +17769,7 @@ vFcT = position.y + 0.5;
     opsSig[id2] = sig;
     el.innerHTML = html();
   }
-  var PRIORITIES = [["P0", "P0 / Essencial"], ["P1", "P1 / Importante"], ["P2", "P2 / Incremento"]];
+  var PRIORITIES = ["P0", "P1", "P2"];
   function opsRunBadge(rst) {
     if (rst === "disconnected") return ["tone-disconnected", t("console.state.disconnected")];
     if (rst === "unknown") {
@@ -18366,7 +18366,7 @@ vFcT = position.y + 0.5;
     const others = project().features.filter((x) => x.id !== f.id), a = coWriterAgent(), model = coWriterModel(a), live = liveMode(), depKeys = f.dependencies.map((x) => featureById(x)?.key).filter(Boolean);
     return `<div class="fe-layout"><form id="featureForm" class="fe-form" novalidate>
 <input id="featureTitle" class="fe-title" name="title" value="${E(f.title)}" maxlength="120" placeholder="${E(t("fe.titlePlaceholder"))}" autocomplete="off" autofocus aria-label="${E(t("fe.titlePlaceholder"))}">
-<div class="fe-meta"><label class="fe-select"><span>${E(t("fe.areaLabel"))}</span><select id="featureScope" name="scope">${Object.keys(SCOPES).filter((k) => k !== "setup" || f.setup).map((k) => `<option value="${k}" ${f.scope === k ? "selected" : ""}>${E(scopeLabel(k))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.priorityLabel"))}</span><select id="featurePriority" name="priority">${PRIORITIES.map(([v]) => `<option value="${v}" ${f.priority === v ? "selected" : ""}>${E(priorityLabel(v))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.sprintLabel"))}</span><select id="featureSprint" name="sprintId"${f.setup ? ` disabled title="${E(t("sprint.setupLocked"))}"` : ""}>${project().sprints.map((s) => `<option value="${E(s.id)}" ${sprintOf(f) === s ? "selected" : ""}>${E(sprintCode(s))} / ${E(s.name)}</option>`).join("")}</select></label></div>
+<div class="fe-meta"><label class="fe-select"><span>${E(t("fe.areaLabel"))}</span><select id="featureScope" name="scope">${Object.keys(SCOPES).filter((k) => k !== "setup" || f.setup).map((k) => `<option value="${k}" ${f.scope === k ? "selected" : ""}>${E(scopeLabel(k))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.priorityLabel"))}</span><select id="featurePriority" name="priority">${PRIORITIES.map((v) => `<option value="${v}" ${f.priority === v ? "selected" : ""}>${E(priorityLabel(v))}</option>`).join("")}</select></label><label class="fe-select"><span>${E(t("fe.sprintLabel"))}</span><select id="featureSprint" name="sprintId"${f.setup ? ` disabled title="${E(t("sprint.setupLocked"))}"` : ""}>${project().sprints.map((s) => `<option value="${E(s.id)}" ${sprintOf(f) === s ? "selected" : ""}>${E(sprintCode(s))} / ${E(s.name)}</option>`).join("")}</select></label></div>
 ${FE_MD.map((def) => feMdFieldHTML(def, f[def.field] || "")).join("")}
 <details class="fe-deps"${f.dependencies.some((x) => !featureById(x)?.setup) ? " open" : ""}><summary>${E(t("fe.depsLabel"))} <small id="feDepSummary">${depKeys.length ? E(depKeys.join(", ")) : E(t("common.none"))}</small></summary><div class="fe-dep-list">${f.setup ? `<p class="hint">${E(t("fe.setupDepsHint"))}</p>` : others.map((x) => `<label class="fe-dep"${x.setup ? ` title="${E(t("fe.setupDepTip"))}"` : ""}><input type="checkbox" name="dependencies" value="${E(x.id)}" ${f.dependencies.includes(x.id) || x.setup ? "checked" : ""}${x.setup ? " disabled" : ""}><span><b>${E(x.key)}</b> ${E(x.title)}</span></label>`).join("") || `<p class="hint">${E(t("fe.noOtherFeatures"))}</p>`}</div></details>
 </form>${feChatHTML(a, model, live)}</div>`;

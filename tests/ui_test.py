@@ -59,7 +59,7 @@ with sync_playwright() as pw:
         test('Six independently interactive map nodes', page.locator('.map-node').count() == 6)
         test('Single example feature is visibly complete', snap(page)['projects'][0]['features'][0]['status'] == 'done')
 
-        # Switch from PAINEL (home) to SQUAD (network) view so HUD panels are active.
+        # Switch from DASHBOARD (home) to SQUAD (network) view so HUD panels are active.
         page.locator('.mode-nav [data-view=network]').click()
         page.locator('#leftHud [data-id="agent-backend"]').click()
         test('Selecting a map agent updates the inspector', page.locator('.identity-name').inner_text() == 'FORGE')

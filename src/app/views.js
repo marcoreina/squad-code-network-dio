@@ -527,7 +527,7 @@ export function renderHome(){
  root.scrollTop=scroll;
 }
 export function opsBlock(id,sig,html){const el=document.getElementById(id);if(!el||opsSig[id]===sig)return;opsSig[id]=sig;el.innerHTML=html();}
-export const PRIORITIES=[['P0','P0 / Essencial'],['P1','P1 / Importante'],['P2','P2 / Incremento']];
+export const PRIORITIES=['P0','P1','P2'];
 function opsRunBadge(rst){
  if(rst==='disconnected')return['tone-disconnected',t('console.state.disconnected')];
  if(rst==='unknown'){const secs=Math.max(1,Math.floor(silentDurationMs(runner?.lastActivityAt)/1000));return['tone-unknown',t('console.state.unknown',{secs})];}
