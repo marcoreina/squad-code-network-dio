@@ -11,8 +11,7 @@ Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (
 ## Compatibility policy
 
 The app has no real users yet, so older saved workspaces do not need to keep working:
-- Do not add migrations, and do not record old prompts, souls, greetings or avatars (`PROMPT_PREV`, `SOUL_PREV`, `SOUL_HELLOS_PREV`,
-  `TEMPLATE_AVATARS_V1`) when changing the catalog. The migration code described in this file still exists; T4-4 in `docs/TASKS.md` removes it.
+- Do not add migrations or record old prompts, souls, greetings or avatars when changing the catalog. Legacy migration code was removed in `T4-4`.
 - Keep the bundled example workspace (`seedWorkspace`) up to date with every format or catalog change.
 - Keep the format version fields (workspace `version`, `settings.catalogVersion`, SQLite `user_version`), so that migrations can be
   written once there are saved workspaces worth keeping.
@@ -51,7 +50,7 @@ Consequences:
   `src/app/state.js` (`setState`, `setRunner`, `setTimer`).
 - `src/app/main.js` runs `initState()` explicitly on boot and exposes compatibility globals on
   `globalThis` (`state`, `ui`, `runner`, `ICONS`, `ROLES`, `CLAUDE_MODELS`, `TEMPLATE_AVATARS`, `RUN_STATES`, `STREAM_SILENCE_MS`, `RELOAD_REPLAY_TAIL`, `attentionItems`, `attentionCount`, `homeAttentionHTML`,
-  `migrateCatalogAgents`, `claudeModelGroups`, `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`,
+  `claudeModelGroups`, `setClaudeModels`, `modelInfo`, `modelLabel`, `modelHint`, `modelEffortSupport`,
   `modelFieldHTML`, `normalizeWorkspace`, `normalizeRuntime`, `projectExportFiles`, `exportProject`, `approveFeature`, `openReworkModal`,
   `latestSessionFor`, `launchNext`, `advanceRoute`, `applyPlan`, `buildStepPrompt`, `renderIndicator`, `t`, `lang`, `setLang`,
   `applyShellI18n`, `docOwner`, `chatFamily`, `docWriteChanges`, `applyDocWrite`, `silenceThresholdMs`, `silentDurationMs`,
@@ -136,7 +135,7 @@ report (framed as "[Subagent hand-back] ... The report follows:" with indented l
   `closeModal` refuses it, so Esc does nothing) with the database path, the Claude status (`dbSetupStatusHTML`, refreshed by
   `checkBridge`) and four starts: **Start from scratch** (`#dbSetupForm` → `dbSetupFresh` → `freshWorkspace(name)`: the seed's agents and
   squad with one blank OP-001 built like `createOperation`, then the operation page), **Load example** (`seedWorkspace`), **Import
-  backup** (`#dbSetupImport`) and **Recover this browser's copy**. All go through `dbSetupCreate` (normalize + `migrateCatalogAgents`,
+  backup** (`#dbSetupImport`) and **Recover this browser's copy**. All go through `dbSetupCreate` (normalize,
   `POST /api/setup`, then `diskSync.on`; an unpicked browser copy becomes a version; 409 reloads the page).
   `normalizeWorkspace` rebuilds it field by field from a whitelist: **a new persisted field must be
   added there (and to `seedWorkspace`), or it is dropped on reload/import.** Transient UI state lives
@@ -460,6 +459,8 @@ Before starting, read `docs/TASKS.md`: reserve the task (`doing`), work on a `cl
 
 **Role catalog (T4-1b).** `ROLES` / `ROLES_PT` are compiled from `catalog/roles/*.md` (front matter `key` + role fields, `## en` / `## pt-BR` with `description` and `prompt`) the same way as the presets; `catalog.js` no longer patches them with `Object.assign`. Golden snapshot: `tests/fixtures/catalog-roles.json`. Changing a role prompt needs no migration (see "Compatibility policy").
 
-**Soul catalog (T4-1c).** `AGENT_SOULS` / `AGENT_SOULS_PT` are compiled from `catalog/souls/*.md` (front matter `name`, `## en` / `## pt-BR` with `soul` and JSON array `hellos`) by `scripts/catalog.mjs` (`loadSouls`, `buildSoulsScript`) and injected into `src/souls.js` at `/*CATALOG_SOULS*/` during `scripts/build.mjs` (which also runs `checkAgentSouls`). `GENERIC_SOUL`, `ROLE_AREA`, and `SOUL_PREV`/`SOUL_HELLOS_PREV` stay in `src/souls.js`. Golden snapshot: `tests/fixtures/catalog-souls.json`.
+**Soul catalog (T4-1c).** `AGENT_SOULS` / `AGENT_SOULS_PT` are compiled from `catalog/souls/*.md` (front matter `name`, `## en` / `## pt-BR` with `soul` and JSON array `hellos`) by `scripts/catalog.mjs` (`loadSouls`, `buildSoulsScript`) and injected into `src/souls.js` at `/*CATALOG_SOULS*/` during `scripts/build.mjs` (which also runs `checkAgentSouls`). `GENERIC_SOUL` and `ROLE_AREA` stay in `src/souls.js`. Golden snapshot: `tests/fixtures/catalog-souls.json`.
 
-**Avatar front matter (T4-1d).** `TEMPLATE_AVATARS` is compiled from `avatar: <portrait-key>` front matter in `catalog/agents/**/*.md` and the two role-only default codenames (`PROPHET`, `COMPASS`) in `catalog/roles/*.md` via `scripts/catalog.mjs` (`CATALOG.avatars`, stripped from preset/role objects). `checkAvatars` validates at build time against `loadPortraitKeys` (`src/portraits.js` + `src/avatars.js`) with no missing or orphan entries. `TEMPLATE_AVATARS_V1` stays in `src/app/catalog.js` for agents still holding an earlier preset photo until T4-4 removes it; do not add entries. Golden snapshot: `tests/fixtures/catalog-avatars.json`.
+**Avatar front matter (T4-1d).** `TEMPLATE_AVATARS` is compiled from `avatar: <portrait-key>` front matter in `catalog/agents/**/*.md` and the two role-only default codenames (`PROPHET`, `COMPASS`) in `catalog/roles/*.md` via `scripts/catalog.mjs` (`CATALOG.avatars`, stripped from preset/role objects). `checkAvatars` validates at build time against `loadPortraitKeys` (`src/portraits.js` + `src/avatars.js`) with no missing or orphan entries. Golden snapshot: `tests/fixtures/catalog-avatars.json`.
+
+**Legacy migration removal (T4-4).** Removed `TEMPLATE_AVATARS_V1`, `PROMPT_PREV`, `migrateCatalogAgents`, `SOUL_PREV`, `SOUL_HELLOS_PREV`, `soulHash`, `helloPrint`, `normalizeSoul`, `normalizeHellos`, `LEGACY_ROLES`, `LEGACY_ROLES_PT`, `LEGACY_SCOPES`, `legacyRoleOf`, `retiredPresetName`, the preset icon migration loop (`src/app/state.js`), SQLite v1→v2 migration and `migrateLegacy` JSON import (`db.js`), and the unused `store.migration` logs (`server.js`). Format version fields (`version: 2`, `settings.catalogVersion`, SQLite `user_version = 2`) are kept for future migrations.

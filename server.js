@@ -58,9 +58,6 @@ if (nodeMajor < 22) console.warn(`SQUAD/CODE requires Node 22 or newer (current:
 let store = null;
 function openDb() {
   store = dbModule.openStore(DATA_DIR);
-  if (store.migration?.imported) console.log(`Workspace migrated from data/workspace.json to ${store.file} (${store.migration.versions} old version(s)). JSON files were moved to ${path.join(DATA_DIR, 'legacy-json')}.`);
-  if (store.migration?.warning) console.warn(store.migration.warning);
-  if (store.migration?.error) console.warn(store.migration.error);
   return store;
 }
 // No database, or one without a workspace yet: the page shows "No database found" before anything else.
