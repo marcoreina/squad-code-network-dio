@@ -2,6 +2,7 @@
 name: MARLIN
 role: dba
 icon: mysql
+avatar: avatar-linker
 ---
 
 ## en

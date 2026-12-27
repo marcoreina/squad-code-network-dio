@@ -2,6 +2,7 @@
 name: PIPELINE
 role: devops
 icon: git
+avatar: avatar-specter
 ---
 
 ## en

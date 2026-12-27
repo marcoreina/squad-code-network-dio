@@ -3,6 +3,7 @@ name: PATHFINDER
 role: commander
 icon: compass
 model: opus
+avatar: avatar-predator
 ---
 
 ## en

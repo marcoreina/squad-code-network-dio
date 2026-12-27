@@ -2,6 +2,7 @@
 name: MONGOOSE
 role: dba
 icon: mongodb
+avatar: avatar-nuts
 ---
 
 ## en

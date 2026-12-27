@@ -2,6 +2,7 @@
 name: PHANTOM
 role: backend
 icon: php
+avatar: avatar-specter
 ---
 
 ## en

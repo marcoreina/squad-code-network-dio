@@ -2,6 +2,7 @@
 name: KRAKEN
 role: devops
 icon: kubernetes
+avatar: avatar-shocker
 ---
 
 ## en

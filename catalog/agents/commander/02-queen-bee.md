@@ -3,6 +3,7 @@ name: QUEEN BEE
 role: commander
 icon: bee
 model: opus
+avatar: avatar-red-misty
 ---
 
 ## en

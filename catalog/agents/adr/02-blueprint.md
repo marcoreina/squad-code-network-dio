@@ -2,6 +2,7 @@
 name: BLUEPRINT
 role: architect
 icon: flow
+avatar: avatar-reviewer
 ---
 
 ## en

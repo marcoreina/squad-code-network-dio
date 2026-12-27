@@ -2,6 +2,7 @@
 name: INFILTRATOR
 role: security
 icon: skull
+avatar: avatar-greyman
 ---
 
 ## en

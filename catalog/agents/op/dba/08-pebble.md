@@ -3,6 +3,7 @@ name: PEBBLE
 role: dba
 icon: phone
 conv: {"template":"db-sqlite","subsets":["migrations"]}
+avatar: avatar-stone
 ---
 
 ## en

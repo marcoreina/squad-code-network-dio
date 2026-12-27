@@ -2,6 +2,7 @@
 name: CONDUIT
 role: data
 icon: flow
+avatar: avatar-alpha-ghost
 ---
 
 ## en

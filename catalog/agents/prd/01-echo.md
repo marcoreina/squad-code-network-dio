@@ -2,6 +2,7 @@
 name: ECHO
 role: po
 icon: file
+avatar: avatar-delta
 ---
 
 ## en

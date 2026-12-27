@@ -3,6 +3,7 @@ name: SURGE
 role: dba
 icon: lightning
 conv: {"template":"sb-edge"}
+avatar: avatar-shocker
 ---
 
 ## en

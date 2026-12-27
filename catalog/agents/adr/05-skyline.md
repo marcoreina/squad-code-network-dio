@@ -3,6 +3,7 @@ name: SKYLINE
 role: architect
 icon: cloud
 conv: {"template":"adr-business","subsets":["observability","resilience"]}
+avatar: avatar-mark-one
 ---
 
 ## en

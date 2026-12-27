@@ -3,6 +3,7 @@ name: FEATHER
 role: dba
 icon: sqlite
 conv: {"template":"db-sqlite","subsets":["migrations"]}
+avatar: avatar-butterfly
 ---
 
 ## en

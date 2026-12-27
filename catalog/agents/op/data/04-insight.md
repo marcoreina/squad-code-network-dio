@@ -2,6 +2,7 @@
 name: INSIGHT
 role: data
 icon: chart
+avatar: avatar-dragon
 ---
 
 ## en

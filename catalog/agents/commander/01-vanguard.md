@@ -3,6 +3,7 @@ name: VANGUARD
 role: commander
 icon: crown
 model: opus
+avatar: avatar-motherwolf
 ---
 
 ## en

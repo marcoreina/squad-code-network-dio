@@ -2,6 +2,7 @@
 name: RIPTIDE
 role: mobile
 icon: react
+avatar: avatar-sharker
 ---
 
 ## en

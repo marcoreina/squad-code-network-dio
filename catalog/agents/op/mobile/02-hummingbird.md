@@ -2,6 +2,7 @@
 name: HUMMINGBIRD
 role: mobile
 icon: flutter
+avatar: avatar-ccb3cc06-ebad-4210-861a-776979806acb
 ---
 
 ## en

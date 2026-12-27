@@ -2,6 +2,7 @@
 name: REDLINE
 role: dba
 icon: redis
+avatar: avatar-raiser
 ---
 
 ## en

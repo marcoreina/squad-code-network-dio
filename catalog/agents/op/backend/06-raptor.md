@@ -2,6 +2,7 @@
 name: RAPTOR
 role: backend
 icon: go
+avatar: avatar-beast
 ---
 
 ## en

@@ -2,6 +2,7 @@
 name: TORRENT
 role: data
 icon: kafka
+avatar: avatar-queen-bee
 ---
 
 ## en

@@ -2,6 +2,7 @@
 name: VOLT
 role: backend
 icon: supabase
+avatar: avatar-linker
 ---
 
 ## en

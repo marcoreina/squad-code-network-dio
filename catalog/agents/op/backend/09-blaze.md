@@ -2,6 +2,7 @@
 name: BLAZE
 role: backend
 icon: firebase
+avatar: avatar-redliner
 ---
 
 ## en

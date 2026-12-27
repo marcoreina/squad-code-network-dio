@@ -2,6 +2,7 @@
 name: WARDEN
 role: security
 icon: bug
+avatar: avatar-phoenix
 ---
 
 ## en

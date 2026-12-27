@@ -2,6 +2,7 @@
 name: KESTREL
 role: mobile
 icon: kotlin
+avatar: avatar-lady-red
 ---
 
 ## en

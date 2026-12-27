@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { bundleApp } from '../scripts/build.mjs';
-import { buildSoulsScript, checkAgentSouls, checkOpCategories, checkRequiredRoles, loadCatalog, loadSouls, parseAgentFile, parseRoleFile, parseSoulFile } from '../scripts/catalog.mjs';
+import { buildSoulsScript, checkAgentSouls, checkAvatars, checkOpCategories, checkRequiredRoles, loadCatalog, loadPortraitKeys, loadSouls, parseAgentFile, parseRoleFile, parseSoulFile } from '../scripts/catalog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_BUNDLE = await bundleApp();
@@ -1951,4 +1951,22 @@ test('catalog/souls/*.md compile to exactly the AGENT_SOULS and AGENT_SOULS_PT t
   assert.throws(() => parseSoulFile(makeSoul({ en: { hellos: '[]' } }), 's.md'), /non-empty array/);
   assert.throws(() => parseSoulFile(makeSoul({ pt: { hellos: '["ok",""]' } }), 's.md'), /non-empty array/);
   assert.throws(() => parseSoulFile(makeSoul({ en: { description: 'nope' } }), 's.md'), /unknown en field/);
+});
+
+test('avatar front matter compiles to exactly TEMPLATE_AVATARS (golden snapshot) and validates portrait keys', () => {
+  const golden = JSON.parse(readFileSync(path.join(ROOT, 'tests', 'fixtures', 'catalog-avatars.json'), 'utf8'));
+  const cat = loadCatalog(ROOT);
+  const portraitKeys = loadPortraitKeys(ROOT);
+  assert.deepEqual(cat.avatars, golden);
+  assert.equal(Object.keys(cat.avatars).length, 71);
+  assert.doesNotThrow(() => checkAvatars(cat, portraitKeys));
+
+  const app = loadApp();
+  assert.deepEqual(JSON.parse(JSON.stringify(app.TEMPLATE_AVATARS)), golden);
+
+  const withoutVanguard = { ...cat.avatars };
+  delete withoutVanguard.VANGUARD;
+  assert.throws(() => checkAvatars({ ...cat, avatars: withoutVanguard }, portraitKeys), /missing "avatar" front matter for "VANGUARD"/);
+  assert.throws(() => checkAvatars({ ...cat, avatars: { ...cat.avatars, VANGUARD: 'nonexistent-avatar' } }, portraitKeys), /not found in PORTRAITS/);
+  assert.throws(() => checkAvatars({ ...cat, avatars: { ...cat.avatars, GHOST: 'avatar-motherwolf' } }, portraitKeys), /unknown avatar entry "GHOST"/);
 });

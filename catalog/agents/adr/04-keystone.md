@@ -3,6 +3,7 @@ name: KEYSTONE
 role: architect
 icon: puzzle
 conv: {"template":"adr-madr","subsets":["hexagonal"]}
+avatar: avatar-trautman
 ---
 
 ## en
