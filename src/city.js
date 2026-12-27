@@ -1434,7 +1434,7 @@ vFcT = position.y + 0.5;
     if (morphing) { queuedMode = next; return; }
     gl?.finishRise();
     const swap = () => { pendingMode = null; mode = next; if (gl && mode === 'office') gl.ensureOffice(); gl?.hover(null); viewport.classList.remove('hex-hover-empty', 'war-hover', 'map-fading'); viewport.dataset.view = mode; home(); if (gl) gl.sync(); updatePositions(); invalidate(); };
-    // Animate only when the map is visible; on boot, behind the Painel or with reduced motion the swap is immediate.
+    // Animate only when the map is visible; on boot, behind the Dashboard or with reduced motion the swap is immediate.
     if (!booted || paused || reducedMotion()) { swap(); return; }
     pendingMode = next;
     if (!gl) { viewport.classList.add('map-fading'); setTimeout(swap, 170); return; }
@@ -1961,9 +1961,9 @@ vFcT = position.y + 0.5;
       scene = data.agents; links = data.links || []; selected = data.selected; if (data.follow !== undefined) followOn = !!data.follow; linkMode = !!data.handoffMode; motion = !!data.motion;
       running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
-      // The frame loop stops behind the Painel: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
+      // The frame loop stops behind the Dashboard: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
       if (paused || reducedMotion()) { finishMorph(); finishCurl(); gl?.finishRise(); }
-      // City shape: instant on boot, behind the Painel or with reduced motion; otherwise the city rolls into the planet (or back).
+      // City shape: instant on boot, behind the Dashboard or with reduced motion; otherwise the city rolls into the planet (or back).
       gl?.setQuality(data.mapQuality);
       const shape = data.cityShape === 'planet' && gl ? 'planet' : 'flat';
       if (shape !== planet.want) setShape(shape, booted && !paused && !reducedMotion() && !morphing);

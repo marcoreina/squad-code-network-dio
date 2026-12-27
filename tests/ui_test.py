@@ -95,7 +95,7 @@ with sync_playwright() as pw:
         click(page, 'projects', '#leftHud')
         click(page, 'project-new', '#projectsView')
         page.locator('button[form=opNewForm]').click()
-        test('Nova operação refuses an empty name', page.locator('#opNewName').count() == 1 and len(snap(page)['projects']) == 1)
+        test('New operation refuses an empty name', page.locator('#opNewName').count() == 1 and len(snap(page)['projects']) == 1)
         page.locator('#opNewName').fill('Mission Control')
         page.locator('button[form=opNewForm]').click()
         click(page, 'op-new-existing')
@@ -103,7 +103,7 @@ with sync_playwright() as pw:
         state = snap(page)
         pid = state['projectId']
         p = next(p for p in state['projects'] if p['id'] == pid)
-        test('Nova operação creates the project at once with name, squad, folder and one sprint', len(state['projects']) == 2 and p['name'] == 'Mission Control' and p['commanderId'] == 'agent-commander' and p['folder'] and len(p['sprints']) == 1 and p['briefing'] == '')
+        test('New operation creates the project at once with name, squad, folder and one sprint', len(state['projects']) == 2 and p['name'] == 'Mission Control' and p['commanderId'] == 'agent-commander' and p['folder'] and len(p['sprints']) == 1 and p['briefing'] == '')
         setup = p['features'][0]
         test('Sprint 01 of a new operation starts with the project setup', len(p['features']) == 1 and setup['setup'] and setup['key'] == 'F00' and setup['sprintId'] == p['sprints'][0]['id'])
 
@@ -314,10 +314,10 @@ with sync_playwright() as pw:
         briefing_before = page.locator('#docBriefing').input_value()
         page.evaluate("""(() => {
             const po = state.agents.find(a => a.role === 'po');
-            return applyDocWrite('Tentei atualizar.\\n```json\\n{"briefing":"Briefing indevido","vision":"Visão via PO"}\\n```', 0.01, { agent: po });
+            return applyDocWrite('I tried to update.\\n```json\\n{"briefing":"Unauthorized briefing","vision":"Vision via PO"}\\n```', 0.01, { agent: po });
         })()""")
-        page.wait_for_function("document.querySelector('#docVision')?.value === 'Visão via PO'", timeout=5000)
-        test('Agent Teams rejects non-owner briefing write and applies owned vision field', page.locator('#docBriefing').input_value() == briefing_before and page.locator('#docVision').input_value() == 'Visão via PO')
+        page.wait_for_function("document.querySelector('#docVision')?.value === 'Vision via PO'", timeout=5000)
+        test('Agent Teams rejects non-owner briefing write and applies owned vision field', page.locator('#docBriefing').input_value() == briefing_before and page.locator('#docVision').input_value() == 'Vision via PO')
         test('Agent Teams posts system feedback for rejected non-owner write', 'Briefing (Commander)' in page.locator('#feMsgs .fe-row.system').last.inner_text())
         click(page, 'teams-leave', '#atRoot')
         if page.locator('[data-action="teams-leave-now"]').is_visible():

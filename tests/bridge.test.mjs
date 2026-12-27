@@ -123,7 +123,7 @@ test('project runs get their own folder under the projects root, without the app
 });
 
 test('squad colleagues go to claude as an --agents file, with forwarded subagent text on request', async () => {
-  const agents = { argus: { description: 'ARGUS, arquiteto. Chame para decisões de arquitetura.', prompt: 'Você é o ARGUS.', tools: ['Read', 'Grep'], model: 'haiku', effort: 'low', color: 'ignored' }, echo: { description: 'ECHO, QA.' } };
+  const agents = { argus: { description: 'ARGUS, architect. Call for architecture decisions ✓', prompt: 'You are ARGUS ✓', tools: ['Read', 'Grep'], model: 'haiku', effort: 'low', color: 'ignored' }, echo: { description: 'ECHO, QA.' } };
   const res = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'implement', options: { cwd: workdir, agents, forwardSubagents: true, tools: ['Read', 'Agent'] } }) });
   assert.equal(res.status, 201, await res.clone().text());
   const { runId, args } = await res.json();
@@ -132,7 +132,7 @@ test('squad colleagues go to claude as an --agents file, with forwarded subagent
   const events = await collect(runId);
   const init = events.find(e => e.type === 'system' && e.subtype === 'init');
   assert.equal(init.foregroundAgents, true, 'colleague calls must run in the foreground');
-  assert.deepEqual(init.agents, { argus: { description: agents.argus.description, prompt: 'Você é o ARGUS.', tools: ['Read', 'Grep'], model: 'haiku', effort: 'low' }, echo: { description: 'ECHO, QA.', prompt: '' } });
+  assert.deepEqual(init.agents, { argus: { description: agents.argus.description, prompt: 'You are ARGUS ✓', tools: ['Read', 'Grep'], model: 'haiku', effort: 'low' }, echo: { description: 'ECHO, QA.', prompt: '' } });
   const call = events.find(e => e.type === 'assistant' && e.message.content.some(b => b.type === 'tool_use' && b.name === 'Agent'));
   assert.equal(call.message.content.find(b => b.name === 'Agent').input.subagent_type, 'argus');
   assert.ok(events.some(e => e.type === 'assistant' && e.parent_tool_use_id === 'call-1'));
@@ -330,7 +330,7 @@ test('workspace is saved in SQLite, injected into the page and guarded against s
   assert.equal('workspace' in meta, false);
 
   // A write built on an older rev (a stale tab) is refused; the current rev is accepted and only the new row is written.
-  const next = { ...ws, projects: [...ws.projects, { id: 'p2', name: 'Nova operação' }] };
+  const next = { ...ws, projects: [...ws.projects, { id: 'p2', name: 'New operation ✓' }] };
   res = await api('/api/workspace?base=0000000000000000', { method: 'PUT', body: JSON.stringify(next) });
   assert.equal(res.status, 409);
   assert.equal((await res.json()).rev, first.rev);
@@ -382,15 +382,15 @@ test('workspace rows round-trip byte for byte and diffs touch only what changed'
   const at = i => new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString();
   const ws = {
     version: 2, extraTop: { kept: true },
-    agents: [{ id: 'a1', name: 'VANGUARD', role: 'commander', tools: ['Read'], hex: { q: 0, r: 0 }, futureField: [1, { x: 2 }] }, { id: 'a1', name: 'DUP', role: 'qa' }, { name: 'SEM ID', role: 'po' }],
+    agents: [{ id: 'a1', name: 'VANGUARD', role: 'commander', tools: ['Read'], hex: { q: 0, r: 0 }, futureField: [1, { x: 2 }] }, { id: 'a1', name: 'DUP', role: 'qa' }, { name: 'NO ID', role: 'po' }],
     conventionLibrary: { templates: [{ id: 't1', name: 'Base', content: 'x' }], subsets: [] },
-    squads: [{ id: 's1', name: 'ALFA', commanderId: 'a1', operatorIds: ['a1'], agentIds: ['a1'] }],
+    squads: [{ id: 's1', name: 'ALPHA', commanderId: 'a1', operatorIds: ['a1'], agentIds: ['a1'] }],
     projects: [
-      { id: 'p1', code: 'OP-001', name: 'Um', adrs: [{ title: 'Sem id', content: '## Contexto' }], sprints: [{ id: 'sp1', name: 'Sprint 01' }],
-        features: [{ id: 'f1', key: 'F01', title: 'Login', status: 'done', route: ['a1'], outputs: [{ agentId: 'a1', at: at(1), text: 'ok' }, { agentId: 'a1', at: at(1), text: 'mesmo instante' }] }],
+      { id: 'p1', code: 'OP-001', name: 'One', adrs: [{ title: 'No id', content: '## Context' }], sprints: [{ id: 'sp1', name: 'Sprint 01' }],
+        features: [{ id: 'f1', key: 'F01', title: 'Login', status: 'done', route: ['a1'], outputs: [{ agentId: 'a1', at: at(1), text: 'ok' }, { agentId: 'a1', at: at(1), text: 'same instant' }] }],
         logs: Array.from({ length: 500 }, (_, i) => ({ id: 'event-' + i, at: at(i), agentId: null, type: 'system', message: 'log ' + i, simulated: true })),
         handoffs: [{ id: 'h1', at: at(2), from: 'a1', to: 'a1', featureId: 'f1', context: 'ctx' }], settingsLike: null },
-      { id: 'p2', name: 'Sem filhos' },
+      { id: 'p2', name: 'No children' },
     ],
     projectId: 'p1', settings: { motion: true, runtime: { mode: 'claude' } },
   };
@@ -419,7 +419,7 @@ test('workspace rows round-trip byte for byte and diffs touch only what changed'
   // Generated columns make the entities queryable with plain SQL.
   const db = new Database(path.join(dataRoot, 'squad.db'), { readonly: true });
   try {
-    assert.deepEqual(db.prepare('SELECT name, role FROM agents ORDER BY pos').all().map(r => `${r.name}/${r.role}`), ['VANGUARD II/commander', 'DUP/qa', 'SEM ID/po']);
+    assert.deepEqual(db.prepare('SELECT name, role FROM agents ORDER BY pos').all().map(r => `${r.name}/${r.role}`), ['VANGUARD II/commander', 'DUP/qa', 'NO ID/po']);
     assert.equal(db.prepare("SELECT title FROM features WHERE status = 'done'").pluck().get(), 'Login');
     assert.equal(db.prepare('SELECT count(*) FROM logs').pluck().get(), 500);
     assert.equal(db.prepare('SELECT count(*) FROM feature_outputs').pluck().get(), 2);
@@ -433,7 +433,7 @@ test('JSON files from the previous version are migrated once and kept in legacy-
   writeFileSync(path.join(dir, 'workspace.json'), text);
   writeFileSync(path.join(dir, 'workspace.json.bak'), text);
   mkdirSync(path.join(dir, 'backups'));
-  writeFileSync(path.join(dir, 'backups', 'workspace-2026-10-01T10-00-00-000Z-disco.json'), JSON.stringify({ ...legacy, projects: [{ id: 'p0', name: 'Antigo' }] }));
+  writeFileSync(path.join(dir, 'backups', 'workspace-2026-10-01T10-00-00-000Z-disco.json'), JSON.stringify({ ...legacy, projects: [{ id: 'p0', name: 'Old' }] }));
   let b = await startBridge(dir);
   let info = await (await b.api('/api/workspace')).json();
   assert.deepEqual(info.workspace, legacy);
@@ -521,7 +521,7 @@ test('a second bridge on a port in use explains it and leaves the database alone
 test('run history survives a restart; a run cut by a dead bridge comes back interrupted', async () => {
   const dir = tmp('squad-runs-'); extraDirs.push(dir);
   let b = await startBridge(dir);
-  let res = await b.api('/api/setup', { method: 'POST', body: JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'Histórico' }], squads: [] }) });
+  let res = await b.api('/api/setup', { method: 'POST', body: JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'History ✓' }], squads: [] }) });
   assert.equal(res.status, 201);
   res = await b.api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'hello', label: 'passo', options: { cwd: workdir, partial: true }, meta: { projectId: 'p1', agentId: 'agent-x', featureId: 'f1', kind: 'step', other: 'x' } }) });
   assert.equal(res.status, 201);
@@ -558,7 +558,7 @@ test('run history survives a restart; a run cut by a dead bridge comes back inte
 });
 
 test('operation room messages are saved incrementally, trimmed and handed to the page', async () => {
-  const ws = { version: 2, agents: [{ id: 'a1', name: 'VANGUARD', role: 'commander' }], projects: [{ id: 'p1', name: 'Um', features: [{ id: 'f1', title: 'Login' }] }], squads: [] };
+  const ws = { version: 2, agents: [{ id: 'a1', name: 'VANGUARD', role: 'commander' }], projects: [{ id: 'p1', name: 'One', features: [{ id: 'f1', title: 'Login' }] }], squads: [] };
   assert.equal((await api('/api/workspace?force=1', { method: 'PUT', body: JSON.stringify(ws) })).status, 200);
   const msgs = Array.from({ length: 820 }, (_, i) => ({ id: 'rm' + (i + 1), at: new Date().toISOString(), kind: 'say', agentId: 'a1', text: 'm' + (i + 1) }));
   const room = body => api('/api/rooms/p1', { method: 'POST', body: JSON.stringify(body) });
@@ -584,12 +584,12 @@ test('chats are saved per kind, capped and swept when their feature is gone', as
   const msgs = n => Array.from({ length: n }, (_, i) => ({ id: 'm' + (i + 1), at: Date.now(), role: i % 2 ? 'agent' : 'user', text: 'msg ' + (i + 1) }));
   const put = (kind, key, data, projectId = 'p1') => api(`/api/chats/${kind}/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ projectId, data }) });
   assert.equal((await put('agent', 'a1', { seq: 310, greeting: 'oi', focus: null, messages: msgs(310) })).status, 200);
-  assert.equal((await put('feature', 'f1', { seq: 2, greeting: 'olá', messages: msgs(2) })).status, 200);
+  assert.equal((await put('feature', 'f1', { seq: 2, greeting: 'hello ✓', messages: msgs(2) })).status, 200);
   assert.equal((await put('doc', 'p1:kickoff:a1+a2', { seq: 1, greeting: 'bom dia', greetings: { a1: 'oi' }, since: 0, messages: msgs(1) })).status, 200);
   assert.equal((await put('feature', 'gone', { seq: 1, messages: msgs(1) })).status, 200);
   assert.equal((await put('evil', 'a1', { messages: [] })).status, 400);
   assert.equal((await put('agent', '../a1', { messages: [] })).status, 400);
-  assert.equal((await put('agent', 'a1', { greeting: 'sem mensagens' })).status, 400);
+  assert.equal((await put('agent', 'a1', { greeting: 'no messages' })).status, 400);
 
   let chats = pageTag(await page(), 'squad-memory').chats;
   assert.equal(chats.agent.a1.messages.length, 300);

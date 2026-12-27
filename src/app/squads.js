@@ -9,7 +9,7 @@ import { closeModal, confirmAction, createOperation, editorTab, invalidateAgentR
 
 /* SQUAD STUDIO: every squad has a chain of command — 1 COMMANDER, 2 SCOUTS (1 ADR + 1 PRD) and N OPERATORS.
    Operations use one whole squad and mirror its members in p.agentIds / p.commanderId (applySquad), so the runner and the map keep reading the project. */
-export const SQUAD_SLOTS={commander:{label:'COMANDANTE',short:'CMD',role:'commander'},adr:{label:'RECONHECEDOR ADR',short:'ADR',role:'architect'},prd:{label:'RECONHECEDOR PRD',short:'PRD',role:'po'},op:{label:'OPERADOR',short:'OPS',role:'backend'}};
+export const SQUAD_SLOTS={commander:{short:'CMD',role:'commander'},adr:{short:'ADR',role:'architect'},prd:{short:'PRD',role:'po'},op:{short:'OPS',role:'backend'}};
 export const slotFits=(slot,a)=>!!a&&(slot==='op'?a.role!=='commander':a.role===SQUAD_SLOTS[slot].role);
 export const squadById=id=>state.squads.find(q=>q.id===id);
 export const projectsOfSquad=q=>state.projects.filter(p=>p.squadId===q.id);

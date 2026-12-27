@@ -298,7 +298,7 @@ export function featureChatStop(discard=false){
  if(discard){chatStash(c);c.token=null;ui.featureChat=null;}
 }
 /* Agent Teams: the first data of an operation (PROJECT_DOCS.kickoff) is co-written in an online meetup, Teams style: a video stage
-   with the squad's commander, PRD and ADR reconhecedores, the chat beside it and a Documentos tab. The conversation is a group chat
+   with the squad's commander, PRD and ADR scouts, the chat beside it and a Documents tab. The conversation is a group chat
    of the co-writing engine (kind 'doc', ui.docChat, same DOM ids) shown in the modal kind 'teams'. The commander conducts: a round
    starts with whoever docTurnCrew picks and an agent can pass the word to a colleague ("next"). It starts from the page form, the
    person's unsaved edits included, and "Save to project" writes back into the form and saves the project (a new operation only
@@ -364,7 +364,7 @@ export function docCoWriteSystem(def,a,c,turn){
   rest.length||(def.adrs&&!adrs)?t('prompt.teams.nonOwnerRule',{fields:teamsNames([...rest.map(label),...(def.adrs&&!adrs?[t('prompt.teams.theAdrs')]:[])])}):'',
   t('prompt.teams.tailRules'),t('prompt.teams.guideRule',{area})].filter(Boolean).join('\n');
 }
-// Agenda of the meetup from the Documents tab (filled like projectGaps checks it): top bar chips and "## Agenda" / "## Pauta" of the prompt.
+// Agenda of the meetup from the Documents tab (filled like projectGaps checks it): top bar chips and the "## Agenda" of the prompt.
 export function teamsValue(field){return String(document.getElementById(FE_FIELD_ID[field])?.value||'').trim();}
 export function teamsAgenda(){const adrs=adrValues($('#docAdrList')),okAdrs=adrs.length&&adrs.every(x=>x.title.trim()&&x.content.trim());return TEAMS_AGENDA.map(([key,labelKey,fields,withAdrs])=>{const label=t(labelKey),filled=fields.every(f=>teamsValue(f));let detail=fields.map(f=>feCount(f,teamsValue(f))).join(' / ');if(withAdrs)detail+=` · ${adrs.length?`${adrs.length} ADR${adrs.length>1?'s':''}${okAdrs?'':t('teams.agendaIncomplete')}`:t('teams.agendaNoAdr')}`;return{key,label,field:fields[0],done:filled&&(!withAdrs||okAdrs),detail};});}
 export function docCoWritePrompt(a,c,msgs,turn){
