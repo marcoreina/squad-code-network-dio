@@ -134,14 +134,6 @@ CREATE TABLE run_events (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASC
 `;
 }
 
-/** Synchronous rename that waits a little when Windows holds the file (antivirus, an editor). */
-function moveSync(from, to) {
-  for (let i = 0; ; i++) {
-    try { return fs.renameSync(from, to); }
-    catch (e) { if (i >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 80 * (i + 1)); }
-  }
-}
-
 function openStore(dataDir) {
   if (!Database) throw new Error(driverError);
   fs.mkdirSync(dataDir, { recursive: true });
@@ -153,27 +145,6 @@ function openStore(dataDir) {
   const ver = db.pragma('user_version', { simple: true });
   if (ver < 1) {
     db.transaction(() => { db.exec(schema()); db.pragma('user_version = 2'); })();
-  } else if (ver < 2) {
-    const adrMap = { Proposto: 'Proposed', Aceito: 'Accepted', Rejeitado: 'Rejected', Depreciado: 'Deprecated', Descartado: 'Deprecated', 'Substituído': 'Superseded' };
-    let skippedAdrs = 0;
-    db.transaction(() => {
-      db.prepare("UPDATE snapshots SET origin = 'disk' WHERE origin = 'disco'").run();
-      db.prepare("UPDATE snapshots SET origin = 'browser' WHERE origin = 'navegador'").run();
-      db.prepare("UPDATE snapshots SET origin = 'migration' WHERE origin = 'migração'").run();
-      const updAdr = db.prepare('UPDATE adrs SET h = ?, data = ? WHERE rid = ?');
-      for (const row of db.prepare('SELECT rid, data FROM adrs').all()) {
-        try {
-          const obj = JSON.parse(row.data);
-          if (obj && typeof obj === 'object' && adrMap[obj.status]) {
-            obj.status = adrMap[obj.status];
-            const next = JSON.stringify(obj);
-            updAdr.run(hash(next), next, row.rid);
-          }
-        } catch { skippedAdrs++; }
-      }
-      db.pragma('user_version = 2');
-    })();
-    if (skippedAdrs) console.warn(`  SQLite v2 migration: skipped ${skippedAdrs} unparseable ADR row(s)`);
   }
 
   const q = {
@@ -294,38 +265,6 @@ function openStore(dataDir) {
     return blob ? JSON.parse(zlib.inflateRawSync(blob).toString('utf8')) : null;
   }
 
-  /* ---------- migration of the JSON files (data/workspace.json + backups/) ---------- */
-  function migrateLegacy() {
-    const legacyFile = path.join(dataDir, 'workspace.json'), legacyDir = path.join(dataDir, 'legacy-json'), backups = path.join(dataDir, 'backups');
-    if (q.root.get() || !fs.existsSync(legacyFile) || fs.existsSync(legacyDir)) return null;
-    let text, ws;
-    try { text = fs.readFileSync(legacyFile, 'utf8'); ws = JSON.parse(text); checkWorkspace(ws); }
-    catch (e) { return { error: `${legacyFile} was not migrated: ${e.message}` }; }
-    const olds = fs.existsSync(backups) ? fs.readdirSync(backups).filter(f => /^workspace-.+\.json$/.test(f)).sort() : [];
-    let versions = 0;
-    db.transaction(() => {
-      syncRoot(ws, { changes: 0 });
-      // The same rev the bridge gave this file (sha1 of its text), so the browsers' copies still match it.
-      const rev = hash(text);
-      setMeta('rev', rev); setMeta('savedAt', fs.statSync(legacyFile).mtime.toISOString());
-      for (const f of olds) {
-        try {
-          const t = fs.readFileSync(path.join(backups, f), 'utf8'); JSON.parse(t);
-          const m = f.match(/^workspace-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z(?:-(\w+))?\.json$/);
-          insertSnapshot(t, m?.[6] === 'navegador' || m?.[6] === 'browser' ? 'browser' : 'disk', '', m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z` : nowISO());
-          versions++;
-        } catch {}
-      }
-      insertSnapshot(JSON.stringify(ws), 'migration', rev);
-    }).immediate();
-    fs.mkdirSync(legacyDir, { recursive: true });
-    for (const name of ['workspace.json', 'workspace.json.bak', 'backups']) {
-      const from = path.join(dataDir, name);
-      try { if (fs.existsSync(from)) moveSync(from, path.join(legacyDir, name)); } catch (e) { return { imported: true, versions, warning: `Could not move ${from} to ${legacyDir}: ${e.message}` }; }
-    }
-    return { imported: true, versions };
-  }
-
   /* ---------- operation room ---------- */
   function roomRow(m) {
     if (!isObj(m) || typeof m.id !== 'string' || !/^rm\d{1,9}$/.test(m.id) || !ROOM_KINDS.has(m.kind)) return null;
@@ -420,11 +359,10 @@ function openStore(dataDir) {
     return left.length;
   }
 
-  const migration = migrateLegacy();
   const interrupted = interruptRuns();
   sweep();
   return {
-    file, migration, interrupted, runMeta,
+    file, interrupted, runMeta,
     syncWorkspace, readWorkspace, backupWorkspace, listSnapshots, getSnapshot,
     saveRoom, loadRooms, saveChat, deleteChat, loadChats, sweep,
     insertRun, appendRunEvents, finishRun, listRuns, getRun, runEvents, runEventEntries,

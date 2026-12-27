@@ -1,5 +1,5 @@
 import { BRIDGE_TOKEN, bridgeFetch, liveMode, loadClaudeModels, runtime } from './bridge.js';
-import { ADR_STATUS, AGENT_STAGES, EFFORTS, LEGACY_SCOPES, PERMISSION_MODES, ROLES, SCOPES, STATUS, TEMPLATE_AVATARS, TEMPLATE_AVATARS_V1, TOOLS, defaultSoul, legacyRoleOf, migrateCatalogAgents, normalizeAdrStatus, normalizeHellos, normalizeSoul, retiredPresetName, rolePortrait, rolePrompt, roleText, setupFeature, templateAvatarKey, templatePortrait } from './catalog.js';
+import { ADR_STATUS, AGENT_STAGES, EFFORTS, PERMISSION_MODES, ROLES, SCOPES, STATUS, TEMPLATE_AVATARS, TOOLS, defaultSoul, normalizeAdrStatus, rolePortrait, rolePrompt, roleText, setupFeature, templateAvatarKey, templatePortrait } from './catalog.js';
 import { conventionFamilyOf, defaultConventions } from './conventions-ui.js';
 import { $, id, nowISO, pad, slugOf, toast } from './dom.js';
 import { placeAgents, placeDesks, sanitizeLinks, validDesk, validHex } from './grid.js';
@@ -11,7 +11,7 @@ import { openDbSetup, render } from './views.js';
 
 export const DEFAULT_RUNTIME={mode:'claude',claudePath:'',permissionMode:'acceptEdits',model:'',effort:'',maxBudgetUsd:'',timeoutSec:900,concurrency:2,addDirs:'',restrictTools:true,extraAllowedTools:''};
 export const STORE='squad-code.network.v2';
-// catalogVersion: one-time catalog migrations already applied to this workspace (migrateCatalogAgents). New workspaces start current.
+// catalogVersion: catalog format version of this workspace, kept so future migrations can be written. New workspaces start current.
 // teamsChat: width of the Agent Teams chat panel in px (0 = default). opsChat: width of the docked operation chat (0 = default).
 // mapQuality: graphics of the hex city ('high': shadows, ambient occlusion and bloom; 'low': plain render).
 export const DEFAULT_SETTINGS={lang:'en',motion:true,stepMs:1800,squadView:'city',cityShape:'flat',mapQuality:'high',catalogVersion:3,teamsChat:0,opsChat:0,runtime:{...DEFAULT_RUNTIME}};
@@ -82,7 +82,7 @@ export function hasCycle(features){const map=new Map(features.map(f=>[f.id,f.dep
 export function normalizeWorkspace(raw){
  if(!raw||raw.version!==2||!Array.isArray(raw.agents)||!Array.isArray(raw.projects)||raw.agents.length>80||!raw.projects.length||raw.projects.length>30)throw Error(t('import.err.format'));
  const wsLang=raw.settings?.lang==null||raw.settings.lang===''?'pt-BR':normalizeLang(raw.settings.lang);
- const catalogVersion=Number.isInteger(raw.settings?.catalogVersion)&&raw.settings.catalogVersion>0?raw.settings.catalogVersion:1,migrateV2Pt=catalogVersion<3;
+ const catalogVersion=Number.isInteger(raw.settings?.catalogVersion)&&raw.settings.catalogVersion>0?raw.settings.catalogVersion:3;
  const seen=new Set(),str=(v,max=20000)=>typeof v==='string'?v.slice(0,max):'';
  const validId=v=>{if(typeof v!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(v)||seen.has(v))throw Error(t('import.err.id'));seen.add(v);return v;};
  const ref=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v)?v:'';
@@ -92,21 +92,19 @@ export function normalizeWorkspace(raw){
  const image=v=>typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)&&v.length<800000?v:'';
  const conv=c=>c&&typeof c==='object'?{family:Object.hasOwn(CONVENTION_FAMILIES,c.family)?c.family:'',template:str(c.template,80),base:str(c.base,20000),subsets:arr(c.subsets,20).filter(x=>x&&typeof x==='object').map(x=>({id:ref(x.id)||id('conv'),name:str(x.name,60).trim()||'Subset',content:str(x.content,8000),source:str(x.source,80)||'custom'})).filter(x=>x.content.trim())}:null;
  const date=v=>Number.isFinite(Date.parse(v))?new Date(v).toISOString():nowISO();
+ const cleanHellos=(a,l)=>Array.isArray(a.hellos)?a.hellos.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,300)).filter(Boolean).slice(0,8):typeof a.hello==='string'?(a.hello.trim()?[a.hello.trim().slice(0,300)]:[]):defaultSoul(a,l).hellos;
  const agents=raw.agents.map(a=>{
-  if(a&&!Object.hasOwn(ROLES,a.role)){const leg=legacyRoleOf(a.role,wsLang);if(leg){const [role,label]=leg;a={...a,role,specialty:a.specialty||label};}}
   if(!a||!Object.hasOwn(ROLES,a.role))throw Error(t('import.err.role'));
-  return{id:validId(a.id),name:str(a.name,32)||ROLES[a.role].name,role:a.role,specialty:str(a.specialty,40).trim(),icon:AGENT_ICONS.includes(a.icon)?a.icon:'',description:str(a.description,1200),prompt:str(a.prompt,20000)||rolePrompt(a.role,wsLang),model:typeof a.model==='string'&&/^[A-Za-z0-9._\-\[\]]{1,80}$/.test(a.model)?a.model:'sonnet',effort:EFFORTS.includes(a.effort)?a.effort:'',tools:arr(a.tools,TOOLS.length).filter(t=>TOOLS.includes(t)),image:image(a.image),nextId:ref(a.nextId),productionStage:Object.hasOwn(AGENT_STAGES,a.productionStage)?a.productionStage:'discovery',hex:validHex(a.hex)?{q:a.hex.q,r:a.hex.r}:null,legacyPosition:Number.isFinite(a.position?.x)&&Number.isFinite(a.position?.y)?{x:a.position.x,y:a.position.y}:null,linkId:ref(a.linkId),desk:typeof a.desk==='string'?a.desk:'',template:str(a.template,32),soul:typeof a.soul==='string'?normalizeSoul(a,str(a.soul,1200),wsLang,migrateV2Pt):defaultSoul(a,wsLang).soul,hellos:normalizeHellos(a,wsLang,migrateV2Pt),conventions:conv(a.conventions)};
+  return{id:validId(a.id),name:str(a.name,32)||ROLES[a.role].name,role:a.role,specialty:str(a.specialty,40).trim(),icon:AGENT_ICONS.includes(a.icon)?a.icon:'',description:str(a.description,1200),prompt:str(a.prompt,20000)||rolePrompt(a.role,wsLang),model:typeof a.model==='string'&&/^[A-Za-z0-9._\-\[\]]{1,80}$/.test(a.model)?a.model:'sonnet',effort:EFFORTS.includes(a.effort)?a.effort:'',tools:arr(a.tools,TOOLS.length).filter(t=>TOOLS.includes(t)),image:image(a.image),nextId:ref(a.nextId),productionStage:Object.hasOwn(AGENT_STAGES,a.productionStage)?a.productionStage:'discovery',hex:validHex(a.hex)?{q:a.hex.q,r:a.hex.r}:null,legacyPosition:Number.isFinite(a.position?.x)&&Number.isFinite(a.position?.y)?{x:a.position.x,y:a.position.y}:null,linkId:ref(a.linkId),desk:typeof a.desk==='string'?a.desk:'',template:str(a.template,32),soul:typeof a.soul==='string'?str(a.soul,1200):defaultSoul(a,wsLang).soul,hellos:cleanHellos(a,wsLang),conventions:conv(a.conventions)};
  });
- // Retired presets (NOMAD/PROFETA -> PATHFINDER, ABELHA-RAINHA -> QUEEN BEE, VALETE -> JACK, ORÁCULO -> ECHO): migrate codename/template when free.
- agents.forEach(a=>{const next=retiredPresetName(a.name,a.role);if(next&&!agents.some(x=>x.name===next)){if(a.name==='NOMAD'&&a.role==='commander'&&(!a.image||a.image===PORTRAITS['avatar-nomad']))a.image='';a.name=next;a.template=next;}const tpl=retiredPresetName(a.template,a.role);if(tpl)a.template=tpl;});
- // Agents without a conventions guide (older workspaces) get the default of their type once.
+ // Agents without a conventions guide get the default of their type.
  agents.forEach(a=>{if(!a.conventions)a.conventions=defaultConventions(a,undefined,wsLang);else if(!a.conventions.family)a.conventions.family=conventionFamilyOf(a);});
  const agentIds=new Set(agents.map(a=>a.id));agents.forEach(a=>{if(!agentIds.has(a.nextId)||a.nextId===a.id)a.nextId='';});placeAgents(agents);agents.forEach(a=>{if(!validDesk(a.desk))a.desk='';});sanitizeLinks(agents);
  const projects=raw.projects.map(p=>{
   if(!p||!Array.isArray(p.features)||p.features.length>150)throw Error(t('import.err.project'));
   const ids=arr(p.agentIds,80).filter(a=>agentIds.has(a));
   const sprints=arr(p.sprints,50).filter(s=>s&&typeof s==='object').map(s=>({id:validId(s.id),name:str(s.name,60)||'Sprint',goal:str(s.goal,2000)}));if(!sprints.length)sprints.push(createSprint(1));const sprintIds=new Set(sprints.map(s=>s.id));
-  const features=p.features.map(f=>{if(!f)throw Error(t('import.err.feature'));return{id:validId(f.id),key:str(f.key,15),title:str(f.title,120)||t('import.untitled'),description:str(f.description,8000),criteria:str(f.criteria,8000),scope:Object.hasOwn(SCOPES,f.scope)?f.scope:LEGACY_SCOPES[f.scope]||'fullstack',priority:['P0','P1','P2'].includes(f.priority)?f.priority:'P1',status:Object.hasOwn(STATUS,f.status)?(f.status==='running'?'ready':f.status):'backlog',dependencies:arr(f.dependencies,150).map(ref),route:arr(f.route,80).filter(a=>ids.includes(a)),currentAgentId:null,step:0,resumeStep:Number.isInteger(f.resumeStep)&&f.resumeStep>=0?f.resumeStep:0,resumeSessionId:ref(f.resumeSessionId)||null,runStart:Number.isInteger(f.runStart)&&f.runStart>=0?f.runStart:null,reworkNotes:str(f.reworkNotes,4000),outputs:arr(f.outputs,300).filter(o=>o&&typeof o==='object').map(o=>({agentId:ref(o.agentId),at:date(o.at),text:str(o.text,40000),simulated:o.simulated!==false,error:o.error===true,costUsd:Number.isFinite(o.costUsd)?o.costUsd:null,durationMs:Number.isFinite(o.durationMs)?o.durationMs:null,sessionId:ref(o.sessionId)||null})),context:str(f.context,10000),tasks:str(f.tasks,8000),sprintId:sprintIds.has(f.sprintId)?f.sprintId:sprints[0].id,briefs:arr(f.briefs,80).map(b=>str(b,2000)),setup:f.setup===true};});
+  const features=p.features.map(f=>{if(!f)throw Error(t('import.err.feature'));return{id:validId(f.id),key:str(f.key,15),title:str(f.title,120)||t('import.untitled'),description:str(f.description,8000),criteria:str(f.criteria,8000),scope:Object.hasOwn(SCOPES,f.scope)?f.scope:'fullstack',priority:['P0','P1','P2'].includes(f.priority)?f.priority:'P1',status:Object.hasOwn(STATUS,f.status)?(f.status==='running'?'ready':f.status):'backlog',dependencies:arr(f.dependencies,150).map(ref),route:arr(f.route,80).filter(a=>ids.includes(a)),currentAgentId:null,step:0,resumeStep:Number.isInteger(f.resumeStep)&&f.resumeStep>=0?f.resumeStep:0,resumeSessionId:ref(f.resumeSessionId)||null,runStart:Number.isInteger(f.runStart)&&f.runStart>=0?f.runStart:null,reworkNotes:str(f.reworkNotes,4000),outputs:arr(f.outputs,300).filter(o=>o&&typeof o==='object').map(o=>({agentId:ref(o.agentId),at:date(o.at),text:str(o.text,40000),simulated:o.simulated!==false,error:o.error===true,costUsd:Number.isFinite(o.costUsd)?o.costUsd:null,durationMs:Number.isFinite(o.durationMs)?o.durationMs:null,sessionId:ref(o.sessionId)||null})),context:str(f.context,10000),tasks:str(f.tasks,8000),sprintId:sprintIds.has(f.sprintId)?f.sprintId:sprints[0].id,briefs:arr(f.briefs,80).map(b=>str(b,2000)),setup:f.setup===true};});
   const featureIds=new Set(features.map(f=>f.id));features.forEach(f=>{f.dependencies=[...new Set(f.dependencies.filter(d=>featureIds.has(d)&&d!==f.id))];if(f.briefs.length!==f.route.length)f.briefs=[];if(f.resumeStep>=f.route.length)f.resumeStep=0;if(!f.route.length&&['ready','blocked'].includes(f.status))f.status='backlog';});
   if(hasCycle(features))throw Error(t('import.err.cycle'));
   return{id:validId(p.id),code:str(p.code,20),name:str(p.name,70)||t('import.newProject'),folder:str(p.folder,80),briefing:str(p.briefing,20000),vision:str(p.vision,8000),scopeIn:str(p.scopeIn,8000),scopeOut:str(p.scopeOut,8000),glossary:str(p.glossary,8000),architecture:str(p.architecture,12000),adrs:arr(p.adrs,50).filter(x=>x&&typeof x==='object').map(x=>({id:ref(x.id)||id('adr'),title:str(x.title,120),status:normalizeAdrStatus(x.status,'Proposed'),date:/^\d{4}-\d{2}-\d{2}$/.test(x.date||'')?x.date:'',content:str(x.content,12000)})).filter(x=>x.title),squadId:ref(p.squadId),commanderId:ids.includes(p.commanderId)&&agents.find(a=>a.id===p.commanderId)?.role==='commander'?p.commanderId:'',agentIds:[...new Set(ids)],sprints,features,logs:arr(p.logs,500).filter(l=>l&&typeof l==='object').map(l=>({id:keepId(l.id,'event'),at:date(l.at),agentId:ref(l.agentId)||null,type:['system','plan','agent','handoff','review'].includes(l.type)?l.type:'system',message:str(l.message,3000),simulated:l.simulated!==false})),handoffs:arr(p.handoffs,500).filter(h=>h&&agentIds.has(h.from)&&agentIds.has(h.to)).map(h=>({id:keepId(h.id,'handoff'),at:date(h.at),from:h.from,to:h.to,featureId:ref(h.featureId),context:str(h.context,10000),manual:!!h.manual,simulated:h.simulated!==false})),createdAt:date(p.createdAt)};
@@ -193,10 +191,8 @@ let bootNotice=null,syncNoticeKey='';
 }
 // Operation rooms and chats saved by the bridge (#squad-memory): rooms hydrate lazily in roomOf, chats fill ui right below.
 {const el=document.getElementById('squad-memory');try{bootMemory=el?JSON.parse(el.textContent):null;}catch{}el?.remove();}
-// Template agents keep no copy of their identity photo: a stored copy of the current or an earlier preset photo becomes "Automatic" (it follows TEMPLATE_AVATARS).
-state.agents.forEach(a=>{const k=templateAvatarKey(a);if(k&&a.image&&[TEMPLATE_AVATARS[k],...(TEMPLATE_AVATARS_V1[k]||[])].some(x=>PORTRAITS[x]===a.image))a.image='';});
-// Preset icons changed (QUEEN BEE -> bee, ZERO -> slashed zero); agents still using the previous preset icon follow.
-[['QUEEN BEE','queen','bee'],['ABELHA-RAINHA','queen','bee'],['ZERO','radio','zero'],['VANILLA','html','js'],['PIPELINE','flow','git'],['SCALPEL','check','flask'],['WARDEN','shield','bug']].forEach(([name,from,to])=>state.agents.forEach(a=>{if(a.name===name&&a.icon===from)a.icon=to;}));
+// Template agents keep no copy of their identity photo: a stored copy of the current preset photo becomes "Automatic" (it follows TEMPLATE_AVATARS).
+state.agents.forEach(a=>{const k=templateAvatarKey(a);if(k&&a.image&&PORTRAITS[TEMPLATE_AVATARS[k]]===a.image)a.image='';});
  ui.selectedId=state.projects.find(p=>p.id===state.projectId)?.commanderId||state.agents[0]?.id;
  setLang(state.settings?.lang);
  if(syncNoticeKey)diskSync.notice=t(syncNoticeKey);
@@ -259,7 +255,7 @@ export async function diskConflict(json){
 }
 // Takes the disk version as is: it counts as already saved (last), so it is not written back and other tabs stay current.
 export function adoptDisk(d){
- const next=normalizeWorkspace(d.workspace);migrateCatalogAgents(next);setState(next);
+ const next=normalizeWorkspace(d.workspace);setState(next);
  Object.assign(diskSync,{rev:d.rev,savedAt:d.savedAt,status:'ok',error:'',json:null,last:JSON.stringify(state)});
  try{localStorage.setItem(STORE,diskSync.last);}catch{}diskMeta(false);
  if(!agentById(ui.selectedId))ui.selectedId=project().commanderId;if(ui.squadSel&&!squadById(ui.squadSel))ui.squadSel=null;render();

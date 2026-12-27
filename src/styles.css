@@ -397,7 +397,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 #mapViewport[data-view=office] .map-node .node-caption{display:none}
 #mapViewport.dragging .agent-card{cursor:grabbing}
 
-/* PROJETOS page: operations list + inline briefing + features. */
+/* PROJECTS page: operations list + inline briefing + features. */
 .ops-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;align-items:start}
 .ops-list{position:sticky;top:0;display:flex;flex-direction:column;gap:8px}
 .ops-list-head{display:flex;justify-content:space-between;font:9px var(--mono);letter-spacing:1.5px;color:var(--muted);padding:0 2px 4px}
@@ -437,7 +437,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 .ops-section .hint{margin-top:12px}
 @media (max-width:900px){.ops-layout{grid-template-columns:1fr}.ops-list{position:static}.ops-feature{flex-wrap:wrap}.ops-feature .grow{flex-basis:60%}}
 
-/* PROJETOS page: features toolbar, list/board toggle, inline plan and feature detail panel. */
+/* PROJECTS page: features toolbar, list/board toggle, inline plan and feature detail panel. */
 .ops-feature-tools{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .ops-feature-tools .search-box{flex:1;max-width:420px}
 .ops-segmented{display:inline-flex;border:1px solid #ffffff26}
@@ -469,7 +469,7 @@ html[lang="pt-BR"] #mapViewport.war-hover .office-label[data-room=WAR]:after{con
 .ops-feature-open{display:block;text-align:left;min-width:0;background:none;border:0;padding:0;color:inherit;cursor:pointer}
 .ops-kanban{margin:0;overflow-x:auto}
 .ops-plan{border:1px solid #30c5e84d;background:#08131699;padding:16px 18px;margin-bottom:16px}
-/* PROJETOS page: sprints as accordions; feature rows are dragged between them to change sprint. */
+/* PROJECTS page: sprints as accordions; feature rows are dragged between them to change sprint. */
 .ops-sprints{display:flex;flex-direction:column;gap:10px}
 .sprint{border:1px solid #ffffff17;background:#070b0d;transition:border-color .15s,background .15s}
 .sprint:not(.collapsed){border-color:#30c5e833}
@@ -812,7 +812,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 .sq-cat-now{position:absolute;top:8px;right:8px;font:6.5px var(--mono);letter-spacing:1px;font-style:normal;color:#071719;background:var(--cyan);padding:2px 5px}
 .sq-pop .sq-strip.cats:before,.sq-pop .sq-strip.cats:after{width:190px;margin-left:-95px}
 
-/* Agent studio: AVANÇADO tab (conventions & best practices). */
+/* Agent studio: ADVANCED tab (conventions & best practices). */
 .conv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:14px}
 .conv-head .hint{margin:6px 0 0;max-width:520px}
 .conv-undo{display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:10px;border:1px solid #30c5e844;background:#0b171b;font-size:11px;color:#bfe9f4}
@@ -906,7 +906,7 @@ body:has(#modalRoot .overlay) #sqPopRoot{visibility:hidden}
 @keyframes crt-beam{0%{background-position:0 100%,0 0}40%,100%{background-position:0 0,0 0}}
 /* Phones: the wrapped band description needs room above the commander ring. */
 @media (max-width:720px){.sq-band:first-child{padding-top:54px}}
-/* Project documentation (PROJETOS > briefing form): collapsible blocks and the ADR list. */
+/* Project documentation (PROJECTS > briefing form): collapsible blocks and the ADR list. */
 .ops-docs{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .ops-doc{border:1px solid #ffffff17;background:#070b0d}
 .ops-doc[open]{border-color:#30c5e844}

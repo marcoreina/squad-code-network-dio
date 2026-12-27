@@ -45,11 +45,9 @@ const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const RESERVED_RE = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 try { fs.mkdirSync(PROJECTS_DIR, { recursive: true }); } catch {} // otherwise the first project run creates it
 // The app's data (workspace, versions, operation rooms, chats, run history) lives in DATA_DIR/squad.db (db.js).
-// It is opened at start only when it exists (or a data/workspace.json from the file version waits to be imported); otherwise the
-// page asks the person to create it (POST /api/setup) and nothing is written to disk before that.
+// It is opened at start only when it exists; otherwise the page asks the person to create it (POST /api/setup) and nothing is written to disk before that.
 const DATA_DIR = path.resolve(process.env.SQUAD_DATA_DIR || path.join(ROOT, 'data'));
 const DB_FILE = path.join(DATA_DIR, 'squad.db');
-const LEGACY_FILE = path.join(DATA_DIR, 'workspace.json');
 const MAX_WORKSPACE = 64 * 1024 * 1024;
 const dbModule = require('./db.js');
 if (dbModule.driverError) { console.error(`SQUAD/CODE: ${dbModule.driverError}`); process.exit(1); }
@@ -58,9 +56,6 @@ if (nodeMajor < 22) console.warn(`SQUAD/CODE requires Node 22 or newer (current:
 let store = null;
 function openDb() {
   store = dbModule.openStore(DATA_DIR);
-  if (store.migration?.imported) console.log(`Workspace migrated from data/workspace.json to ${store.file} (${store.migration.versions} old version(s)). JSON files were moved to ${path.join(DATA_DIR, 'legacy-json')}.`);
-  if (store.migration?.warning) console.warn(store.migration.warning);
-  if (store.migration?.error) console.warn(store.migration.error);
   return store;
 }
 // No database, or one without a workspace yet: the page shows "No database found" before anything else.
@@ -804,7 +799,7 @@ if (require.main === module) {
 
   server.listen(PORT, HOST, () => {
     // The database opens only once the port is ours: a second instance never marks the first one's live runs as interrupted.
-    if (fs.existsSync(DB_FILE) || fs.existsSync(LEGACY_FILE)) {
+    if (fs.existsSync(DB_FILE)) {
       try { openDb(); }
       catch (e) { console.error(`SQUAD/CODE: could not open database in ${DATA_DIR}.\n${e.message}`); cleanTmpDir(); process.exit(1); }
     }

@@ -344,7 +344,7 @@ export default {
   'settings.export.btn': 'Exportar',
   'settings.export.toast': 'Backup exportado.',
   'settings.import.title': 'Importar backup',
-  'settings.import.desc': 'Restaura um backup JSON (exportado ou de <code>data/legacy-json</code>) após confirmação. Substitui os dados atuais{saved}.',
+  'settings.import.desc': 'Restaura um backup JSON exportado após confirmação. Substitui os dados atuais{saved}.',
   'settings.import.saved': ', que ficam nas versões salvas',
   'settings.import.btn': 'Importar',
   'settings.reset.title': 'Reiniciar workspace',

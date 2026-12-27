@@ -275,8 +275,7 @@ Three.js is vendored in `src/vendor/three.min.js` (MIT license) and can be updat
 With the bridge running, state is persisted in `data/squad.db` (`better-sqlite3`, override folder via
 `SQUAD_DATA_DIR`), keeping normalized workspace tables, operation rooms, chats, run history, and the 30 newest
 automatic snapshots (**Settings > Workspace > Saved snapshots**). Multi-tab conflicts are resolved safely by
-backing up overwritten state as a snapshot. Legacy `data/workspace.json` + `data/backups/` files are imported once
-on startup and moved to `data/legacy-json/`.
+backing up overwritten state as a snapshot.
 
 In `file://` demo mode, state is stored in `localStorage` (`squad-code.network.v2`) and can be backed up or
 restored via JSON export/import in Settings.
