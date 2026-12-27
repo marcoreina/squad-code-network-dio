@@ -1,4 +1,4 @@
-import { AGENT_PRESETS, OP_CATEGORIES, ROLES, createPresetAgent, opCategoryOf, presetPrompt, presetText, retiredPresetName, roleDescription, roleLabel, roleShort } from './catalog.js';
+import { AGENT_PRESETS, OP_CATEGORIES, ROLES, createPresetAgent, opCategoryOf, presetPrompt, presetText, roleDescription, roleLabel, roleShort } from './catalog.js';
 import { feReduced } from './chat.js';
 import { conventionLabel, defaultConventions } from './conventions-ui.js';
 import { $, E, clone, id, nowISO, pad, toast } from './dom.js';
@@ -63,7 +63,7 @@ export function pickOptions(slot,index){
   return{items,cursor,current};
  }
  for(const [pi,p] of (cat?cat.presets:AGENT_PRESETS[slot]).entries()){const lp=presetText(p),a=state.agents.find(x=>x.name===p.name);names.add(p.name);if(a&&!slotFits(slot,a))continue;const rLabel=roleName(p.role);if(a&&taken.has(a.id)){if(cat&&pi===0)items.push({kind:'taken',agentId:a.id,name:p.name,photo:portrait(a),icon:agentIcon(a),role:t('squad.generalistUpper')+' / '+rLabel,description:a.description,tag:t('squad.takenTag'),prompt:a.prompt});continue;}items.push({kind:a?'agent':'preset',preset:p,agentId:a?.id||'',name:p.name,photo:a?portrait(a):autoPortrait({name:p.name,role:p.role}),icon:a?agentIcon(a):p.icon,role:cat&&pi===0?t('squad.generalistUpper')+' / '+rLabel:lp.specialty?rLabel+' / '+lp.specialty:rLabel,description:a?.description||lp.description||roleDescription(p.role),tag:(cat&&pi===0?t('squad.generalistUpper')+' · ':'')+(a?t('squad.inWorkspace'):t('squad.presetTag')),prompt:a?a.prompt:presetPrompt(p),conv:conventionLabel(a||{conventions:defaultConventions({role:p.role,specialty:lp.specialty,icon:p.icon,name:p.name},p.conv)})});}
- for(const a of state.agents)if(!names.has(a.name)&&slotFits(slot,a)&&!taken.has(a.id)&&(!cat||cat.roles.includes(a.role))&&!(retiredPresetName(a.name,a.role)&&a.id!==current))items.push({kind:'agent',agentId:a.id,name:a.name,photo:portrait(a),icon:agentIcon(a),role:roleLabel(a),description:a.description,tag:t('squad.inWorkspace'),prompt:a.prompt,conv:conventionLabel(a)});
+ for(const a of state.agents)if(!names.has(a.name)&&slotFits(slot,a)&&!taken.has(a.id)&&(!cat||cat.roles.includes(a.role)))items.push({kind:'agent',agentId:a.id,name:a.name,photo:portrait(a),icon:agentIcon(a),role:roleLabel(a),description:a.description,tag:t('squad.inWorkspace'),prompt:a.prompt,conv:conventionLabel(a)});
  items.push({kind:'custom',name:t('squad.customName'),icon:'sparkle',role:cat?t('squad.customRole',{cat:opCatLabel(cat.key)}):slotLabel(slot),description:t('squad.customDesc'),tag:t('squad.customTag')});
  const cursor=Math.max(0,items.findIndex(it=>it.agentId&&it.agentId===current));
  return{items,cursor,current};
