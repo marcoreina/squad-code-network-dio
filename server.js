@@ -457,7 +457,7 @@ async function startRun(body) {
   const run = {
     id, status: 'running', startedAt, lastActivityAt: startedAt, endedAt: null, label: String(body.label || '').slice(0, 200),
     cwd: opts.cwd, args: args.map(a => a === sysFile ? '<system-prompt-file>' : a === settingsFile ? '<settings-file>' : a === agentsFile ? '<agents-file>' : a), child, events: [], eventSeq: 0, clients: new Set(),
-    result: null, sysFile, settingsFile, agentsFile, timer: null, cancelled: false,
+    result: null, sysFile, settingsFile, agentsFile, timer: null, cancelled: false, interrupted: false,
     // History: who ran it and where (body.meta, whitelisted in db.js), saved events count and the batch waiting to be written.
     // Without a database yet (direct API use before the setup), the run still works but stays out of the history.
     meta: dbModule.runMeta(body.meta), project: typeof body.options?.project === 'string' ? body.options.project.slice(0, 80) : '', persist: !!store, saved: 0, pending: [], flushTimer: null,
@@ -489,15 +489,15 @@ async function startRun(body) {
     clearTimeout(run.timer);
     if (buffer.trim()) { try { const evt = JSON.parse(buffer); if (evt.type === 'result') run.result = evt; pushEvent(run, evt); } catch { pushEvent(run, { type: 'raw', text: buffer.slice(0, 4000) }); } }
     const r = run.result || {};
-    const isError = run.cancelled || run.timedOut || code !== 0 || !!r.is_error;
-    run.status = run.cancelled ? 'cancelled' : run.timedOut ? 'timeout' : isError ? 'error' : 'done';
+    const isError = run.cancelled || run.timedOut || run.interrupted || code !== 0 || !!r.is_error;
+    run.status = run.cancelled ? 'cancelled' : run.timedOut ? 'timeout' : run.interrupted ? 'interrupted' : isError ? 'error' : 'done';
     run.endedAt = new Date().toISOString();
     const exit = {
       type: 'exit', status: run.status, code, isError,
       result: typeof r.result === 'string' ? r.result : '',
       costUsd: r.total_cost_usd ?? r.cost_usd ?? null, durationMs: r.duration_ms ?? null,
       numTurns: r.num_turns ?? null, sessionId: r.session_id ?? null,
-      error: isError ? (run.cancelled ? 'Run cancelled by operator.' : run.timedOut ? 'Timeout exceeded.' : (r.is_error && r.result) || stderrTail.trim().slice(-1500) || `claude exited with code ${code}`) : null,
+      error: isError ? (run.cancelled ? 'Run cancelled by operator.' : run.timedOut ? 'Timeout exceeded.' : run.interrupted ? dbModule.INTERRUPTED_ERROR : (r.is_error && r.result) || stderrTail.trim().slice(-1500) || `claude exited with code ${code}`) : null,
     };
     pushEvent(run, exit);
     if (run.persist) try { store.finishRun(run, exit); } catch (e) { console.warn(`Run history ${id} not finalized: ${e.message}`); }
@@ -763,9 +763,10 @@ function shutdown() {
   const pending = [];
   for (const run of runs.values()) {
     if (run.child) {
-      run.cancelled = true;
       const child = run.child, pid = child.pid;
       if (child.exitCode === null) {
+        // Cut by the shutdown, not by the person: same status a run gets when the bridge dies without a shutdown (interruptRuns in db.js).
+        run.interrupted = true;
         pending.push(new Promise(r => child.once('exit', () => {
           // Ensure POSIX process-group descendants that trapped SIGTERM do not outlive the leader.
           if (!IS_WIN) { try { process.kill(-pid, 'SIGKILL'); } catch {} }

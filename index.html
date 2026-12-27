@@ -12402,6 +12402,7 @@ vFcT = position.y + 0.5;
     "console.state.error": "ERROR",
     "console.state.timeout": "TIMEOUT",
     "console.state.cancelled": "CANCELLED",
+    "console.state.interrupted": "INTERRUPTED",
     "console.kind.step": "step",
     "console.kind.spawn": "spawn",
     "console.kind.plan": "plan",
@@ -12456,7 +12457,6 @@ vFcT = position.y + 0.5;
     "settings.versions.meta": "{origin} / {projects} project(s) / {agents} agent(s)",
     "settings.versions.origin.disk": "Before a change",
     "settings.versions.origin.browser": "Copy from a browser or tab",
-    "settings.versions.origin.migration": "Migration from JSON files",
     "settings.versions.restoreLabel": "the snapshot from {when}",
     "settings.versions.restoreFallback": "a saved snapshot",
     "settings.versions.invalid": "Invalid snapshot.",
@@ -14499,6 +14499,7 @@ vFcT = position.y + 0.5;
     "console.state.error": "ERRO",
     "console.state.timeout": "TEMPO ESGOTADO",
     "console.state.cancelled": "CANCELADO",
+    "console.state.interrupted": "INTERROMPIDO",
     "console.kind.step": "etapa",
     "console.kind.spawn": "spawn",
     "console.kind.plan": "plano",
@@ -14553,7 +14554,6 @@ vFcT = position.y + 0.5;
     "settings.versions.meta": "{origin} / {projects} projeto(s) / {agents} agente(s)",
     "settings.versions.origin.disk": "Antes de uma alteração",
     "settings.versions.origin.browser": "Cópia de um navegador ou aba",
-    "settings.versions.origin.migration": "Migração dos arquivos JSON",
     "settings.versions.restoreLabel": "a versão de {when}",
     "settings.versions.restoreFallback": "uma versão salva",
     "settings.versions.invalid": "Versão inválida.",
@@ -16331,9 +16331,9 @@ vFcT = position.y + 0.5;
   var stageShort = (k) => k && Object.hasOwn(STRINGS.en, `stage.${k}.short`) ? t(`stage.${k}.short`) : String(k || "").toUpperCase();
   var effortLabel = (e) => t(`effort.${e || "default"}`);
   var effortDesc = (e) => t(`effort.${e || "default"}.desc`);
-  var LEGACY_ADR_STATUS = { Proposto: "Proposed", Aceito: "Accepted", Rejeitado: "Rejected", Depreciado: "Deprecated", Descartado: "Deprecated", Substituído: "Superseded" };
+  var PT_ADR_STATUS = { Proposto: "Proposed", Aceito: "Accepted", Rejeitado: "Rejected", Depreciado: "Deprecated", Descartado: "Deprecated", Substituído: "Superseded" };
   var adrStatusLabel = (s) => {
-    const k = LEGACY_ADR_STATUS[s] || s;
+    const k = PT_ADR_STATUS[s] || s;
     return k && Object.hasOwn(STRINGS.en, `adrStatus.${k}`) ? t(`adrStatus.${k}`) : String(s || "");
   };
   var slotLabel = (slot) => slot && Object.hasOwn(STRINGS.en, `slot.${slot}`) ? t(`slot.${slot}`) : String(slot || "");
@@ -16383,20 +16383,10 @@ vFcT = position.y + 0.5;
     return null;
   }
   var takenHexes = (exceptId) => new Set(squad().filter((a) => a.id !== exceptId && validHex(a.hex)).map((a) => hexKey(a.hex)));
-  function legacyToHex(pos) {
-    const x = (pos.x - 30) / 78, z = (pos.y + 70) / 78, qf = Math.sqrt(3) / 3 * x - z / 3, rf = 2 / 3 * z, sf = -qf - rf;
-    let q = Math.round(qf), r = Math.round(rf), s = Math.round(sf);
-    const dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
-    if (dq > dr && dq > ds) q = -r - s;
-    else if (dr > ds) r = -q - s;
-    return { q: q + 0, r: r + 0 };
-  }
   function placeAgents(agents) {
     for (const a of agents) {
-      let h = validHex(a.hex) ? a.hex : a.legacyPosition ? legacyToHex(a.legacyPosition) : null;
-      if (!validHex(h)) h = ROLES[a.role].hex;
+      const h = validHex(a.hex) ? a.hex : ROLES[a.role].hex;
       a.hex = { q: h.q, r: h.r };
-      delete a.legacyPosition;
     }
   }
   function resolveSlots(list) {
@@ -17614,7 +17604,7 @@ vFcT = position.y + 0.5;
     }
     dbSetupCreate(raw, "import");
   }
-  var VERSION_ORIGIN = { disk: "settings.versions.origin.disk", browser: "settings.versions.origin.browser", migration: "settings.versions.origin.migration", disco: "settings.versions.origin.disk", navegador: "settings.versions.origin.browser", "migração": "settings.versions.origin.migration" };
+  var VERSION_ORIGIN = { disk: "settings.versions.origin.disk", browser: "settings.versions.origin.browser" };
   var versionWhen = (at) => new Date(at).toLocaleString(lang(), { dateStyle: "short", timeStyle: "short" });
   function versionsHTML(list) {
     return list.length ? list.map((v) => {
@@ -21919,7 +21909,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
   }
   function normalizeWorkspace(raw) {
     if (!raw || raw.version !== 2 || !Array.isArray(raw.agents) || !Array.isArray(raw.projects) || raw.agents.length > 80 || !raw.projects.length || raw.projects.length > 30) throw Error(t("import.err.format"));
-    const wsLang = raw.settings?.lang == null || raw.settings.lang === "" ? "pt-BR" : normalizeLang(raw.settings.lang);
+    const wsLang = normalizeLang(raw.settings?.lang);
     const catalogVersion = Number.isInteger(raw.settings?.catalogVersion) && raw.settings.catalogVersion > 0 ? raw.settings.catalogVersion : 3;
     const seen = /* @__PURE__ */ new Set(), str = (v, max = 2e4) => typeof v === "string" ? v.slice(0, max) : "";
     const validId = (v) => {
@@ -21943,7 +21933,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     const cleanHellos = (a, l) => Array.isArray(a.hellos) ? a.hellos.filter((x) => typeof x === "string").map((x) => x.trim().slice(0, 300)).filter(Boolean).slice(0, 8) : typeof a.hello === "string" ? a.hello.trim() ? [a.hello.trim().slice(0, 300)] : [] : defaultSoul(a, l).hellos;
     const agents = raw.agents.map((a) => {
       if (!a || !Object.hasOwn(ROLES, a.role)) throw Error(t("import.err.role"));
-      return { id: validId(a.id), name: str(a.name, 32) || ROLES[a.role].name, role: a.role, specialty: str(a.specialty, 40).trim(), icon: AGENT_ICONS.includes(a.icon) ? a.icon : "", description: str(a.description, 1200), prompt: str(a.prompt, 2e4) || rolePrompt(a.role, wsLang), model: typeof a.model === "string" && /^[A-Za-z0-9._\-\[\]]{1,80}$/.test(a.model) ? a.model : "sonnet", effort: EFFORTS.includes(a.effort) ? a.effort : "", tools: arr(a.tools, TOOLS.length).filter((t2) => TOOLS.includes(t2)), image: image(a.image), nextId: ref(a.nextId), productionStage: Object.hasOwn(AGENT_STAGES, a.productionStage) ? a.productionStage : "discovery", hex: validHex(a.hex) ? { q: a.hex.q, r: a.hex.r } : null, legacyPosition: Number.isFinite(a.position?.x) && Number.isFinite(a.position?.y) ? { x: a.position.x, y: a.position.y } : null, linkId: ref(a.linkId), desk: typeof a.desk === "string" ? a.desk : "", template: str(a.template, 32), soul: typeof a.soul === "string" ? str(a.soul, 1200) : defaultSoul(a, wsLang).soul, hellos: cleanHellos(a, wsLang), conventions: conv(a.conventions) };
+      return { id: validId(a.id), name: str(a.name, 32) || ROLES[a.role].name, role: a.role, specialty: str(a.specialty, 40).trim(), icon: AGENT_ICONS.includes(a.icon) ? a.icon : "", description: str(a.description, 1200), prompt: str(a.prompt, 2e4) || rolePrompt(a.role, wsLang), model: typeof a.model === "string" && /^[A-Za-z0-9._\-\[\]]{1,80}$/.test(a.model) ? a.model : "sonnet", effort: EFFORTS.includes(a.effort) ? a.effort : "", tools: arr(a.tools, TOOLS.length).filter((t2) => TOOLS.includes(t2)), image: image(a.image), nextId: ref(a.nextId), productionStage: Object.hasOwn(AGENT_STAGES, a.productionStage) ? a.productionStage : "discovery", hex: validHex(a.hex) ? { q: a.hex.q, r: a.hex.r } : null, linkId: ref(a.linkId), desk: typeof a.desk === "string" ? a.desk : "", template: str(a.template, 32), soul: typeof a.soul === "string" ? str(a.soul, 1200) : defaultSoul(a, wsLang).soul, hellos: cleanHellos(a, wsLang), conventions: conv(a.conventions) };
     });
     agents.forEach((a) => {
       if (!a.conventions) a.conventions = defaultConventions(a, void 0, wsLang);
@@ -23577,7 +23567,7 @@ ${t("prompt.step.replyLang")}`
     if (st === "disconnected") return { cls: "tone-disconnected", state: st, label: t("console.state.disconnected"), tip: t("console.state.disconnectedTip") };
     if (st === "done") return { cls: "tone-done", state: st, label: t("console.state.done"), tip: "" };
     if (st === "cancelled") return { cls: "", state: st, label: t("console.state.cancelled"), tip: "" };
-    return { cls: "tone-error", state: "error", label: c?.status === "timeout" ? t("console.state.timeout") : t("console.state.error"), tip: "" };
+    return { cls: "tone-error", state: "error", label: c?.status === "timeout" ? t("console.state.timeout") : c?.status === "interrupted" ? t("console.state.interrupted") : t("console.state.error"), tip: "" };
   }
   function describeTool(block) {
     const input = block.input || {};
@@ -23675,6 +23665,7 @@ ${t("prompt.step.replyLang")}`
     if (r?.status === "disconnected") return { cls: "tone-disconnected", state: "disconnected", label: t("console.state.disconnected") };
     if (r?.status === "cancelled") return { cls: "", state: "cancelled", label: t("console.state.cancelled") };
     if (r?.status === "timeout") return { cls: "tone-error", state: "error", label: t("console.state.timeout") };
+    if (r?.status === "interrupted") return { cls: "tone-error", state: "error", label: t("console.state.interrupted") };
     return { cls: "tone-error", state: "error", label: t("console.state.error") };
   }
   async function openConsoleHistory() {
@@ -23856,11 +23847,6 @@ ${extra}` : ""}
     if (slot === "adr") return "purple";
     if (slot === "prd") return "yellow";
     return { qa: "green", devops: "orange", security: "orange", mobile: "pink", designer: "pink", docs: "yellow", pm: "yellow", architect: "purple", po: "yellow", frontend: "cyan", react: "cyan", angular: "cyan" }[a.role] || "blue";
-  }
-  var LEGACY_DOC_PATHS = [["`docs/adr/NNNN-titulo-em-kebab-case.md`, com numeração sequencial de 4 dígitos", "`docs/architecture/adr/ADR-NNN-titulo-em-kebab-case.md`, com numeração sequencial de 3 dígitos"], ["Índice em `docs/adr/README.md`", "Índice na seção **Decisões** de `docs/architecture/overview.md`"], ["`docs/prd/<feature-em-kebab-case>.md`", "`docs/features/<NNN-feature>/spec.md`"], ["versionados em `docs/architecture/`", "versionados em `docs/architecture/diagrams/`"], ["docs/adr/", "docs/architecture/adr/"], ["docs/prd/", "docs/features/"]];
-  function modernDocPaths(text, isAdr) {
-    for (const [a, b] of LEGACY_DOC_PATHS) text = text.split(a).join(b);
-    return isAdr ? text.replace(/NNNN/g, "ADR-NNN").replace(/# ADR-NNN\. /g, "# ADR-NNN: ") : text;
   }
   var STANDARD_FILES = [
     { file: "coding-style", get title() {
@@ -24116,7 +24102,7 @@ ${extra}` : ""}
       const orchestration = main === "commander" ? ["", t("export.agent.orchHead"), t("export.agent.orchBody", { slug: m.slug })] : [];
       const handoff = ["", t("export.agent.handoffHead"), t("export.agent.handoffBody")];
       const tools2 = main === "commander" ? [.../* @__PURE__ */ new Set([...a.tools, "Agent"])] : a.tools, fam = a.conventions?.family || conventionFamilyOf(a);
-      return { name: `.claude/agents/${m.slug}.md`, data: modernDocPaths(agentMarkdown(a, { slug: m.slug, description, tools: tools2, color: agentColor(a, main), extra: [...position, ...WHERE[main] || [], ...orchestration, ...handoff].join("\n") }), fam === "adr") };
+      return { name: `.claude/agents/${m.slug}.md`, data: agentMarkdown(a, { slug: m.slug, description, tools: tools2, color: agentColor(a, main), extra: [...position, ...WHERE[main] || [], ...orchestration, ...handoff].join("\n") }) };
     });
     const commandFiles = [
       { name: ".claude/commands/plan-operation.md", data: ["---", `description: ${yq(t("export.cmd.plan.desc", { opTitle }))}`, "---", "", t("export.cmd.plan.body", { squad: q.name, opTitle, cmdRef }), ""].join("\n") },

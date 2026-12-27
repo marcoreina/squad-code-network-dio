@@ -45,7 +45,7 @@ The app has three modes:
 | Mode | Purpose | Requires |
 |---|---|---|
 | **Live** (`npm start`) | Agents execute real features with Claude Code | Node.js + authenticated Claude Code |
-| **Development** (`npm run dev`) | Edit `src/` with automatic rebuild and bridge reload | Node.js (+ Claude Code for live execution) |
+| **Development** (`npm run dev`) | Edit `src/` and `catalog/` with automatic rebuild and bridge reload | Node.js (+ Claude Code for live execution) |
 | **Demo** (open `index.html`) | Explore the UI with a deterministic local simulation at zero cost | A web browser only |
 
 ---
@@ -86,8 +86,8 @@ a devDependency for bundling `src/app/`, both installed via `npm install`.
 ### 1. Clone the repository
 
 ```sh
-git clone https://github.com/felipeAguiarCode/squad-code-network.git
-cd squad-code-network
+git clone https://github.com/marcoreina/squad-code-network-dio.git
+cd squad-code-network-dio
 ```
 
 ### 2. Verify Node.js and install dependencies
@@ -326,7 +326,7 @@ workspace** / **Import backup** in Settings to back up and restore JSON snapshot
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Build `index.html`, start the bridge, rebuild on `src/` changes, restart on `server.js`/`db.js` changes |
+| `npm run dev` | Build `index.html`, start the bridge, rebuild on `src/` and `catalog/` changes, restart on `server.js`/`db.js` changes |
 | `npm run build` | Bundle `src/app/main.js` with `esbuild` and regenerate `index.html` (`node scripts/build.mjs [--copy]`) |
 | `npm start` | Start the bridge only (`node server.js`) |
 | `python build.py` | Full build: regenerates `src/avatars.js` (requires Pillow) then runs `scripts/build.mjs` (`python3` on macOS/Linux) |

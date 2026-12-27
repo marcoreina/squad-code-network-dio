@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SQUAD/CODE is a single-page web app for organizing a squad of software-development
 agents (commander, ADR/PRD scouts, operators) that execute features through headless Claude
-Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, Markdown/ZIP exports, and editable catalog texts (`catalog.js` role/preset prompts & `SETUP_FEATURE`, `souls.js` souls & greetings, `conventions.js` families/templates/groups/subsets, and `seedWorkspace`) exist in both `en` (base) and `pt-BR` (`settings.lang`, defaulting to English for new workspaces while legacy workspaces saved without `settings.lang` preserve `pt-BR`; catalog texts are picked from `settings.lang` when an agent or operation is created without rewriting existing agents), while bridge/SQLite errors, codenames, template/subset keys, assets, and canonical stored enums (`ADR_STATUS`, snapshot origins) are in English. Compatibility with older saved workspaces is not required (see "Compatibility policy" below). Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/felipeAguiarCode/squad-code-network.
+Code (`claude -p`). The bridge keeps the app's data in a local SQLite database (`better-sqlite3`, the only npm dependency). UI text, LLM prompts, Markdown/ZIP exports, and editable catalog texts (`catalog.js` role/preset prompts & `SETUP_FEATURE`, `souls.js` souls & greetings, `conventions.js` families/templates/groups/subsets, and `seedWorkspace`) exist in both `en` (base) and `pt-BR` (`settings.lang`, defaulting to English, also for a workspace saved without it; catalog texts are picked from `settings.lang` when an agent or operation is created without rewriting existing agents), while bridge/SQLite errors, codenames, template/subset keys, assets, and canonical stored enums (`ADR_STATUS`, snapshot origins) are in English. Compatibility with older saved workspaces is not required (see "Compatibility policy" below). Code identifiers and repository docs (`README.md`, `docs/GUIDE.md`, `CLAUDE.md`) are in English. Git repo; `origin` is github.com/marcoreina/squad-code-network-dio.
 
 ## Compatibility policy
 
@@ -20,7 +20,7 @@ The app has no real users yet, so older saved workspaces do not need to keep wor
 
 ```sh
 npm install                 # better-sqlite3 + esbuild (devDependency; Node >= 22)
-npm run dev                 # build index.html from src/ (esbuild), start the bridge, rebuild recursively on src/ changes, restart on server.js / db.js changes
+npm run dev                 # build index.html from src/ (esbuild), start the bridge, rebuild recursively on src/ and catalog/ changes, restart on server.js / db.js changes
 npm run build               # node scripts/build.mjs [--copy] — bundles src/app/main.js with esbuild and writes index.html
 npm start                   # node server.js → http://127.0.0.1:4317 (--port N or SQUAD_PORT; SQUAD_CLAUDE_BIN for another claude; SQUAD_PROJECTS_DIR for another projects root; SQUAD_DATA_DIR for another database folder)
 python build.py [--copy]    # full build: regenerates src/avatars.js (needs Pillow), then runs node scripts/build.mjs
@@ -109,7 +109,7 @@ workspace on the first changing write of each bridge start and on `force`, brows
 /api/rooms/:projectId` `{seq, upserts, removes}` (ids `rm<n>`, texts cut to the room's limits, 800 kept); `PUT|DELETE
 /api/chats/:kind/:key` (feature, agent, doc; 300 messages kept). Runs: `insertRun` at spawn (`body.meta` whitelisted by `runMeta`:
 projectId, agentId, featureId, kind), events batched every 200 ms (`persistEvent`; no `stream_event`, tool results cut at 4000, exit
-always kept), `finishRun` on close; at start runs left `running` become `interrupted` with a synthetic exit event; newest 300 kept.
+always kept), `finishRun` on close; a run cut by the bridge's shutdown ends as `interrupted` (`cancelled` is only the person's cancel), and at start runs left `running` (bridge killed) become `interrupted` with a synthetic exit event; newest 300 kept.
 Each real child/lifecycle event increments `run.eventSeq`, updates `run.lastActivityAt` (never touched by SSE `: ping` keepalives), streams `id: <seq>\ndata: <json>\n\n`, and persists that same live `seq` into `run_events.seq` (`store.runEventEntries`); `runSummary` / `GET /api/runs[:id]` expose `lastActivityAt`, `alive`, `pid`, and `eventSeq`, and `GET /api/runs/:id/events` supports `?after=<seq>` (and `Last-Event-ID`) to resume live or persisted runs without duplicating events (emitting a synthetic `{type:'bridge',subtype:'dropped',dropped}` notice if `MAX_EVENTS` trimmed older in-memory events, and always delivering the stored `exit` event when `after` exceeds the last persisted `seq` of a finished/interrupted run). `GET /api/runs` (`?projectId`, `limit`) lists the history, and `/api/runs/:id[/events]` fall back to it for runs not in memory; the
 console's **History** (`openConsoleHistory` → `replayRun`, client `runMeta` on the four `POST /api/runs`) replays them.
 Squad colleagues: the `agents` option (whitelisted CLI subagent fields: `description`, `prompt`, `tools`, `model`, `effort`) is written

@@ -12,10 +12,8 @@ export function hexRingAround(c,radius){if(radius===0)return[{q:c.q,r:c.r}];cons
 export function nearestFreeHex(center,taken,minRadius=0){for(let rad=minRadius;rad<=HEX_GRID*2;rad++){const ring=hexRingAround(center,rad).filter(h=>validHex(h)&&!taken.has(hexKey(h))).sort((a,b)=>hexDist(a)-hexDist(b));if(ring.length)return ring[0];}return null;}
 // Slots (hex in the city, desk in the office) belong to the active squad only: agents of other squads never block the map.
 export const takenHexes=exceptId=>new Set(squad().filter(a=>a.id!==exceptId&&validHex(a.hex)).map(a=>hexKey(a.hex)));
-// Legacy free positions (x/y of the old isometric map) are converted to the nearest hex.
-export function legacyToHex(pos){const x=(pos.x-30)/78,z=(pos.y+70)/78,qf=Math.sqrt(3)/3*x-z/3,rf=2/3*z,sf=-qf-rf;let q=Math.round(qf),r=Math.round(rf),s=Math.round(sf);const dq=Math.abs(q-qf),dr=Math.abs(r-rf),ds=Math.abs(s-sf);if(dq>dr&&dq>ds)q=-r-s;else if(dr>ds)r=-q-s;return{q:q+0,r:r+0};}
 export function placeAgents(agents){
- for(const a of agents){let h=validHex(a.hex)?a.hex:(a.legacyPosition?legacyToHex(a.legacyPosition):null);if(!validHex(h))h=ROLES[a.role].hex;a.hex={q:h.q,r:h.r};delete a.legacyPosition;}
+ for(const a of agents){const h=validHex(a.hex)?a.hex:ROLES[a.role].hex;a.hex={q:h.q,r:h.r};}
 }
 // Positions only need to be unique inside a squad (an agent may sit in several squads): whoever repeats a hex or a desk inside
 // the list moves to the nearest free one, commander first, then list order. Returns true when something moved.

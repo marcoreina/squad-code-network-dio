@@ -76,8 +76,7 @@ tools used, agent output, permission denials, and USD cost, plus replayable **Hi
 
 Open **Settings** (top-bar gear icon or status pill):
 
-- **Workspace tab:** interface language (`English` / `Português (Brasil)` — new workspaces default to English;
-  legacy workspaces saved before `settings.lang` existed preserve `pt-BR`), motion & transmissions, high-quality
+- **Workspace tab:** interface language (`English` / `Português (Brasil)` — English by default), motion & transmissions, high-quality
   city graphics, planet mode, step interval, JSON export/import, workspace reset, and **Saved snapshots**.
 - **Claude Code tab:** execution mode (live/demo), Claude executable path, read-only projects root, permission
   mode, global model and effort overrides, max budget per step (`--max-budget-usd`), step timeout, concurrent runs,

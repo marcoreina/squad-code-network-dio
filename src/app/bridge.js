@@ -295,7 +295,7 @@ export function consoleBadge(c,now=Date.now()){
  if(st==='disconnected')return{cls:'tone-disconnected',state:st,label:t('console.state.disconnected'),tip:t('console.state.disconnectedTip')};
  if(st==='done')return{cls:'tone-done',state:st,label:t('console.state.done'),tip:''};
  if(st==='cancelled')return{cls:'',state:st,label:t('console.state.cancelled'),tip:''};
- return{cls:'tone-error',state:'error',label:c?.status==='timeout'?t('console.state.timeout'):t('console.state.error'),tip:''};
+ return{cls:'tone-error',state:'error',label:c?.status==='timeout'?t('console.state.timeout'):c?.status==='interrupted'?t('console.state.interrupted'):t('console.state.error'),tip:''};
 }
 export function describeTool(block){const input=block.input||{};const hint=input.command||input.file_path||input.path||input.pattern||input.url||input.query||input.description||Object.values(input).find(v=>typeof v==='string')||'';return`${block.name}${hint?'  '+String(hint).replace(/\s+/g,' ').slice(0,160):''}`;}
 export function handleRunEvent(c,evt){
@@ -348,6 +348,7 @@ function historyRunBadge(r){
  if(r?.status==='disconnected')return{cls:'tone-disconnected',state:'disconnected',label:t('console.state.disconnected')};
  if(r?.status==='cancelled')return{cls:'',state:'cancelled',label:t('console.state.cancelled')};
  if(r?.status==='timeout')return{cls:'tone-error',state:'error',label:t('console.state.timeout')};
+ if(r?.status==='interrupted')return{cls:'tone-error',state:'error',label:t('console.state.interrupted')};
  return{cls:'tone-error',state:'error',label:t('console.state.error')};
 }
 export async function openConsoleHistory(){

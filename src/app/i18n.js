@@ -48,9 +48,10 @@ export const stageLabel = k => (k && Object.hasOwn(STRINGS.en, `stage.${k}`) ? t
 export const stageShort = k => (k && Object.hasOwn(STRINGS.en, `stage.${k}.short`) ? t(`stage.${k}.short`) : String(k || '').toUpperCase());
 export const effortLabel = e => t(`effort.${e || 'default'}`);
 export const effortDesc = e => t(`effort.${e || 'default'}.desc`);
-const LEGACY_ADR_STATUS = { Proposto: 'Proposed', Aceito: 'Accepted', Rejeitado: 'Rejected', Depreciado: 'Deprecated', Descartado: 'Deprecated', Substituído: 'Superseded' };
+// Claude may still answer with a Portuguese status when the app is in pt-BR: it is read as the canonical (English) one.
+const PT_ADR_STATUS = { Proposto: 'Proposed', Aceito: 'Accepted', Rejeitado: 'Rejected', Depreciado: 'Deprecated', Descartado: 'Deprecated', Substituído: 'Superseded' };
 export const adrStatusLabel = s => {
-  const k = LEGACY_ADR_STATUS[s] || s;
+  const k = PT_ADR_STATUS[s] || s;
   return k && Object.hasOwn(STRINGS.en, `adrStatus.${k}`) ? t(`adrStatus.${k}`) : String(s || '');
 };
 export const slotLabel = slot => (slot && Object.hasOwn(STRINGS.en, `slot.${slot}`) ? t(`slot.${slot}`) : String(slot || ''));

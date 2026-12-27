@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Dev runner: builds index.html, starts the bridge, rebuilds on src/ changes and restarts on server.js / db.js changes.
+// Dev runner: builds index.html, starts the bridge, rebuilds on src/ and catalog/ changes and restarts on server.js / db.js changes.
 //   npm run dev [-- --port 4317]
 import { spawn } from 'node:child_process';
 import { watch } from 'node:fs';
@@ -45,9 +45,10 @@ await runBuild(true);
 start();
 const rebuild = debounce(() => runBuild(false), 150);
 watch(SRC, { recursive: true }, (_event, file) => { if (file && /\.(js|mjs|css|html)$/.test(file)) rebuild(); });
+watch(path.join(ROOT, 'catalog'), { recursive: true }, (_event, file) => { if (file && /\.md$/.test(file)) rebuild(); });
 const restartSoon = debounce(restart, 200);
 for (const file of ['server.js', 'db.js']) watch(path.join(ROOT, file), restartSoon);
-say('watching src/, server.js, and db.js. Press Ctrl+C to exit.');
+say('watching src/, catalog/, server.js, and db.js. Press Ctrl+C to exit.');
 
 const stop = () => { if (server) server.kill(); process.exit(0); };
 process.on('SIGINT', stop);
