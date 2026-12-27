@@ -10,7 +10,6 @@ import { editorTab, openAgentEditor } from './views.js';
 // Roles live in catalog/roles/*.md (compiled by scripts/catalog.mjs): every specialty has a default codename and portrait.
 export const ROLES=CATALOG.roles;
 export const SCOPES={setup:'Project setup',fullstack:'Full-stack',backend:'Backend',frontend:'Frontend',architect:'Architecture',po:'Product',qa:'Quality'};
-// Specialties removed when the squad was narrowed to software development; old data is migrated.
 export const ROLE_GROUPS=[['leadership',['commander','pm']],['product',['po','designer']],['engineering',['architect','backend','frontend','mobile','qa','dba','dotnet','java','node','react','angular']],['platform',['devops','security','data']],['docs',['docs']],['other',['custom']]];
 export const roleOf=a=>ROLES[a?.role]||ROLES.custom;
 export const roleLabel=a=>a?.specialty||roleName(a?.role||'custom');

@@ -11,7 +11,7 @@ import { openDbSetup, render } from './views.js';
 
 export const DEFAULT_RUNTIME={mode:'claude',claudePath:'',permissionMode:'acceptEdits',model:'',effort:'',maxBudgetUsd:'',timeoutSec:900,concurrency:2,addDirs:'',restrictTools:true,extraAllowedTools:''};
 export const STORE='squad-code.network.v2';
-// catalogVersion: one-time catalog migrations already applied to this workspace (migrateCatalogAgents). New workspaces start current.
+// catalogVersion: catalog format version of this workspace, kept so future migrations can be written. New workspaces start current.
 // teamsChat: width of the Agent Teams chat panel in px (0 = default). opsChat: width of the docked operation chat (0 = default).
 // mapQuality: graphics of the hex city ('high': shadows, ambient occlusion and bloom; 'low': plain render).
 export const DEFAULT_SETTINGS={lang:'en',motion:true,stepMs:1800,squadView:'city',cityShape:'flat',mapQuality:'high',catalogVersion:3,teamsChat:0,opsChat:0,runtime:{...DEFAULT_RUNTIME}};

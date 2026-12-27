@@ -2,8 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -428,12 +427,22 @@ test('workspace rows round-trip byte for byte and diffs touch only what changed'
 
 test('a second bridge on a port in use explains it and leaves the database alone', async () => {
   const dir = tmp('squad-busy-'); extraDirs.push(dir);
-  // A data/workspace.json would be imported (and moved) as soon as the database opened.
-  writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'Ocupada' }], squads: [] }));
+  // Opening this empty squad.db would write the schema into it.
+  const file = path.join(dir, 'squad.db');
+  writeFileSync(file, '');
   await assert.rejects(startBridge(dir, PORT), err => /server exited 1/.test(err.message) && /port \d+ is already in use/.test(err.message));
-  assert.ok(existsSync(path.join(dir, 'workspace.json')));
-  assert.equal(existsSync(path.join(dir, 'squad.db')), false);
+  assert.deepEqual(readdirSync(dir), ['squad.db']);
+  assert.equal(readFileSync(file).length, 0);
   assert.equal((await api('/api/health')).status, 200);
+});
+
+test('a leftover workspace.json does not create a database at start', async () => {
+  const dir = tmp('squad-leftover-'); extraDirs.push(dir);
+  writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'Old' }], squads: [] }));
+  const b = await startBridge(dir);
+  assert.equal((await (await b.api('/api/health')).json()).dbReady, false);
+  assert.deepEqual(readdirSync(dir), ['workspace.json']);
+  await b.stop();
 });
 
 test('run history survives a restart; a run cut by a dead bridge comes back interrupted', async () => {
