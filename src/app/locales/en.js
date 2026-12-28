@@ -2136,6 +2136,7 @@ export default {
   'room.mergeConflictSys': 'Merge conflict while approving {key} ({files}). The main branch was kept clean; request changes to resolve in {branch}.',
   'room.worktreeConflictMerged': '{key}: merged {base} into {branch}; conflict markers are ready for resolution in: {files}.',
   'room.unresolvedConflictMarkers': 'Unresolved merge conflict markers remain in: {files}. Remove all <<<<<<<, =======, >>>>>>> markers before completing the step.',
+  'room.unresolvedNonMarkerConflicts': 'Unresolved binary or modify/delete merge conflicts remain in: {files}. Resolve them with git in the worktree before approving.',
   'prompt.step.conflictHead': '## Active merge conflicts in working directory',
   'prompt.step.conflictBody': 'Branch {base} was merged into {branch} and left Git conflict markers (<<<<<<<, =======, >>>>>>>) in: {files}. Open each listed file with your file tools, integrate both sides, and remove every conflict marker before finishing — the bridge commits the resolved merge automatically at the end of your step (no git commands needed).',
   'log.featureApprovedMerged': 'Feature {key} approved and merged ({commit}).',

@@ -309,14 +309,22 @@ function buildStepPrompt(f, a, p, agents, r = {}, lang = 'en', liveModels = null
         goal: sp.goal ? tr(lang, 'prompt.step.sprintGoal', { goal: sp.goal }) : '',
       })
     : '';
-  const conflictBlock =
-    Array.isArray(wtInfo?.conflicts) && wtInfo.conflicts.length > 0
-      ? `${tr(lang, 'prompt.step.conflictHead')}\n${tr(lang, 'prompt.step.conflictBody', {
-          base: wtInfo.baseBranch || 'main',
-          branch: wtInfo.branch || f.branch || 'worktree',
-          files: wtInfo.conflicts.join(', '),
-        })}`
-      : '';
+  const nonMarkerSet = new Set(Array.isArray(wtInfo?.nonMarkerConflicts) ? wtInfo.nonMarkerConflicts : []);
+  const markerConflicts = Array.isArray(wtInfo?.conflicts) ? wtInfo.conflicts.filter(x => !nonMarkerSet.has(x)) : [];
+  const conflictLines = [];
+  if (markerConflicts.length > 0) {
+    conflictLines.push(
+      tr(lang, 'prompt.step.conflictBody', {
+        base: wtInfo.baseBranch || 'main',
+        branch: wtInfo.branch || f.branch || 'worktree',
+        files: markerConflicts.join(', '),
+      })
+    );
+  }
+  if (nonMarkerSet.size > 0) {
+    conflictLines.push(tr(lang, 'room.unresolvedNonMarkerConflicts', { files: [...nonMarkerSet].join(', ') }));
+  }
+  const conflictBlock = conflictLines.length > 0 ? `${tr(lang, 'prompt.step.conflictHead')}\n${conflictLines.join('\n\n')}` : '';
   return [
     tr(lang, 'prompt.step.opTitle', { code: p.code, name: p.name }),
     `${tr(lang, 'prompt.step.briefingHead')}\n${p.briefing || tr(lang, 'prompt.step.noBriefing')}`,

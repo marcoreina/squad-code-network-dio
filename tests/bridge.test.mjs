@@ -1635,4 +1635,218 @@ test('regression: conflict rework without Bash merges base branch into worktree,
   }
 });
 
+test('regression: binary file conflict without markers fails rework step and blocks approval without replacing main branch', async () => {
+  const dir = tmp('squad-bin-conflict-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const mainHex = '89504e470d0a1a0a00010203';
+    const featHex = '89504e470d0a1a0a00ffeedd';
+    const planJson = JSON.stringify({ plan: [{ feature: 'F01', route: ['FRONTEND'] }, { feature: 'F02', route: ['BACKEND'] }] });
+    const ws = buildRunnerWorkspace({
+      projectId: 'p9',
+      code: 'OP-009',
+      folder: 'op-109-bin-conflict',
+      briefing: `Binary conflict protection.\nFAKE_PLAN:${planJson}`,
+      concurrency: 2,
+      features: [
+        { id: 'b1', key: 'F01', title: 'Logo v1', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: `Write binary A.\nWORKTREE_BIN:assets/logo.bin=${mainHex}`, criteria: 'Writes logo.', outputs: [] },
+        { id: 'b2', key: 'F02', title: 'Logo v2', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: `Write binary B.\nWORKTREE_BIN:assets/logo.bin=${featHex}`, criteria: 'Writes logo.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 2 }) })).status, 200);
+
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p9', kind: 'sprint', sprintId: 'sp-1' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p9')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p9/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p9'));
+
+    const mainDir = path.join(projectsRoot, 'op-109-bin-conflict');
+    assert.equal((await b.api('/api/projects/p9/features/b1/approve', { method: 'POST', body: '{}' })).status, 200);
+    assert.deepEqual(readFileSync(path.join(mainDir, 'assets', 'logo.bin')), Buffer.from(mainHex, 'hex'));
+
+    // First approval of F02 fails with 409 binary conflict
+    const cf = await b.api('/api/projects/p9/features/b2/approve', { method: 'POST', body: '{}' });
+    assert.equal(cf.status, 409);
+    assert.equal((await cf.json()).conflict, true);
+
+    // Rework where agent does nothing (`WORKTREE_NOOP`): binary conflict has no text markers, must fail step and never auto-commit!
+    assert.equal((await b.api('/api/projects/p9/features/b2/rework', { method: 'POST', body: JSON.stringify({ notes: 'No-op rework.\nWORKTREE_NOOP', step: 0 }) })).status, 200);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p9', kind: 'feature', featureId: 'b2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p9')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p9/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p9'));
+
+    const wsInfo = await (await b.api('/api/workspace')).json();
+    const b2 = wsInfo.workspace.projects[0].features.find(f => f.id === 'b2');
+    assert.equal(b2.status, 'ready', 'marker-less binary conflict must fail the rework step');
+    assert.equal(b2.outputs.at(-1)?.error, true);
+    assert.match(b2.outputs.at(-1)?.text || '', /binary or modify\/delete.*assets\/logo\.bin/i);
+
+    // Direct approval guard: even if forced to review, approval must return 409 and leave main's binary intact
+    const forced = structuredClone(wsInfo.workspace);
+    forced.projects[0].features.find(f => f.id === 'b2').status = 'review';
+    assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo.rev)}`, { method: 'PUT', body: JSON.stringify(forced) })).json()).ok, true);
+    const secondApprove = await b.api('/api/projects/p9/features/b2/approve', { method: 'POST', body: '{}' });
+    assert.equal(secondApprove.status, 409);
+    assert.deepEqual(readFileSync(path.join(mainDir, 'assets', 'logo.bin')), Buffer.from(mainHex, 'hex'), 'approved binary on main must not be replaced');
+  } finally {
+    await b.stop();
+  }
+});
+
+test('regression: modify/delete conflict without markers fails rework step and blocks approval without resurrecting deleted file on main', async () => {
+  const dir = tmp('squad-moddel-conflict-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    // Seed initial main repo with `legacy.txt` before branching F01 and F02 worktrees
+    const mainDir = path.join(projectsRoot, 'op-110-moddel');
+    mkdirSync(mainDir, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: mainDir });
+    writeFileSync(path.join(mainDir, 'legacy.txt'), 'original-v0\n', 'utf8');
+    execFileSync('git', ['add', 'legacy.txt'], { cwd: mainDir });
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-q', '-m', 'seed legacy.txt'], { cwd: mainDir });
+
+    const planJson = JSON.stringify({ plan: [{ feature: 'F01', route: ['FRONTEND'] }, { feature: 'F02', route: ['BACKEND'] }] });
+    const ws = buildRunnerWorkspace({
+      projectId: 'p10',
+      code: 'OP-010',
+      folder: 'op-110-moddel',
+      briefing: `Modify/delete conflict protection.\nFAKE_PLAN:${planJson}`,
+      concurrency: 2,
+      features: [
+        { id: 'd1', key: 'F01', title: 'Remove Legacy', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Delete legacy.\nWORKTREE_DELETE:legacy.txt\nWORKTREE_WRITE:modern.txt=active', criteria: 'Deletes legacy.txt.', outputs: [] },
+        { id: 'd2', key: 'F02', title: 'Edit Legacy', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Edit legacy.\nWORKTREE_WRITE:legacy.txt=edited-by-f02', criteria: 'Edits legacy.txt.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 2 }) })).status, 200);
+
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p10', kind: 'sprint', sprintId: 'sp-1' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p10')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p10/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p10'));
+
+    // Approve F01 -> legacy.txt is deleted on main
+    assert.equal((await b.api('/api/projects/p10/features/d1/approve', { method: 'POST', body: '{}' })).status, 200);
+    assert.equal(existsSync(path.join(mainDir, 'legacy.txt')), false, 'F01 deleted legacy.txt on main');
+
+    // Approve F02 -> 409 modify/delete conflict
+    const cf = await b.api('/api/projects/p10/features/d2/approve', { method: 'POST', body: '{}' });
+    assert.equal(cf.status, 409);
+    assert.equal(existsSync(path.join(mainDir, 'legacy.txt')), false);
+
+    // Rework F02 where agent does nothing (`WORKTREE_NOOP`): must fail step and never commit/resurrect legacy.txt
+    assert.equal((await b.api('/api/projects/p10/features/d2/rework', { method: 'POST', body: JSON.stringify({ notes: 'No-op rework.\nWORKTREE_NOOP', step: 0 }) })).status, 200);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p10', kind: 'feature', featureId: 'd2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p10')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p10/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p10'));
+
+    const wsInfo = await (await b.api('/api/workspace')).json();
+    const d2 = wsInfo.workspace.projects[0].features.find(f => f.id === 'd2');
+    assert.equal(d2.status, 'ready', 'modify/delete conflict without git resolution must fail the rework step');
+    assert.equal(d2.outputs.at(-1)?.error, true);
+    assert.match(d2.outputs.at(-1)?.text || '', /binary or modify\/delete.*legacy\.txt/i);
+
+    const forced = structuredClone(wsInfo.workspace);
+    forced.projects[0].features.find(f => f.id === 'd2').status = 'review';
+    assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo.rev)}`, { method: 'PUT', body: JSON.stringify(forced) })).json()).ok, true);
+    const secondApprove = await b.api('/api/projects/p10/features/d2/approve', { method: 'POST', body: '{}' });
+    assert.equal(secondApprove.status, 409);
+    assert.equal(existsSync(path.join(mainDir, 'legacy.txt')), false, 'deleted file on main must never be resurrected silently');
+  } finally {
+    await b.stop();
+  }
+});
+
+test('regression: partially removed conflict markers (deleting only <<<<<<< or >>>>>>>) fail rework step and never reach main branch', async () => {
+  const dir = tmp('squad-partial-marker-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const planJson = JSON.stringify({ plan: [{ feature: 'F01', route: ['FRONTEND'] }, { feature: 'F02', route: ['BACKEND'] }] });
+    const ws = buildRunnerWorkspace({
+      projectId: 'p11',
+      code: 'OP-011',
+      folder: 'op-111-partial-marker',
+      briefing: `Partial marker protection.\nFAKE_PLAN:${planJson}`,
+      concurrency: 2,
+      features: [
+        { id: 'm1', key: 'F01', title: 'Doc Main', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Write doc.\nWORKTREE_WRITE:shared/doc.txt=from-main', criteria: 'Writes doc.', outputs: [] },
+        { id: 'm2', key: 'F02', title: 'Doc Feat', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Write doc.\nWORKTREE_WRITE:shared/doc.txt=from-feature', criteria: 'Writes doc.', outputs: [] },
+      ],
+    });
+    const fileOnlyTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
+    for (const a of ws.agents) a.tools = fileOnlyTools;
+    ws.settings.runtime.restrictTools = true;
+
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 2 }) })).status, 200);
+
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'sprint', sprintId: 'sp-1' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p11/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p11'));
+
+    const mainDir = path.join(projectsRoot, 'op-111-partial-marker');
+    assert.equal((await b.api('/api/projects/p11/features/m1/approve', { method: 'POST', body: '{}' })).status, 200);
+    assert.equal((await b.api('/api/projects/p11/features/m2/approve', { method: 'POST', body: '{}' })).status, 409);
+
+    // 1) Delete only `<<<<<<<` line (leaving `=======` and `>>>>>>>`): must fail step and block approval!
+    assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Strip start marker only.\nWORKTREE_STRIP_START:shared/doc.txt', step: 0 }) })).status, 200);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'feature', featureId: 'm2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p11/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p11'));
+
+    const wsInfo1 = await (await b.api('/api/workspace')).json();
+    const m2After1 = wsInfo1.workspace.projects[0].features.find(f => f.id === 'm2');
+    assert.equal(m2After1.status, 'ready', 'leftover >>>>>>> marker must fail the rework step');
+    assert.equal(m2After1.outputs.at(-1)?.error, true);
+    assert.match(m2After1.outputs.at(-1)?.text || '', /Unresolved merge conflict markers.*shared\/doc\.txt/);
+
+    const wt2Dir = path.join(projectsRoot, '.worktrees', 'op-111-partial-marker', m2After1.branch.replace(/^squad\//, ''));
+    const partialOnDisk = readFileSync(path.join(wt2Dir, 'shared', 'doc.txt'), 'utf8');
+    assert.equal(partialOnDisk.includes('<<<<<<<'), false);
+    assert.equal(partialOnDisk.includes('>>>>>>>'), true);
+
+    // Pre-approval guard also rejects the partial marker
+    const forced = structuredClone(wsInfo1.workspace);
+    forced.projects[0].features.find(f => f.id === 'm2').status = 'review';
+    assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo1.rev)}`, { method: 'PUT', body: JSON.stringify(forced) })).json()).ok, true);
+    assert.equal((await b.api('/api/projects/p11/features/m2/approve', { method: 'POST', body: '{}' })).status, 409);
+    assert.equal(readFileSync(path.join(mainDir, 'shared', 'doc.txt'), 'utf8').trim(), 'from-main');
+
+    // 2) Restore full conflict block then delete only `>>>>>>>` line (leaving `<<<<<<<` and `=======`): must also fail!
+    writeFileSync(path.join(wt2Dir, 'shared', 'doc.txt'), '<<<<<<< HEAD\nfrom-feature\n=======\nfrom-main\n>>>>>>> main\n', 'utf8');
+    assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Strip end marker only.\nWORKTREE_STRIP_END:shared/doc.txt', step: 0 }) })).status, 200);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'feature', featureId: 'm2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p11/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p11'));
+
+    const wsInfo2 = await (await b.api('/api/workspace')).json();
+    const m2After2 = wsInfo2.workspace.projects[0].features.find(f => f.id === 'm2');
+    assert.equal(m2After2.status, 'ready', 'leftover <<<<<<< marker must fail the rework step');
+    assert.equal(m2After2.outputs.at(-1)?.error, true);
+
+    // 3) Cleanly remove all conflict markers -> commits merge and approves (200)
+    const forced2 = structuredClone(wsInfo2.workspace);
+    forced2.projects[0].features.find(f => f.id === 'm2').status = 'review';
+    assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo2.rev)}`, { method: 'PUT', body: JSON.stringify(forced2) })).json()).ok, true);
+    assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Clean resolution.\nWORKTREE_RESOLVE:shared/doc.txt=from-main+from-feature', step: 0 }) })).status, 200);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'feature', featureId: 'm2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p11/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p11'));
+
+    const finalApprove = await b.api('/api/projects/p11/features/m2/approve', { method: 'POST', body: '{}' });
+    assert.equal(finalApprove.status, 200, await finalApprove.clone().text());
+    assert.equal(readFileSync(path.join(mainDir, 'shared', 'doc.txt'), 'utf8').trim(), 'from-main+from-feature');
+  } finally {
+    await b.stop();
+  }
+});
+
+
 

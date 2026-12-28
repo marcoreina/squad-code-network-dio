@@ -932,7 +932,9 @@ function createRunnerManager({
       const a = byId.get(activeStep.agentId);
 
       const unresolvedMsg =
-        cp?.unresolvedConflicts?.length > 0
+        cp?.nonMarkerConflicts?.length > 0
+          ? tr(lang, 'room.unresolvedNonMarkerConflicts', { files: cp.nonMarkerConflicts.join(', ') })
+          : cp?.unresolvedConflicts?.length > 0
           ? tr(lang, 'room.unresolvedConflictMarkers', { files: cp.unresolvedConflicts.join(', ') })
           : '';
 

@@ -71,8 +71,9 @@ removes the worktree and branch, marks the feature done, and unlocks downstream 
 features edited conflicting lines, the merge aborts cleanly without altering `projects/<folder>/`, preserves the
 worktree, and displays a merge-conflict banner in **Review** that pre-fills **Request changes**. Before the rework
 step runs, the runner merges the base branch into the feature worktree (leaving standard `<<<<<<<` / `=======` /
-`>>>>>>>` conflict markers so even default file-only agents without `Bash` can resolve them), refuses to auto-commit
-or approve files with leftover conflict markers, and finalizes the merge commit once all markers are removed.
+`>>>>>>>` conflict markers on text conflicts so even default file-only agents without `Bash` can resolve them), refuses
+to auto-commit or approve files with full or partial conflict markers or marker-less binary / modify-delete conflicts
+(which require explicit `git` resolution), and finalizes the merge commit once resolved.
 **Pause** lets in-flight steps finish cleanly before holding new dispatches; **Stop** terminates active process trees
 (`taskkill /T` on Windows, `SIGTERM` → `SIGKILL` on POSIX).
 Step failures are isolated per feature (returning only the failing feature to **Ready** while healthy parallel

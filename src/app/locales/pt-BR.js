@@ -2136,6 +2136,7 @@ export default {
   'room.mergeConflictSys': 'Conflito de merge ao aprovar {key} ({files}). A branch principal foi mantida limpa; solicite alterações para resolver em {branch}.',
   'room.worktreeConflictMerged': '{key}: merge de {base} iniciado em {branch}; marcadores de conflito prontos para resolução em: {files}.',
   'room.unresolvedConflictMarkers': 'Marcadores de conflito de merge não resolvidos permanecem em: {files}. Remova todos os marcadores <<<<<<<, =======, >>>>>>> antes de concluir a etapa.',
+  'room.unresolvedNonMarkerConflicts': 'Conflitos de merge binários ou de modificação/exclusão permanecem sem resolução em: {files}. Resolva-os com git no worktree antes de aprovar.',
   'prompt.step.conflictHead': '## Conflitos de merge ativos no diretório de trabalho',
   'prompt.step.conflictBody': 'A branch {base} foi mesclada em {branch} e deixou marcadores de conflito do Git (<<<<<<<, =======, >>>>>>>) em: {files}. Abra cada arquivo listado com suas ferramentas de arquivo, integre os dois lados e remova todos os marcadores de conflito antes de concluir — o bridge faz o commit automático do merge resolvido ao final da sua etapa (não é necessário rodar comandos git).',
   'log.featureApprovedMerged': 'Feature {key} aprovada e integrada via merge ({commit}).',

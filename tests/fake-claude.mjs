@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stand-in for `claude` used by bridge tests: mimics `claude -p --output-format stream-json`.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
@@ -82,16 +82,44 @@ process.stdin.on('end', () => {
     const written = [];
     if (!noTools && !input.includes('WORKTREE_NOOP')) {
       const resolved = new Set();
+      for (const m of input.matchAll(/WORKTREE_STRIP_START:([^\s|]+)/g)) {
+        const fp = path.join(process.cwd(), m[1]);
+        const cur = readFileSync(fp, 'utf8');
+        const stripped = cur.split('\n').filter(l => !l.replace(/\r$/, '').startsWith('<<<<<<<')).join('\n');
+        writeFileSync(fp, stripped, 'utf8');
+        resolved.add(m[1]);
+        written.push(m[1]);
+      }
+      for (const m of input.matchAll(/WORKTREE_STRIP_END:([^\s|]+)/g)) {
+        const fp = path.join(process.cwd(), m[1]);
+        const cur = readFileSync(fp, 'utf8');
+        const stripped = cur.split('\n').filter(l => !l.replace(/\r$/, '').startsWith('>>>>>>>')).join('\n');
+        writeFileSync(fp, stripped, 'utf8');
+        resolved.add(m[1]);
+        written.push(m[1]);
+      }
       for (const m of input.matchAll(/WORKTREE_RESOLVE:([^\s=|]+)=([^\n\r|]+)/g)) {
         const fp = path.join(process.cwd(), m[1]);
         const cur = readFileSync(fp, 'utf8');
-        if (!cur.includes('<<<<<<<') || !cur.includes('=======') || !cur.includes('>>>>>>>')) {
+        if (!cur.includes('<<<<<<<') && !cur.includes('>>>>>>>')) {
           process.stderr.write(`expected conflict markers in ${m[1]}\n`);
           emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: `expected conflict markers in ${m[1]}`, session_id: 'fake-session' });
           process.exit(1);
         }
         writeFileSync(fp, m[2] + '\n', 'utf8');
         resolved.add(m[1]);
+        written.push(m[1]);
+      }
+      for (const m of input.matchAll(/WORKTREE_BIN:([^\s=|]+)=([0-9a-fA-F]+)/g)) {
+        if (resolved.has(m[1])) continue;
+        const fp = path.join(process.cwd(), m[1]);
+        mkdirSync(path.dirname(fp), { recursive: true });
+        writeFileSync(fp, Buffer.from(m[2], 'hex'));
+        written.push(m[1]);
+      }
+      for (const m of input.matchAll(/WORKTREE_DELETE:([^\s|]+)/g)) {
+        if (resolved.has(m[1])) continue;
+        rmSync(path.join(process.cwd(), m[1]), { force: true });
         written.push(m[1]);
       }
       for (const m of input.matchAll(/WORKTREE_WRITE:([^\s=|]+)=([^\n\r|]+)/g)) {
