@@ -20,7 +20,7 @@ The app has no real users yet, so older saved workspaces do not need to keep wor
 
 ```sh
 npm install                 # better-sqlite3 + esbuild (devDependency; Node >= 22)
-npm run dev                 # build index.html from src/ (esbuild), start the bridge, rebuild recursively on src/ and catalog/ changes, restart on server.js / db.js changes
+npm run dev                 # build index.html from src/ (esbuild), start the bridge, rebuild recursively on src/ and catalog/ changes, restart on server.js / db.js / providers/ changes
 npm run build               # node scripts/build.mjs [--copy] — bundles src/app/main.js with esbuild and writes index.html
 npm start                   # node server.js → http://127.0.0.1:4317 (--port N or SQUAD_PORT; SQUAD_CLAUDE_BIN for another claude; SQUAD_PROJECTS_DIR for another projects root; SQUAD_DATA_DIR for another database folder)
 python build.py [--copy]    # full build: regenerates src/avatars.js (needs Pillow), then runs node scripts/build.mjs
@@ -68,7 +68,7 @@ Consequences:
 
 ## Architecture
 
-**`server.js` (bridge) + `db.js` (SQLite).** Serves `index.html` (injecting a per-start random token), binds to
+**`server.js` (bridge) + `providers/` (agent CLIs) + `db.js` (SQLite).** Serves `index.html` (injecting a per-start random token), binds to
 127.0.0.1 only, and every `/api` call needs the token plus local Host/Origin. `/api/runs` spawns
 `claude -p --output-format stream-json --verbose --permission-prompts none`, writes the agent's system
 prompt to a temp file passed as `--append-system-prompt-file`, sends the step prompt via **stdin**
@@ -459,3 +459,5 @@ Before starting, read `docs/TASKS.md`: reserve the task (`doing`), work on a `cl
 **Avatar front matter (T4-1d).** `TEMPLATE_AVATARS` is compiled from `avatar: <portrait-key>` front matter in `catalog/agents/**/*.md` and the two role-only default codenames (`PROPHET`, `COMPASS`) in `catalog/roles/*.md` via `scripts/catalog.mjs` (`CATALOG.avatars`, stripped from preset/role objects). `checkAvatars` validates at build time against `loadPortraitKeys` (`src/portraits.js` + `src/avatars.js`) with no missing or orphan entries. Golden snapshot: `tests/fixtures/catalog-avatars.json`.
 
 **Legacy migration removal (T4-4).** Removed `TEMPLATE_AVATARS_V1`, `PROMPT_PREV`, `migrateCatalogAgents`, `SOUL_PREV`, `SOUL_HELLOS_PREV`, `soulHash`, `helloPrint`, `normalizeSoul`, `normalizeHellos`, `LEGACY_ROLES`, `LEGACY_ROLES_PT`, `LEGACY_SCOPES`, `legacyRoleOf`, `retiredPresetName`, the preset icon migration loop (`src/app/state.js`), SQLite v1→v2 migration and `migrateLegacy` JSON import (`db.js`), and the unused `store.migration` logs (`server.js`). Format version fields (`version: 2`, `settings.catalogVersion`, SQLite `user_version = 2`) are kept for future migrations.
+
+**Provider adapters (T4-3).** What is specific to Claude Code lives in `providers/claude.js`: option whitelist, command line and temp files (`prepareRun`), stream parsing, result fields, version and model probes, `memoryExcludesFor`, and the settings.json location. `server.js` keeps what any run needs: project folder and git isolation, concurrency, timeout, cancel/shutdown statuses, events, history and SSE. `providers/index.js` documents the interface and holds the registry (`FACTORIES`; `getProvider(id)`, default `claude`), and `providers/process.js` has the shared process helpers (`resolveBin`, `spawnBin`, `cmdQuote`, `killTree`, `longPath`). Claude is the only provider: there is no provider option in the API, the workspace or the run history yet (T4-3b).
