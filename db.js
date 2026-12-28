@@ -163,6 +163,7 @@ function openStore(dataDir) {
     roomSeq: db.prepare('INSERT INTO room_state (project_id, seq) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET seq = max(seq, excluded.seq)'),
     roomTrim: db.prepare('DELETE FROM room_messages WHERE project_id = ? AND seq NOT IN (SELECT seq FROM room_messages WHERE project_id = ? ORDER BY seq DESC LIMIT ?)'),
     roomStates: db.prepare('SELECT project_id AS projectId, seq FROM room_state'),
+    roomStateGet: db.prepare('SELECT seq FROM room_state WHERE project_id = ?').pluck(),
     roomLast: db.prepare('SELECT seq, data FROM room_messages WHERE project_id = ? ORDER BY seq DESC LIMIT ?'),
     chatUpsert: db.prepare('INSERT INTO chats (kind, key, project_id, ref_id, updated_at, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (kind, key) DO UPDATE SET project_id = excluded.project_id, ref_id = excluded.ref_id, updated_at = excluded.updated_at, data = excluded.data'),
     chatDelete: db.prepare('DELETE FROM chats WHERE kind = ? AND key = ?'),
@@ -236,13 +237,17 @@ function openStore(dataDir) {
     return id;
   }
 
-  /** Writes the workspace the page sent: 409-style conflict when `base` is not the current rev (unless forced). */
-  function syncWorkspace(ws, base = '', force = false) {
+  /** Writes the workspace (`409` conflict when `base` is not the current `rev`, unless `force` is set).
+   *  `opts` may be a boolean (`force`) or `{ force, snapshot }`; server runner writes pass `{ force: true, snapshot: false }`
+   *  so they keep the single first-write-per-start snapshot without flooding the 30-version history. */
+  function syncWorkspace(ws, base = '', opts = false) {
+    const force = typeof opts === 'object' && opts !== null ? !!opts.force : !!opts;
+    const forceSnapshot = typeof opts === 'object' && opts !== null ? opts.snapshot === true : force;
     checkWorkspace(ws);
     return db.transaction(() => {
       const exists = !!q.root.get(), rev = q.metaGet.get('rev') || '';
       if (exists && !force && base !== rev) return { ok: false, conflict: true, rev, path: file, error: 'The saved workspace was modified by another tab or window.' };
-      const before = exists && (!snapshotTaken || force) ? JSON.stringify(assemble()) : null;
+      const before = exists && (!snapshotTaken || forceSnapshot) ? JSON.stringify(assemble()) : null;
       const stats = { changes: 0 };
       syncRoot(ws, stats);
       if (!stats.changes) return { ok: true, rev, savedAt: q.metaGet.get('savedAt') || '', path: file, changes: 0, unchanged: true };
@@ -299,6 +304,12 @@ function openStore(dataDir) {
       out[s.projectId] = { seq: Math.max(s.seq, ...rows.map(r => r.seq)), messages: rows.map(r => JSON.parse(r.data)) };
     }
     return out;
+  }
+  function loadRoom(projectId, limit = ROOM_MAX) {
+    if (!REF_RE.test(projectId || '')) return { seq: 0, messages: [] };
+    const seq = q.roomStateGet.get(projectId) || 0;
+    const rows = q.roomLast.all(projectId, limit).reverse();
+    return { seq: Math.max(seq, ...rows.map(r => r.seq)), messages: rows.map(r => JSON.parse(r.data)) };
   }
 
   /* ---------- chats (feature co-writing, agent chat, Agent Teams) ---------- */
@@ -365,7 +376,7 @@ function openStore(dataDir) {
   return {
     file, interrupted, runMeta,
     syncWorkspace, readWorkspace, backupWorkspace, listSnapshots, getSnapshot,
-    saveRoom, loadRooms, saveChat, deleteChat, loadChats, sweep,
+    saveRoom, loadRooms, loadRoom, saveChat, deleteChat, loadChats, sweep,
     insertRun, appendRunEvents, finishRun, listRuns, getRun, runEvents, runEventEntries,
     close: () => db.close(),
   };

@@ -219,6 +219,7 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       projectExportFiles,
       exportProject,
       approveFeature,
+      openReworkModal,
       launchNext,
       advanceRoute,
       applyPlan,
@@ -258,6 +259,19 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       cancelOrphanedRun,
       probeOrphanBeforeStart,
       homeRunHTML,
+      activeFeature,
+      activeFeatures,
+      activeAgents,
+      runnerOf,
+      lastRunOf,
+      serverRunnerMode,
+      applyRunnerEvent,
+      applyServerRoomEvent,
+      stopRunnerStream,
+      adoptServerProject,
+      diskSync,
+      diskFlush,
+      save,
       render,
       getState: () => state,
       getUi: () => ui,
@@ -1952,4 +1966,307 @@ test('avatar front matter compiles to exactly TEMPLATE_AVATARS (golden snapshot)
   assert.throws(() => checkAvatars({ ...cat, avatars: withoutVanguard }, portraitKeys), /missing "avatar" front matter for "VANGUARD"/);
   assert.throws(() => checkAvatars({ ...cat, avatars: { ...cat.avatars, VANGUARD: 'nonexistent-avatar' } }, portraitKeys), /not found in PORTRAITS/);
   assert.throws(() => checkAvatars({ ...cat, avatars: { ...cat.avatars, GHOST: 'avatar-motherwolf' } }, portraitKeys), /unknown avatar entry "GHOST"/);
+});
+
+test('parallel active features render multi-agent HUD, room, office crew, dashboard summary, and independent per-agent stream silence', () => {
+  const app = loadApp({ bridgeToken: 'tok-par' });
+  const state = app.getState();
+  const ui = app.getUi();
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0', runner: true };
+  ui.silenceThresholdMs = 1000;
+
+  const p = state.projects[0];
+  const frontend = state.agents.find(a => a.role === 'frontend');
+  const backend = state.agents.find(a => a.role === 'backend');
+  const qa = state.agents.find(a => a.role === 'qa');
+  const candidates = p.features.filter(x => !x.setup);
+  const f1 = candidates[0];
+  const f2 = candidates[1];
+
+  f1.status = 'running';
+  f1.route = [frontend.id, qa.id];
+  f1.step = 0;
+  f1.currentAgentId = frontend.id;
+  f1.branch = 'squad/f01-ui';
+
+  f2.status = 'running';
+  f2.route = [backend.id, qa.id];
+  f2.step = 0;
+  f2.currentAgentId = backend.id;
+  f2.branch = 'squad/f02-api';
+
+  const now = Date.now();
+  const c1 = app.newConsole({ id: 'run-par-1', label: `${f1.key} · ${frontend.name}`, agentId: frontend.id, featureId: f1.id });
+  const c2 = app.newConsole({ id: 'run-par-2', label: `${f2.key} · ${backend.name}`, agentId: backend.id, featureId: f2.id });
+  c1.lastActivityAt = now;
+  c2.lastActivityAt = now;
+
+  const plain = v => JSON.parse(JSON.stringify(v));
+  app.applyRunnerEvent({
+    type: 'runner',
+    projectId: p.id,
+    runner: {
+      projectId: p.id,
+      phase: 'running',
+      paused: false,
+      kind: 'sprint',
+      sprintId: f1.sprintId,
+      label: 'SP-01',
+      active: [
+        { featureId: f1.id, featureKey: f1.key, runId: 'run-par-1', agentId: frontend.id, step: 0, lastActivityAt: now },
+        { featureId: f2.id, featureKey: f2.key, runId: 'run-par-2', agentId: backend.id, step: 0, lastActivityAt: now },
+      ],
+      lastActivityAt: now,
+    },
+  });
+
+  assert.equal(app.serverRunnerMode(), true);
+  assert.deepEqual(plain(app.activeFeatures(p).map(f => f.id)), [f1.id, f2.id]);
+  assert.deepEqual(plain(app.activeAgents(p)), [frontend.id, backend.id]);
+  assert.equal(app.agentRunState(frontend, p, undefined, now), 'working');
+  assert.equal(app.agentRunState(backend, p, undefined, now), 'working');
+  assert.equal(app.agentRunState(qa, p, undefined, now), 'waiting');
+
+  const crew = [frontend, backend, qa].map(a => app.crewStatus(a, p, undefined, now));
+  assert.equal(crew.filter(([st]) => st === 'baton').length, 2);
+  assert.match(crew[0][1], new RegExp(f1.key));
+  assert.match(crew[1][1], new RegExp(f2.key));
+  assert.equal(crew[2][0], 'queue');
+
+  const ops = app.officeOps();
+  assert.equal(ops.crew.length, 2);
+  assert.deepEqual(plain(ops.crew.map(c => c.id)), [frontend.id, backend.id]);
+
+  assert.deepEqual(plain(app.map.lastSet.running.ids), [frontend.id, backend.id]);
+  assert.equal(app.map.lastSet.running.states[frontend.id], 'working');
+  assert.equal(app.map.lastSet.running.states[backend.id], 'working');
+  assert.match(app.roomStatus(), /2 features in parallel/);
+  assert.match(app.homeRunHTML(p), /2 features running in parallel worktrees/);
+
+  // Make frontend's stream go silent while backend's stream keeps streaming: only frontend turns 'unknown'
+  c1.lastActivityAt = now - 5000;
+  ui.serverRunners[p.id].active[0].lastActivityAt = now - 5000;
+  c2.lastActivityAt = now - 100;
+  ui.serverRunners[p.id].active[1].lastActivityAt = now - 100;
+
+  assert.equal(app.agentRunState(frontend, p, undefined, now), 'unknown');
+  assert.equal(app.agentRunState(backend, p, undefined, now), 'working');
+  assert.equal(app.runStateOf(p, now), 'unknown', 'overall operation surfaces unknown attention when any parallel stream goes silent');
+});
+
+test('worktree branch badge, merge conflict banner, rework conflict prefill, keepRunning normalization, and server room SSE sync', async () => {
+  const plain = v => JSON.parse(JSON.stringify(v));
+  const calls = [];
+  let approveShouldConflict = true;
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+    if (url.endsWith('/approve')) {
+      if (approveShouldConflict) {
+        const errPayload = {
+          ok: false,
+          conflict: true,
+          error: 'Automatic merge failed; fix conflicts and then commit the result.',
+          mergeConflict: {
+            branch: 'squad/f04-checkout',
+            baseBranch: 'main',
+            files: ['src/checkout.js', 'src/cart.js'],
+            error: 'Automatic merge failed',
+          },
+        };
+        return { ok: false, status: 409, text: async () => JSON.stringify(errPayload), json: async () => errPayload };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true, merged: true }),
+        json: async () => ({ ok: true, merged: true }),
+      };
+    }
+    return { ok: true, status: 200, text: async () => '{"ok":true}', json: async () => ({ ok: true }) };
+  };
+
+  const app = loadApp({ bridgeToken: 'tok-wt', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0', runner: true };
+
+  // 1) normalizeWorkspace resets running -> ready offline (when routed), but preserves running + branch + mergeConflict with { keepRunning: true }
+  const raw = JSON.parse(JSON.stringify(state));
+  const rf = raw.projects[0].features.find(x => !x.setup);
+  rf.route = [raw.agents.find(a => a.role === 'backend').id];
+  rf.status = 'running';
+  rf.branch = 'squad/f04-checkout';
+  rf.mergeConflict = { branch: 'squad/f04-checkout', baseBranch: 'main', files: ['src/checkout.js'], error: 'Conflict' };
+  assert.equal(app.normalizeWorkspace(raw).projects[0].features.find(x => x.id === rf.id).status, 'ready');
+  const kept = app.normalizeWorkspace(raw, { keepRunning: true }).projects[0].features.find(x => x.id === rf.id);
+  assert.equal(kept.status, 'running');
+  assert.equal(kept.branch, 'squad/f04-checkout');
+  assert.deepEqual(plain(kept.mergeConflict.files), ['src/checkout.js']);
+
+  // 2) Approving a worktree feature on 409 conflict keeps it in review, populates mergeConflict, and renders banner + rework prefill
+  const p = state.projects[0];
+  const backend = state.agents.find(a => a.role === 'backend');
+  const f = p.features.find(x => !x.setup);
+  f.status = 'review';
+  f.route = [backend.id];
+  f.branch = 'squad/f04-checkout';
+  f.mergeConflict = null;
+  f.outputs = [{ at: new Date().toISOString(), agentId: backend.id, agentName: backend.name, role: 'Backend', text: 'Implemented checkout.', live: true }];
+
+  app.registerElement('opsFeatures');
+  app.registerElement('opsFeatureDetail');
+  ui.view = 'projects';
+  ui.opsFeature = f.id;
+
+  await app.approveFeature(f.id, true);
+  assert.equal(f.status, 'review', '409 merge conflict must keep feature in review');
+  assert.deepEqual(plain(f.mergeConflict?.files), ['src/checkout.js', 'src/cart.js']);
+
+  app.render();
+  const detailEn = app.getElement('opsFeatureDetail').innerHTML;
+  assert.match(detailEn, /squad\/f04-checkout/);
+  assert.match(detailEn, /Merge conflict/);
+  assert.match(detailEn, /src\/checkout\.js/);
+  assert.match(detailEn, /src\/cart\.js/);
+
+  app.setLang('pt-BR');
+  app.render();
+  assert.match(app.getElement('opsFeatureDetail').innerHTML, /Conflito de merge/);
+  app.setLang('en');
+
+  // Rework modal pre-fills conflict resolution notes with the conflicting file list
+  app.openReworkModal(f.id);
+  assert.match(app.getElement('modalRoot').innerHTML, /src\/checkout\.js, src\/cart\.js/);
+
+  // 3) Once resolved, approving succeeds (200), marks feature done, and clears branch + mergeConflict
+  approveShouldConflict = false;
+  await app.approveFeature(f.id, true);
+  assert.equal(f.status, 'done');
+  assert.equal(f.branch, '');
+  assert.equal(f.mergeConflict, null);
+
+  // 4) applyServerRoomEvent updates the operation room without echoing back a POST /api/rooms/:id
+  const callsBeforeRoom = calls.length;
+  app.applyServerRoomEvent({
+    type: 'room',
+    projectId: p.id,
+    seq: 9,
+    upserts: [{ id: 'rm1', kind: 'agent', agentId: backend.id, text: 'Worktree merged cleanly.', time: '12:00' }],
+    removes: [],
+  });
+  assert.equal(calls.filter(c => c.includes('/api/rooms/')).length, 0);
+  assert.equal(calls.length, callsBeforeRoom);
+});
+
+test('regression: adoptServerProject preserves pending debounced and in-flight browser edits and refuses unseen server revs', async () => {
+  const puts = [];
+  let serverWs = null;
+  let serverRev = 'rev-1';
+  let releaseInFlightPut = null;
+
+  const fetchImpl = async (url, init = {}) => {
+    if (url.startsWith('/api/workspace') && init.method === 'PUT') {
+      const base = new URL('http://127.0.0.1' + url).searchParams.get('base');
+      const bodyObj = JSON.parse(init.body);
+      puts.push({ base, body: bodyObj });
+      if (releaseInFlightPut) {
+        const wait = releaseInFlightPut;
+        releaseInFlightPut = null;
+        await wait;
+      }
+      if (base !== serverRev) {
+        return { ok: false, status: 409, json: async () => ({ ok: false, error: 'Conflict', rev: serverRev }) };
+      }
+      serverRev = 'rev-' + (Number(serverRev.split('-')[1]) + 1);
+      serverWs = bodyObj;
+      return { ok: true, status: 200, json: async () => ({ ok: true, rev: serverRev, savedAt: '2026-12-28T02:00:00Z' }) };
+    }
+    if (url === '/api/workspace') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, rev: serverRev, savedAt: '2026-12-28T02:00:00Z', workspace: serverWs }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const app = loadApp({ bridgeToken: 'tok-sync', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  const ds = app.diskSync;
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0', runner: true };
+
+  const p = state.projects[0];
+  serverWs = JSON.parse(JSON.stringify(state));
+  Object.assign(ds, { on: true, rev: 'rev-1', last: JSON.stringify(state), json: null, timer: null, busy: false });
+  ui.serverRunners[p.id] = { projectId: p.id, phase: 'running', server: true, active: [] };
+
+  // 1) Unflushed browser edit on 250ms debounce timer: server workspace SSE arrives before timer fires
+  const initialLast = ds.last;
+  state.settings.cityShape = 'planet';
+  state.agents[0].description = 'Edited locally in browser';
+  app.save();
+  assert.notEqual(ds.timer, null, '250ms debounce timer is armed');
+
+  const serverProjV2 = JSON.parse(JSON.stringify(p));
+  serverProjV2.features[1].status = 'review';
+  serverWs.projects[0] = serverProjV2;
+  serverRev = 'rev-2';
+
+  app.adoptServerProject(p.id, serverProjV2, 'rev-2', '2026-12-28T02:00:01Z', 'rev-1');
+
+  assert.notEqual(ds.timer, null, 'pending debounce timer must not be cancelled');
+  assert.equal(ds.rev, 'rev-1', 'must not advance rev while local edit is unsaved');
+  assert.equal(ds.last, initialLast, 'must not mark unsaved browser edits as diskSync.last');
+  assert.equal(app.getState().settings.cityShape, 'planet');
+  assert.equal(app.getState().agents[0].description, 'Edited locally in browser');
+  assert.equal(app.getState().projects[0].features[1].status, 'review', 'server project update is merged into state');
+
+  // Flushing hits 409 (base=rev-1 vs server rev-2), 3-way merges local edits onto rev-2, and re-queues PUT on base=rev-2
+  await app.diskFlush();
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].base, 'rev-1');
+  assert.notEqual(ds.timer, null, 'conflict resolution re-queued merged local edits onto rev-2');
+
+  await app.diskFlush();
+  assert.equal(puts.length, 2);
+  assert.equal(puts[1].base, 'rev-2');
+  assert.equal(serverRev, 'rev-3');
+  assert.equal(serverWs.settings.cityShape, 'planet', 'local setting edit reached the database');
+  assert.equal(serverWs.agents[0].description, 'Edited locally in browser', 'local agent edit reached the database');
+  assert.equal(serverWs.projects[0].features[1].status, 'review', 'server project progress was preserved');
+
+  // 2) In-flight PUT (`diskSync.busy === true`): server event arrives mid-PUT -> sets `again` without losing edit
+  let unblockPut;
+  releaseInFlightPut = new Promise(r => { unblockPut = r; });
+  app.getState().settings.mapQuality = 'low';
+  app.save();
+  const flushInFlight = app.diskFlush();
+  assert.equal(ds.busy, true);
+
+  const serverProjV4 = JSON.parse(JSON.stringify(app.getState().projects[0]));
+  serverProjV4.features[1].branch = 'squad/f01-test';
+  app.adoptServerProject(p.id, serverProjV4, 'rev-99', '2026-12-28T02:00:05Z', 'rev-3');
+  assert.equal(ds.again, true, 'mid-flight server update keeps follow-up flush scheduled');
+  assert.notEqual(ds.rev, 'rev-99', 'must not take server rev while a PUT is in flight');
+  unblockPut();
+  await flushInFlight;
+  assert.equal(ds.busy, false);
+  assert.equal(serverWs.settings.mapQuality, 'low');
+  assert.equal(serverWs.projects[0].features[1].branch, 'squad/f01-test');
+
+  // 3) Clean tab with unseen rev from another tab (`prevRev !== diskSync.rev`): adopts project in UI without taking unseen `rev`
+  ds.timer = null;
+  ds.json = null;
+  const knownRev = ds.rev;
+  const serverProjUnseen = JSON.parse(JSON.stringify(app.getState().projects[0]));
+  serverProjUnseen.features[2].status = 'review';
+  app.adoptServerProject(p.id, serverProjUnseen, 'rev-50', '2026-12-28T02:00:10Z', 'rev-49');
+  assert.equal(app.getState().projects[0].features[2].status, 'review');
+  assert.equal(ds.rev, knownRev, 'must not jump over rev-49 from another tab that this tab never saw');
+  assert.equal(ds.timer, null, 'idle tab does not emit spurious PUTs');
+
+  // 4) Clean tab with direct `prevRev === diskSync.rev`: advances `rev` and `last` cleanly
+  const serverProjDirect = JSON.parse(JSON.stringify(app.getState().projects[0]));
+  serverProjDirect.features[2].branch = 'squad/f02-direct';
+  app.adoptServerProject(p.id, serverProjDirect, 'rev-next', '2026-12-28T02:00:12Z', knownRev);
+  assert.equal(ds.rev, 'rev-next');
+  assert.equal(ds.last, JSON.stringify(app.getState()));
 });

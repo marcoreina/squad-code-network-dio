@@ -10134,7 +10134,7 @@ const MapNetwork = (() => {
 
   /* ---------- state ---------- */
   let width = 1600, height = 900, scene = [], links = [], selected = '', motion = true, linkMode = false, paused = false, mode = 'city';
-  let occupied = new Map(), occupiedDesks = new Map(), running = { id: '', lastAgentId: '', paused: false, phase: '', state: 'idle' };
+  let occupied = new Map(), occupiedDesks = new Map(), running = { id: '', ids: [], states: null, lastAgentId: '', paused: false, phase: '', state: 'idle' };
   let moving = null, moveHint = null, moveTip = null, occupiedNames = new Map(); // move mode (startMove)
   let pickedHex = null; // city: the free slot the person clicked; its buildings go down until another click
   const life = { acts: [], actors: new Map(), nextAt: 0, last: 0, layer: null, els: new Map() }; // office life (lifeTick)
@@ -10982,7 +10982,10 @@ vFcT = position.y + 0.5;
       const byDesk = new Map(scene.filter(a => SLOT_BY_ID.has(deskOf(a))).map(a => [deskOf(a), a]));
       for (const [id, m] of office.slotMarks) {
         const a = byDesk.get(id), other = occupiedDesks.get(id);
-        const status = !a ? null : running.id === a.id
+        const agentSt = a && running.states?.[a.id];
+        const status = !a ? null : agentSt
+          ? (agentSt === 'idle' ? 'ready' : agentSt)
+          : running.id === a.id
           ? (running.state === 'disconnected' ? 'disconnected' : running.state === 'unknown' ? 'unknown' : running.paused || running.state === 'waiting' ? 'waiting' : 'working')
           : (!running.id && running.lastAgentId === a.id && ['error', 'disconnected', 'done'].includes(running.state) ? running.state : 'ready');
         // Rings only where someone sits (and on the free desks in move mode): empty desks stay quiet.
@@ -11655,7 +11658,7 @@ vFcT = position.y + 0.5;
   }
   // Who can wander: not the agent running the operation (nor the ones in its active arcs), not dragged, moved or already busy.
   function lifeEligible() {
-    const busy = new Set([running.id, moving?.id, dragging?.nodeId, ...links.filter(l => l.active).flatMap(l => [l.from, l.to])]);
+    const busy = new Set([running.id, ...(running.ids || []), moving?.id, dragging?.nodeId, ...links.filter(l => l.active).flatMap(l => [l.from, l.to])]);
     return lifeShuffle(scene.filter(a => SLOT_BY_ID.has(a.desk) && !busy.has(a.id) && !life.actors.get(a.id)?.act));
   }
   function lifeFreeSlots(room) {
@@ -12028,7 +12031,7 @@ vFcT = position.y + 0.5;
   return {
     set(data) {
       scene = data.agents; links = data.links || []; selected = data.selected; if (data.follow !== undefined) followOn = !!data.follow; linkMode = !!data.handoffMode; motion = !!data.motion;
-      running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
+      running = { id: data.running?.id || '', ids: Array.isArray(data.running?.ids) ? data.running.ids : [], states: data.running?.states && typeof data.running.states === 'object' ? data.running.states : null, lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
       // The frame loop stops behind the Dashboard: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
       if (paused || reducedMotion()) { finishMorph(); finishCurl(); gl?.finishRise(); }
@@ -14193,7 +14196,17 @@ vFcT = position.y + 0.5;
     "import.err.feature": "Invalid feature.",
     "import.err.cycle": "Backup dependencies form a cycle.",
     "import.untitled": "Untitled",
-    "import.newProject": "New project"
+    "import.newProject": "New project",
+    // Server runner & parallel git worktrees (T4-2)
+    "room.status.parallel": "{count} features in parallel ({items})",
+    "home.parallelMeta": "{count} features running in parallel worktrees ({items})",
+    "review.branchTag": "BRANCH {branch}",
+    "review.mergeConflictTitle": "Merge conflict on {branch} into {base}",
+    "review.mergeConflictBody": "Conflicting files: {files}. Request changes so an agent merges {base} and resolves the conflicts in this worktree.",
+    "review.mergeConflictToast": "Merge conflict ({files}). Resolve via Request changes.",
+    "review.reworkConflictDefault": "Merge branch {base} into {branch} and resolve conflicts in: {files}.",
+    "room.mergeConflictSys": "Merge conflict while approving {key} ({files}). The main branch was kept clean; request changes to resolve in {branch}.",
+    "log.featureApprovedMerged": "Feature {key} approved and merged ({commit})."
   };
 
   // src/app/locales/pt-BR.js
@@ -16290,7 +16303,17 @@ vFcT = position.y + 0.5;
     "import.err.feature": "Feature inválida.",
     "import.err.cycle": "As dependências do backup formam um ciclo.",
     "import.untitled": "Sem título",
-    "import.newProject": "Novo projeto"
+    "import.newProject": "Novo projeto",
+    // Server runner & parallel git worktrees (T4-2)
+    "room.status.parallel": "{count} features em paralelo ({items})",
+    "home.parallelMeta": "{count} features rodando em worktrees paralelos ({items})",
+    "review.branchTag": "BRANCH {branch}",
+    "review.mergeConflictTitle": "Conflito de merge de {branch} em {base}",
+    "review.mergeConflictBody": "Arquivos em conflito: {files}. Solicite alterações para que um agente faça o merge de {base} e resolva os conflitos neste worktree.",
+    "review.mergeConflictToast": "Conflito de merge ({files}). Resolva via Solicitar alterações.",
+    "review.reworkConflictDefault": "Fazer merge da branch {base} em {branch} e resolver os conflitos em: {files}.",
+    "room.mergeConflictSys": "Conflito de merge ao aprovar {key} ({files}). A branch principal foi mantida limpa; solicite alterações para resolver em {branch}.",
+    "log.featureApprovedMerged": "Feature {key} aprovada e integrada via merge ({commit})."
   };
 
   // src/app/i18n.js
@@ -16585,7 +16608,7 @@ vFcT = position.y + 0.5;
 
   // src/app/views.js
   function nodeLinks() {
-    const p = project(), result = [], known = /* @__PURE__ */ new Set();
+    const p = project(), r = runnerOf(p), result = [], known = /* @__PURE__ */ new Set();
     const add = (from, to, active = false) => {
       if (!from || !to || from === to) return;
       const key = from + "|" + to;
@@ -16602,14 +16625,13 @@ vFcT = position.y + 0.5;
       p.features.forEach((f) => f.route.slice(1).forEach((to, i) => add(f.route[i], to)));
       p.handoffs.slice(-12).forEach((h) => add(h.from, h.to));
     } else squad().filter((a) => a.id !== p.commanderId).forEach((a) => add(effectiveLink(a, p), a.id));
-    if (runner) {
-      const f = activeFeature();
-      if (f) add(f.step > 0 ? f.route[f.step - 1] : p.commanderId, f.currentAgentId, !runner.paused);
+    if (r) {
+      for (const f of activeFeatures(p)) add(f.step > 0 ? f.route[f.step - 1] : p.commanderId, f.currentAgentId, !r.paused);
     }
     return result;
   }
   function render() {
-    const p = project(), team = squad();
+    const p = project(), team = squad(), r = runnerOf(p);
     if (!team.some((a2) => a2.id === ui.selectedId)) ui.selectedId = p.commanderId || team[0]?.id || null;
     if (resolveSlots(team)) save2();
     const a = agentById(ui.selectedId);
@@ -16677,9 +16699,11 @@ vFcT = position.y + 0.5;
       }
       el.dataset.shape = shape;
     });
-    const runActor = activeAgent() || (runner && ["planning", "awaiting"].includes(runner.phase) ? p.commanderId : "");
-    const postActor = !runner ? orphanOf(p)?.agentId || (ui.lastRun?.projectId === p.id ? ui.lastRun.agentId : "") : "";
-    MapNetwork.set({ running: { id: runActor || "", lastAgentId: postActor || "", paused: !!runner?.paused, phase: runner?.phase || "", state: runStateOf(p) }, ops: officeMark(officeOps()), agents: team, links: nodeLinks(), selected: profileDismissed() ? "" : ui.selectedId, follow: ui.follow, handoffMode: ui.view === "handoffs", paused: ["home", "projects", "squads"].includes(ui.view), cityShape: state.settings.cityShape, mapQuality: state.settings.mapQuality, motion: state.settings.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches });
+    const runActor = activeAgent() || (r && ["planning", "awaiting"].includes(r.phase) ? p.commanderId : "");
+    const lr = lastRunOf(p);
+    const postActor = !r ? orphanOf(p)?.agentId || (lr ? lr.agentId : "") : "";
+    const states = Object.fromEntries(team.map((x) => [x.id, agentRunState(x, p)]));
+    MapNetwork.set({ running: { id: runActor || "", ids: activeAgents(p), states, lastAgentId: postActor || "", paused: !!r?.paused, phase: r?.phase || "", state: runStateOf(p) }, ops: officeMark(officeOps()), agents: team, links: nodeLinks(), selected: profileDismissed() ? "" : ui.selectedId, follow: ui.follow, handoffMode: ui.view === "handoffs", paused: ["home", "projects", "squads"].includes(ui.view), cityShape: state.settings.cityShape, mapQuality: state.settings.mapQuality, motion: state.settings.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches });
     updateStorage();
     roomChrome();
   }
@@ -16704,24 +16728,25 @@ vFcT = position.y + 0.5;
       $("#rightHud").innerHTML = `<div class="section-cap"><span>${E(t("hud.agentStudio"))}</span></div><p class="agent-description">${E(t("hud.noAgentDesc"))}</p><button class="primary-action" data-action="agent-new">${E(t("hud.createAgent"))} ${icon("plus")}</button>`;
       return;
     }
-    const busy = activeAgent() === a.id, f = activeFeature(), assigned = p.features.filter((f2) => f2.route.includes(a.id) && f2.status !== "done"), cs = currentSprint(p), hasPlan = (cs ? sprintFeatures(cs, p) : p.features).some((f2) => ["ready", "blocked"].includes(f2.status));
-    const ast = agentRunState(a, p, f), secs = Math.max(1, Math.floor(silentDurationMs(runner?.lastActivityAt) / 1e3)), orph = !runner ? orphanOf(p) : null;
-    const stateText = ast === "disconnected" ? t("hud.stateDisconnected") : ast === "unknown" ? t("hud.stateUnknown", { secs }) : ast === "error" ? t("hud.stateError") : ast === "waiting" ? runner?.phase === "awaiting" && a.id === p.commanderId ? t("hud.stateAwaiting") : runner?.paused ? t(runner.inFlight ? "hud.statePausing" : "hud.statePaused") : busy ? t("hud.stateWaitingCall") : t("hud.stateQueued") : ast === "working" ? runner?.phase === "planning" && a.id === p.commanderId ? t("hud.statePlanning") : t(liveMode() ? "hud.stateLive" : "hud.stateDemo") : ast === "done" ? t("hud.stateDone") : t("hud.stateReady");
+    const r = runnerOf(p), fs = activeFeatures(p), f = fs.find((x) => x.currentAgentId === a.id) || activeFeature(), busy = !!f && f.currentAgentId === a.id, assigned = p.features.filter((f2) => f2.route.includes(a.id) && f2.status !== "done"), cs = currentSprint(p), hasPlan = (cs ? sprintFeatures(cs, p) : p.features).some((f2) => ["ready", "blocked"].includes(f2.status));
+    const st = Array.isArray(r?.active) ? r.active.find((s) => s.agentId === a.id) : null;
+    const ast = agentRunState(a, p), secs = Math.max(1, Math.floor(silentDurationMs(st?.lastActivityAt ?? r?.lastActivityAt) / 1e3)), orph = !r ? orphanOf(p) : null;
+    const stateText = ast === "disconnected" ? t("hud.stateDisconnected") : ast === "unknown" ? t("hud.stateUnknown", { secs }) : ast === "error" ? t("hud.stateError") : ast === "waiting" ? r?.phase === "awaiting" && a.id === p.commanderId ? t("hud.stateAwaiting") : r?.paused ? t(r.inFlight ? "hud.statePausing" : "hud.statePaused") : busy ? t("hud.stateWaitingCall") : t("hud.stateQueued") : ast === "working" ? r?.phase === "planning" && a.id === p.commanderId ? t("hud.statePlanning") : t(liveMode() ? "hud.stateLive" : "hud.stateDemo") : ast === "done" ? t("hud.stateDone") : t("hud.stateReady");
     $("#rightHud").innerHTML = `<div class="section-cap"><span>${E(t("hud.agentProfile"))}</span><button class="icon-button small" data-action="agent-edit" data-id="${E(a.id)}" aria-label="${E(t("hud.editAgentAria"))}">${icon("edit")}</button></div><div class="identity"><div class="identity-portrait"><img src="${portrait(a)}" alt="${E(t("hud.portraitAlt", { name: a.name }))}"></div><div class="grow"><div class="identity-name">${E(a.name)}</div><span class="identity-role">${E(roleLabel(a))}</span><div class="identity-id">${roleShort(a)} // ${pad(state.agents.indexOf(a) + 1)} / AGENT</div></div></div><p class="agent-description">${E(a.description)}</p><dl>${(() => {
       const x = agentEffort(a), g = !!runtime().model;
       return `<div class="data-pair"><dt>${E(t("hud.modelLabel"))}</dt><dd>CLAUDE / ${E(modelLabel(x.model || a.model))}${g ? ` · ${E(t("common.globalUpper"))}` : ""}</dd></div><div class="data-pair"><dt>${E(t("hud.effortLabel"))}</dt><dd>${x.source === "none" ? "N/A" : x.effort ? E(x.effort.toUpperCase()) + (x.source === "global" ? ` · ${E(t("common.globalUpper"))}` : "") : E(t("common.defaultUpper"))}</dd></div>`;
-    })()}<div class="data-pair ${ast !== "idle" ? `active state-${ast}` : ""}" data-state="${ast}"><dt>${E(t("hud.stateLabel"))}</dt><dd>${E(stateText)}</dd></div><div class="data-pair"><dt>${E(t("hud.assignedLabel"))}</dt><dd>${pad(assigned.length)}</dd></div><div class="data-pair"><dt>${E(t("hud.stageLabel"))}</dt><dd>${E(stageLabel(a.productionStage).toUpperCase())}</dd></div></dl><div class="tool-tags">${a.tools.map((tool) => `<span class="tag">${E(tool.toUpperCase())}</span>`).join("")}</div><div class="profile-actions"><button class="action-text" data-action="squad-studio">${icon("squad")} SQUADS</button><button class="action-text" data-action="spawn" data-id="${E(a.id)}" title="${E(t("hud.spawnTip", { mode: liveMode() ? " (claude -p)" : " (demo)" }))}" aria-label="${E(t("hud.spawnAria"))}">${icon("play")}</button></div><section class="mission-block"><div class="between"><div class="eyebrow">${E(t(busy ? "hud.currentMission" : "hud.nextAssignment"))}</div><button class="icon-button small" data-action="features" aria-label="${E(t("hud.viewAllFeaturesAria"))}">${icon("board")}</button></div>${busy ? `<h3 class="mission-title">${E(f.key)} / ${E(f.title)}</h3><div class="mission-sub">${E(t("hud.stepOf", { step: f.step + 1, total: f.route.length }))} <span class="cyan">//</span> ${liveMode() ? "CLAUDE -P" : E(t("hud.simulation"))}</div>` : assigned.length ? `<h3 class="mission-title">${E(assigned[0].key)} / ${E(assigned[0].title)}</h3><div class="mission-sub">${E(statusLabel(assigned[0].status).toUpperCase())} // ${E(assigned[0].priority)}</div>` : `<div class="mission-empty">${icon("clock")}${t("hud.awaitingDist")}</div>`}</section>${orph ? `${orph.kind !== "plan" ? `<button class="secondary-action run-active" data-action="run-reattach">${E(t("orphan.reattachUpper"))} ${icon("radio")}</button>` : ""}<button class="secondary-action" data-action="run-cancel-orphan">${E(t("orphan.cancelUpper"))} ${icon("stop")}</button>` : ""}<button class="primary-action" data-action="distribute" ${runner ? "disabled" : ""}>${E(t("hud.distribute"))} ${icon("flow")}</button><button class="secondary-action ${runner ? "run-active" : ""}" data-action="run">${runner ? E(runControl().label.toUpperCase()) : `${E(t(hasPlan ? "hud.startSprint" : "hud.planSprint"))} ${E((cs?.name || "sprint").toUpperCase())} / ${liveMode() ? "CLAUDE" : "DEMO"}`} ${icon(runner ? runControl().icon : "play")}</button>${runner ? `<button class="secondary-action" data-action="stop">${E(t(liveMode() ? "hud.stopLive" : "hud.stopDemo"))} ${icon("stop")}</button>` : ""}${runner || roomOf().messages.length ? `<button class="secondary-action" data-action="room">${E(t("hud.opsChat"))} ${icon("chat")}</button>` : ""}${ui.consoles.length ? `<button class="secondary-action" data-action="console">${E(t("hud.liveConsole"))} ${icon("terminal")}</button>` : ""}${liveMode() ? "" : `<div class="demo-note">${E(t("hud.demoNote"))}</div>`}`;
+    })()}<div class="data-pair ${ast !== "idle" ? `active state-${ast}` : ""}" data-state="${ast}"><dt>${E(t("hud.stateLabel"))}</dt><dd>${E(stateText)}</dd></div><div class="data-pair"><dt>${E(t("hud.assignedLabel"))}</dt><dd>${pad(assigned.length)}</dd></div><div class="data-pair"><dt>${E(t("hud.stageLabel"))}</dt><dd>${E(stageLabel(a.productionStage).toUpperCase())}</dd></div></dl><div class="tool-tags">${a.tools.map((tool) => `<span class="tag">${E(tool.toUpperCase())}</span>`).join("")}</div><div class="profile-actions"><button class="action-text" data-action="squad-studio">${icon("squad")} SQUADS</button><button class="action-text" data-action="spawn" data-id="${E(a.id)}" title="${E(t("hud.spawnTip", { mode: liveMode() ? " (claude -p)" : " (demo)" }))}" aria-label="${E(t("hud.spawnAria"))}">${icon("play")}</button></div><section class="mission-block"><div class="between"><div class="eyebrow">${E(t(busy ? "hud.currentMission" : "hud.nextAssignment"))}</div><button class="icon-button small" data-action="features" aria-label="${E(t("hud.viewAllFeaturesAria"))}">${icon("board")}</button></div>${busy ? `<h3 class="mission-title">${E(f.key)} / ${E(f.title)}</h3><div class="mission-sub">${E(t("hud.stepOf", { step: f.step + 1, total: f.route.length }))} <span class="cyan">//</span> ${liveMode() ? "CLAUDE -P" : E(t("hud.simulation"))}</div>` : assigned.length ? `<h3 class="mission-title">${E(assigned[0].key)} / ${E(assigned[0].title)}</h3><div class="mission-sub">${E(statusLabel(assigned[0].status).toUpperCase())} // ${E(assigned[0].priority)}</div>` : `<div class="mission-empty">${icon("clock")}${t("hud.awaitingDist")}</div>`}</section>${orph ? `${orph.kind !== "plan" ? `<button class="secondary-action run-active" data-action="run-reattach">${E(t("orphan.reattachUpper"))} ${icon("radio")}</button>` : ""}<button class="secondary-action" data-action="run-cancel-orphan">${E(t("orphan.cancelUpper"))} ${icon("stop")}</button>` : ""}<button class="primary-action" data-action="distribute" ${r ? "disabled" : ""}>${E(t("hud.distribute"))} ${icon("flow")}</button><button class="secondary-action ${r ? "run-active" : ""}" data-action="run">${r ? E(runControl(r).label.toUpperCase()) : `${E(t(hasPlan ? "hud.startSprint" : "hud.planSprint"))} ${E((cs?.name || "sprint").toUpperCase())} / ${liveMode() ? "CLAUDE" : "DEMO"}`} ${icon(r ? runControl(r).icon : "play")}</button>${r ? `<button class="secondary-action" data-action="stop">${E(t(liveMode() ? "hud.stopLive" : "hud.stopDemo"))} ${icon("stop")}</button>` : ""}${r || roomOf().messages.length ? `<button class="secondary-action" data-action="room">${E(t("hud.opsChat"))} ${icon("chat")}</button>` : ""}${ui.consoles.length ? `<button class="secondary-action" data-action="console">${E(t("hud.liveConsole"))} ${icon("terminal")}</button>` : ""}${liveMode() ? "" : `<div class="demo-note">${E(t("hud.demoNote"))}</div>`}`;
     if (ui.view === "handoffs" && a) {
       const primary = $("#rightHud .primary-action");
-      if (primary) primary.insertAdjacentHTML("beforebegin", `<button class="secondary-action" data-action="handoff-new" ${runner ? "disabled" : ""}>${E(t("hud.configHandoff"))} ${icon("flow")}</button><button class="secondary-action" data-action="handoff-history">${E(t("hud.handoffHistory", { count: pad(p.handoffs.length) }))} ${icon("clock")}</button>`);
+      if (primary) primary.insertAdjacentHTML("beforebegin", `<button class="secondary-action" data-action="handoff-new" ${r ? "disabled" : ""}>${E(t("hud.configHandoff"))} ${icon("flow")}</button><button class="secondary-action" data-action="handoff-history">${E(t("hud.handoffHistory", { count: pad(p.handoffs.length) }))} ${icon("clock")}</button>`);
     }
   }
   var nodeStateTag = (st) => st === "working" ? runTag() : st === "waiting" ? t("hud.nodeWaiting") : st === "unknown" ? t("hud.nodeUnknown") : st === "disconnected" ? t("hud.nodeDisconnected") : st === "error" ? t("hud.nodeError") : st === "done" ? t("hud.nodeDone") : "READY";
   function renderNodes(team) {
-    const office = state.settings.squadView === "office", p = project(), af = activeFeature(), f = office ? af : null;
+    const office = state.settings.squadView === "office", p = project(), fs = activeFeatures(p), activeSet = new Set(activeAgents(p)), hasDelivered = (aid) => office && fs.some((x) => deliveredIn(x, aid));
     $("#mapNodes").innerHTML = team.map((a, i) => {
-      const ast = agentRunState(a, p, af);
-      return `<button class="map-node ${isShownSelected(a.id) ? "selected" : ""} ${activeAgent() === a.id ? "running" : ""}${ast !== "idle" ? ` state-${ast}` : ""}${deliveredIn(f, a.id) ? " delivered" : ""}" data-action="select-agent" data-id="${E(a.id)}" data-node="${E(a.id)}" data-state="${ast}" aria-label="${E(a.name)}, ${E(roleLabel(a))}" title="${E(t("hud.nodeTip", { name: a.name }))}"><span class="node-diamond"></span><span class="node-icon">${icon(agentIcon(a))}</span>${deliveredIn(f, a.id) ? `<span class="node-check" title="${E(t("hud.deliveredTip"))}">${icon("check")}</span>` : ""}<span class="node-index">N.${pad(i + 1)}</span><span class="node-caption"><strong>${E(a.name)}</strong><small>${E(isShownSelected(a.id) ? roleLabel(a) : roleShort(a) + " / " + nodeStateTag(ast))}</small></span></button>`;
+      const ast = agentRunState(a, p), del = hasDelivered(a.id);
+      return `<button class="map-node ${isShownSelected(a.id) ? "selected" : ""} ${activeSet.has(a.id) ? "running" : ""}${ast !== "idle" ? ` state-${ast}` : ""}${del ? " delivered" : ""}" data-action="select-agent" data-id="${E(a.id)}" data-node="${E(a.id)}" data-state="${ast}" aria-label="${E(a.name)}, ${E(roleLabel(a))}" title="${E(t("hud.nodeTip", { name: a.name }))}"><span class="node-diamond"></span><span class="node-icon">${icon(agentIcon(a))}</span>${del ? `<span class="node-check" title="${E(t("hud.deliveredTip"))}">${icon("check")}</span>` : ""}<span class="node-index">N.${pad(i + 1)}</span><span class="node-caption"><strong>${E(a.name)}</strong><small>${E(isShownSelected(a.id) ? roleLabel(a) : roleShort(a) + " / " + nodeStateTag(ast))}</small></span></button>`;
     }).join("") + (office ? team.map(agentCardHTML).join("") : "") + nodeActionsHTML(team);
   }
   function nodeActionsHTML(team) {
@@ -16732,7 +16757,7 @@ vFcT = position.y + 0.5;
     return `<div class="node-actions${pop ? " pop" : ""}" data-pin="${id2}"><button type="button" class="node-bubble chat" data-action="agent-chat" data-id="${id2}" title="${E(t("hud.bubbleChatTitle", { name }))}" aria-label="${E(t("hud.bubbleChatTitle", { name }))}">${icon("phone")}<span>${E(t("hud.bubbleChat"))}</span></button><button type="button" class="node-bubble move" data-action="agent-move" data-id="${id2}" title="${E(t("hud.bubbleMoveTitle", { name }))}" aria-label="${E(t("hud.bubbleMoveTitle", { name }))}">${icon("move")}<span>${E(t("hud.bubbleMove"))}</span></button><button type="button" class="node-bubble edit" data-action="agent-edit" data-id="${id2}" title="${E(t("hud.bubbleEditTitle", { name }))}" aria-label="${E(t("hud.bubbleEditTitle", { name }))}">${icon("edit")}<span>${E(t("hud.bubbleEdit"))}</span></button></div>`;
   }
   function agentCardHTML(a) {
-    const sel = isShownSelected(a.id), run = activeAgent() === a.id, ast = agentRunState(a), dot = ["working", "waiting", "unknown", "disconnected", "error"].includes(ast);
+    const sel = isShownSelected(a.id), run = activeAgents().includes(a.id), ast = agentRunState(a), dot = ["working", "waiting", "unknown", "disconnected", "error"].includes(ast);
     return `<span class="card-leader ${sel ? "selected" : ""}" data-leader="${E(a.id)}"></span><button class="agent-card ${sel ? "selected" : ""} ${run ? "running" : ""}${ast !== "idle" ? ` state-${ast}` : ""}" data-action="select-agent" data-id="${E(a.id)}" data-card="${E(a.id)}" data-state="${ast}" aria-label="${E(a.name)}, ${E(roleLabel(a))}" title="${E(t("hud.nodeTip", { name: a.name }))}"><img src="${portrait(a)}" alt=""><span class="agent-card-text"><strong>${E(a.name)}</strong><small>${E(roleLabel(a))}</small></span>${dot ? '<i class="dot"></i>' : ""}</button>`;
   }
   function renderFooter(p) {
@@ -17025,10 +17050,11 @@ vFcT = position.y + 0.5;
     goView("projects");
   }
   function switchProject(projectId, stay = false) {
-    if (runner) return toast(t("ops.switchGuard"), "error");
+    if (runner && !runner.server) return toast(t("ops.switchGuard"), "error");
     const p = state.projects.find((p2) => p2.id === projectId);
     if (!p) return;
     state.projectId = p.id;
+    syncActiveProjectRunner();
     ui.selectedId = p.commanderId || p.agentIds[0];
     ui.opsNew = null;
     if (!stay) ui.view = "network";
@@ -17038,14 +17064,17 @@ vFcT = position.y + 0.5;
     if (!stay) MapNetwork.home();
   }
   function openProjectEditor(projectId) {
-    if (!guardMutation()) return;
     if (projectId) {
       if (projectId !== state.projectId) {
-        if (runner) return toast(t("ops.switchGuard"), "error");
+        if (runner && !runner.server) return toast(t("ops.switchGuard"), "error");
         switchProject(projectId, true);
       }
+      if (runnerOf()) return toast(t("disk.guardRunning"), "error");
       ui.opsNew = null;
-    } else return openOpNew();
+    } else {
+      if (!guardMutation()) return;
+      return openOpNew();
+    }
     if (ui.modal) closeModal();
     ui.view = "projects";
     render();
@@ -17659,7 +17688,7 @@ vFcT = position.y + 0.5;
     v === "network" ? openSquadView() : goView(v);
   }
   function openSquadView() {
-    if (state.projects.length < 2 || runner) return goView("network");
+    if (state.projects.length < 2 || runner && !runner.server) return goView("network");
     showModal(t("home.pickSquadTitle"), t("home.pickSquadSub"), `<p class="op-new-ask">${E(t("home.pickSquadAsk"))}</p><div class="op-pick-list">${state.projects.map((x) => {
       const on = x.id === state.projectId;
       return `<button type="button" class="ops-item ${on ? "active" : ""}" data-action="squad-view-op" data-id="${E(x.id)}" aria-pressed="${on}"><span class="between"><span class="eyebrow">${E(x.code)}</span>${on ? `<span class="tag accent">${E(t("home.activeTag"))}</span>` : ""}</span><strong>${E(x.name)}</strong><small>${E(squadById(x.squadId)?.name || t("home.noSquad"))} · ${E(t("home.agentsCount", { count: x.agentIds.length }))}</small><span class="mini-faces">${x.agentIds.map(agentById).filter(Boolean).slice(0, 8).map((a) => `<img src="${portrait(a)}" alt="" title="${E(a.name)}">`).join("")}</span></button>`;
@@ -17677,11 +17706,11 @@ vFcT = position.y + 0.5;
     return `<article class="home-project ${active ? "current" : ""}"><div class="between"><span class="eyebrow">${E(p.code)}</span>${active ? `<span class="tag accent">${E(t("home.activeTag"))}</span>` : ""}</div><h3>${E(p.name)}</h3><p>${p.briefing.trim() ? E(p.briefing.slice(0, 110)) : `<em class="muted">${E(t("home.briefingPending"))}</em>`}</p><div class="home-progress"><div class="progress-rail"><span style="width:${percent}%"></span></div><strong>${percent}%</strong></div><dl class="home-stats">${stats.map(([label, n, attn]) => `<div class="${n && attn ? "attention" : ""}"><dt>${E(label)}</dt><dd>${pad(n)}</dd></div>`).join("")}</dl><div class="between home-project-foot"><div class="mini-faces">${p.agentIds.map(agentById).filter(Boolean).slice(0, 6).map((a) => `<img src="${portrait(a)}" alt="${E(a.name)}" title="${E(a.name)}">`).join("")}</div><div class="flex"><button class="btn sm ${active ? "white" : ""}" data-action="home-open-project" data-id="${E(p.id)}">${icon("arrow")}${E(t("home.openProject"))}</button><button class="btn sm" data-action="home-open-teams" data-id="${E(p.id)}" title="${E(t("home.openTeamsTip"))}">${icon("video")}${E(t("home.openTeams"))}</button></div></div></article>`;
   }
   function homeRunHTML() {
-    const p = project(), rst = runStateOf(p);
-    if (!runner) {
+    const p = project(), r = runnerOf(p), rst = runStateOf(p);
+    if (!r) {
       const cs = currentSprint(p), fs = cs ? sprintFeatures(cs, p) : [], ready = fs.some((f2) => f2.status === "ready" && f2.route.length && depsReady(f2, p)), plan = !ready && fs.some((f2) => f2.status === "backlog"), name = cs?.name || "sprint";
       const cta = `<button class="btn ${ready ? "primary" : "ghost"} sm" data-action="${ready || plan ? "run" : "features"}">${icon(ready ? "play" : plan ? "flow" : "layers")}${ready ? `${E(t(liveMode() ? "home.runLivePrefix" : "home.runDemoPrefix"))} ${E(name)}` : plan ? `${E(t("home.planPrefix"))} ${E(name)}` : E(t("home.viewSprints"))}</button>`;
-      const orph = orphanOf(p), last = orph || (ui.lastRun?.projectId === p.id ? ui.lastRun : null);
+      const orph = orphanOf(p), last = orph || lastRunOf(p);
       if (last && ["error", "disconnected", "done"].includes(last.state)) {
         const la = agentById(last.agentId), lf = featureById(last.featureId), stLbl = t(last.state === "error" ? "home.stateError" : last.state === "disconnected" ? "home.stateDisconnected" : "home.stateDone");
         const orphBtns = orph ? `${orph.kind !== "plan" ? `<button class="btn primary sm" data-action="run-reattach">${icon("radio")}${E(t("orphan.reattachBtn"))}</button>` : ""}<button class="btn ghost sm" data-action="run-cancel-orphan">${icon("stop")}${E(t("orphan.cancelBtn"))}</button>` : "";
@@ -17689,21 +17718,22 @@ vFcT = position.y + 0.5;
       }
       return `<div class="home-run idle state-${rst}" data-state="${rst}">${icon("clock")}<div class="grow"><strong>${E(t("home.noRun"))}</strong><span>${E(p.name)} / ${E(name)}: ${E(t(ready ? "home.runReady" : plan ? "home.runPlan" : fs.length && fs.every((f2) => f2.status === "done") ? "home.runAllDone" : "home.runWaiting"))}</span></div>${cta}</div>`;
     }
-    const f = activeFeature(), a = agentById(f?.currentAgentId || (runner.phase === "planning" || runner.phase === "awaiting" ? p.commanderId : "")), secs = Math.max(1, Math.floor(silentDurationMs(runner.lastActivityAt) / 1e3));
-    const state_ = rst === "disconnected" ? t("home.stateDisconnected") : rst === "unknown" ? t("home.stateUnknown", { secs }) : t(runner.phase === "planning" ? "home.statePlanning" : runner.phase === "awaiting" ? "home.stateAwaiting" : runner.paused ? runner.inFlight ? "home.statePausing" : "home.statePaused" : runner.inFlight || !liveMode() ? "home.stateRunning" : "home.statePreparing");
-    return `<div class="home-run live state-${rst}" data-state="${rst}">${a ? `<img src="${portrait(a)}" alt="">` : icon("radio")}<div class="grow"><span class="eyebrow">${E(state_)} / ${sprintById(runner.sprintId) ? E(sprintById(runner.sprintId).name.toUpperCase()) + " / " : ""}${liveMode() ? "CLAUDE CODE" : "DEMO"}</span><strong>${f ? `${E(f.key)} / ${E(f.title)}` : E(t(runner.phase === "planning" ? "home.livePlanningMsg" : runner.phase === "awaiting" ? "home.liveAwaitingMsg" : "home.liveSelectingMsg"))}</strong><span>${a && f ? `${E(a.name)} / ${E(roleLabel(a))} / ${E(t("home.stepOfLower", { step: f.step + 1, total: f.route.length }))}` : E(p.name)}</span></div><div class="flex wrap"><button class="btn ghost sm" data-action="room">${icon("chat")}${E(t("home.chatBtn"))}</button>${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}<button class="btn sm" data-action="run">${icon(runControl().icon)}${E(runControl().label)}</button><button class="btn danger sm" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button></div></div>`;
+    const afs = activeFeatures(p), f = afs[0] || null, a = agentById(f?.currentAgentId || (r.phase === "planning" || r.phase === "awaiting" ? p.commanderId : "")), secs = Math.max(1, Math.floor(silentDurationMs(r.lastActivityAt) / 1e3));
+    const state_ = rst === "disconnected" ? t("home.stateDisconnected") : rst === "unknown" ? t("home.stateUnknown", { secs }) : t(r.phase === "planning" ? "home.statePlanning" : r.phase === "awaiting" ? "home.stateAwaiting" : r.paused ? r.inFlight ? "home.statePausing" : "home.statePaused" : r.inFlight || !liveMode() ? "home.stateRunning" : "home.statePreparing");
+    const sub = afs.length > 1 ? t("home.parallelMeta", { count: afs.length, items: afs.map((x) => `${x.key} (${agentById(x.currentAgentId)?.name || "?"})`).join(", ") }) : a && f ? `${a.name} / ${roleLabel(a)} / ${t("home.stepOfLower", { step: f.step + 1, total: f.route.length })}` : p.name;
+    return `<div class="home-run live state-${rst}" data-state="${rst}">${a ? `<img src="${portrait(a)}" alt="">` : icon("radio")}<div class="grow"><span class="eyebrow">${E(state_)} / ${sprintById(r.sprintId) ? E(sprintById(r.sprintId).name.toUpperCase()) + " / " : ""}${liveMode() ? "CLAUDE CODE" : "DEMO"}</span><strong>${f ? `${E(f.key)} / ${E(f.title)}${afs.length > 1 ? ` +${afs.length - 1}` : ""}` : E(t(r.phase === "planning" ? "home.livePlanningMsg" : r.phase === "awaiting" ? "home.liveAwaitingMsg" : "home.liveSelectingMsg"))}</strong><span>${E(sub)}</span></div><div class="flex wrap"><button class="btn ghost sm" data-action="room">${icon("chat")}${E(t("home.chatBtn"))}</button>${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}<button class="btn sm" data-action="run">${icon(runControl(r).icon)}${E(runControl(r).label)}</button><button class="btn danger sm" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button></div></div>`;
   }
   var ATTENTION_FILTERS = ["all", "run", "plan", "review"];
   function attentionItems(now = Date.now()) {
-    const items = [], cur = project();
+    const items = [];
     for (const p of state.projects) {
-      const orph = orphanOf(p), lr = ui.lastRun?.projectId === p.id ? ui.lastRun : null, rst = p.id === cur?.id ? runStateOf(p, now) : "idle";
-      const runState = orph ? "disconnected" : lr && ["error", "disconnected"].includes(lr.state) ? lr.state : runner && p.id === cur?.id && rst === "unknown" ? "unknown" : "";
+      const r = runnerOf(p), orph = orphanOf(p), lr = lastRunOf(p), rst = r ? runStateOf(p, now) : "idle";
+      const runState = orph ? "disconnected" : lr && ["error", "disconnected"].includes(lr.state) ? lr.state : r && rst === "unknown" ? "unknown" : "";
       if (runState) {
-        const src = orph || lr || runner, f = p.features.find((x) => x.id === (src?.featureId || activeFeature()?.id));
+        const src = orph || lr || r, f = p.features.find((x) => x.id === (src?.featureId || activeFeatures(p)[0]?.id));
         items.push({ kind: "run", rank: runState === "unknown" ? 2 : 1, state: runState, p, f: f || null, key: f?.key || src?.featureKey || p.code, title: f?.title || src?.label || p.name });
       }
-      if (runner?.phase === "awaiting" && p.id === cur?.id) items.push({ kind: "plan", rank: 0, state: "waiting", p, f: null, key: p.code, title: runner.label || p.name });
+      if (r?.phase === "awaiting") items.push({ kind: "plan", rank: 0, state: "waiting", p, f: null, key: p.code, title: r.label || p.name });
       for (const f of p.features) if (f.status === "review") items.push({ kind: "review", rank: 3, state: "review", p, f, key: f.key, title: f.title });
     }
     return items.sort((a, b) => a.rank - b.rank);
@@ -17718,7 +17748,7 @@ vFcT = position.y + 0.5;
     return chips + items.map(({ kind, state: state2, p, f, key, title }) => {
       const tagLabels = { error: t("home.attnTag.error"), disconnected: t("home.attnTag.disconnected"), unknown: t("home.attnTag.unknown"), waiting: t("home.attnTag.plan"), review: t("home.attnTag.review") }, real = f?.outputs?.some((o) => o.simulated === false), cost = f ? realOutputs(f).reduce((s, o) => s + (o.costUsd || 0), 0) : 0, last = f?.outputs?.at(-1);
       const meta = kind === "review" ? `${E(p.name)} / ${E(agentById(last?.agentId)?.name || t("home.noDelivery"))}${cost ? " / " + money(cost) : ""}` : E(p.name);
-      const dismiss = kind === "run" && state2 !== "unknown" && !orphanOf(p) ? `<button class="icon-button small attn-dismiss" data-action="attn-dismiss" aria-label="${E(t("home.attnDismissAria"))}" title="${E(t("home.attnDismissAria"))}">${icon("close")}</button>` : "";
+      const dismiss = kind === "run" && state2 !== "unknown" && !orphanOf(p) ? `<button class="icon-button small attn-dismiss" data-action="attn-dismiss" data-project="${E(p.id)}" aria-label="${E(t("home.attnDismissAria"))}" title="${E(t("home.attnDismissAria"))}">${icon("close")}</button>` : "";
       return `<div class="attn-row"><button class="home-review attn-item attn-${kind} state-${state2}" data-state="${state2}" data-action="attn-open" data-kind="${kind}" data-project="${E(p.id)}" data-id="${E(f?.id || "")}"><span class="plan-key">${E(key)}</span><span class="grow"><strong>${E(title)}</strong><small>${meta}</small></span><span class="tag ${kind === "review" && real ? "accent" : ""}">${E(tagLabels[state2])}</span>${icon("chevron")}</button>${dismiss}</div>`;
     }).join("");
   }
@@ -17749,7 +17779,7 @@ vFcT = position.y + 0.5;
     const today = (/* @__PURE__ */ new Date()).toLocaleDateString(lang(), { weekday: "long", day: "2-digit", month: "long" });
     root.innerHTML = `<div class="home-inner"><header class="home-head"><div><div class="eyebrow">SQUAD CODE / ${E(today)}</div><h1>${t("home.title")}</h1><p>${t("home.summary", { projects: state.projects.length, agents: state.agents.length, review: review ? t("home.summaryReview", { count: review }) : "" })}</p></div><div class="flex wrap home-actions"><button class="btn ghost" data-action="agent-new">${icon("plus")}${E(t("home.newAgentBtn"))}</button><button class="btn ghost" data-action="project-new">${icon("project")}${E(t("home.newOpBtn"))}</button><button class="btn primary" data-action="view" data-view="network">${icon("arrow")}${E(t("home.openSquadBtn"))}</button></div></header>
 <section class="home-section home-projects-wrap"><div class="home-section-head"><span>${E(t("home.sectionOps"))}</span><span>${pad(state.projects.length)}</span></div><div class="home-projects">${state.projects.map(homeProjectCard).join("")}<button class="home-project new" data-action="project-new">${icon("plus")}<strong>${E(t("home.newOpBtn"))}</strong><small>${E(t("home.newOpCardDesc"))}</small></button></div></section><section class="home-section home-squads-wrap"><div class="home-section-head"><span>${E(t("home.sectionSquads"))}</span><span class="flex">${pad(state.squads.length)}<button class="link-button" data-action="squad-studio">SQUAD STUDIO ${icon("chevron")}</button></span></div><div class="home-squads">${homeSquadsHTML()}</div></section>
-<div class="home-grid"><section class="home-section"><div class="home-section-head"><span>${E(t("home.sectionActiveRun"))}</span>${runner ? '<i class="dot"></i>' : ""}</div>${homeRunHTML()}<div class="home-section-head" style="margin-top:22px"><span>${E(t("home.sectionAttention"))}</span><span>${pad(attentionCount())}</span></div><div class="home-list">${homeAttentionHTML()}</div></section>
+<div class="home-grid"><section class="home-section"><div class="home-section-head"><span>${E(t("home.sectionActiveRun"))}</span>${runnerOf() ? '<i class="dot"></i>' : ""}</div>${homeRunHTML()}<div class="home-section-head" style="margin-top:22px"><span>${E(t("home.sectionAttention"))}</span><span>${pad(attentionCount())}</span></div><div class="home-list">${homeAttentionHTML()}</div></section>
 <section class="home-section"><div class="home-section-head"><span>${E(t("home.sectionActivity"))}</span><button class="link-button" data-action="logs">${E(t("home.viewLogs"))} ${icon("chevron")}</button></div><div class="home-list home-activity-list">${homeActivityHTML()}</div></section></div></div>`;
     root.scrollTop = scroll;
   }
@@ -17760,10 +17790,10 @@ vFcT = position.y + 0.5;
     el.innerHTML = html();
   }
   var PRIORITIES = ["P0", "P1", "P2"];
-  function opsRunBadge(rst) {
+  function opsRunBadge(rst, r = runnerOf()) {
     if (rst === "disconnected") return ["tone-disconnected", t("console.state.disconnected")];
     if (rst === "unknown") {
-      const secs = Math.max(1, Math.floor(silentDurationMs(runner?.lastActivityAt) / 1e3));
+      const secs = Math.max(1, Math.floor(silentDurationMs(r?.lastActivityAt) / 1e3));
       return ["tone-unknown", t("console.state.unknown", { secs })];
     }
     if (rst === "waiting") return ["tone-wait", t("ops.sprintPaused")];
@@ -17776,14 +17806,14 @@ vFcT = position.y + 0.5;
       Object.keys(opsSig).forEach((k) => delete opsSig[k]);
       root.innerHTML = `<div class="home-inner ops-inner"><header class="home-head"><div><div class="eyebrow">SQUAD CODE / WORKSPACE</div><h1>${t("ops.pageTitle")}</h1><p>${E(t("ops.pageSub"))}</p></div><div class="flex wrap home-actions"><button class="btn primary" data-action="project-new">${icon("plus")}${E(t("home.newOpBtn"))}</button></div></header><div class="ops-layout"><aside class="ops-list" id="opsList" aria-label="${E(t("ops.listAria"))}"></aside><div class="ops-main"><div id="opsHeader"></div><section class="ops-section" id="opsBriefing" aria-label="Briefing"></section><section class="ops-section" id="opsFeatures" aria-label="Features"></section></div></div></div>`;
     }
-    const p = project(), creating = !!ui.opsNew, cur = creating ? ui.opsNew : p, rst = runStateOf(p);
+    const p = project(), r = runnerOf(p), creating = !!ui.opsNew, cur = creating ? ui.opsNew : p, rst = runStateOf(p);
     opsBlock("opsList", JSON.stringify([state.projectId, creating, lang(), state.projects.map((x) => [x.id, x.code, x.name, squadById(x.squadId)?.name, x.features.length, x.features.filter((f) => f.status === "done").length])]), () => `<div class="ops-list-head"><span>${E(t("ops.opsCount"))}</span><span>${pad(state.projects.length)}</span></div>${state.projects.map((x) => {
       const done = x.features.filter((f) => f.status === "done").length, on = !creating && x.id === state.projectId;
       return `<button class="ops-item ${on ? "active" : ""}" data-action="ops-select" data-id="${E(x.id)}" aria-pressed="${on}"><span class="between"><span class="eyebrow">${E(x.code)}</span>${x.id === state.projectId ? `<span class="tag accent">${E(t("home.activeTag"))}</span>` : ""}</span><strong>${E(x.name)}</strong><small>${E(squadById(x.squadId)?.name || t("home.noSquad"))} · ${E(t("ops.featuresRatio", { done, total: x.features.length }))}</small><i class="ops-progress"><b style="width:${x.features.length ? Math.round(done / x.features.length * 100) : 0}%"></b></i></button>`;
     }).join("")}<button class="ops-item new ${creating ? "active" : ""}" data-action="project-new">${icon("plus")}<strong>${E(t("ops.newOpUpper"))}</strong></button>`);
-    opsBlock("opsHeader", JSON.stringify([creating, cur.id, cur.code, cur.name, cur.agentIds.length, cur.features.length, !!runner, rst, rst === "unknown" ? Math.floor(silentDurationMs(runner?.lastActivityAt) / 1e3) : 0, lang()]), () => {
-      const [bCls, bLbl] = opsRunBadge(rst);
-      return `<div class="ops-title"><div><span class="eyebrow">${E(cur.code)} / ${E(t(creating ? "ops.newOpUpper" : "ops.activeOpUpper"))}</span><h2>${E(cur.name || t("ops.newOpDefaultName"))}</h2><div class="ops-badges"><span class="tag accent">${E(squadById(cur.squadId)?.name || t("home.noSquad"))}</span><span class="tag">${E(t("home.agentsCount", { count: cur.agentIds.length }))}</span><span class="tag">${cur.features.length} FEATURES</span>${creating ? "" : `<span class="tag">${E(t("ops.folderTag", { folder: cur.folder }))}</span>`}${runner && !creating ? `<span class="tag ${bCls}" data-state="${rst}">${E(bLbl)}</span>` : ""}</div></div>${creating ? "" : `<div class="flex wrap"><button class="btn primary" data-action="ops-open-squad">${icon("squad")}${E(t("ops.openInSquad"))}</button><button class="btn" data-action="project-export" data-id="${E(cur.id)}" title="${E(t("ops.exportTip"))}">${icon("download")}${E(t("ops.exportBtn"))}</button><button class="btn danger" data-action="project-delete" data-id="${E(cur.id)}">${icon("trash")}${E(t("common.delete"))}</button></div>`}</div>`;
+    opsBlock("opsHeader", JSON.stringify([creating, cur.id, cur.code, cur.name, cur.agentIds.length, cur.features.length, !!r, rst, rst === "unknown" ? Math.floor(silentDurationMs(r?.lastActivityAt) / 1e3) : 0, lang()]), () => {
+      const [bCls, bLbl] = opsRunBadge(rst, r);
+      return `<div class="ops-title"><div><span class="eyebrow">${E(cur.code)} / ${E(t(creating ? "ops.newOpUpper" : "ops.activeOpUpper"))}</span><h2>${E(cur.name || t("ops.newOpDefaultName"))}</h2><div class="ops-badges"><span class="tag accent">${E(squadById(cur.squadId)?.name || t("home.noSquad"))}</span><span class="tag">${E(t("home.agentsCount", { count: cur.agentIds.length }))}</span><span class="tag">${cur.features.length} FEATURES</span>${creating ? "" : `<span class="tag">${E(t("ops.folderTag", { folder: cur.folder }))}</span>`}${r && !creating ? `<span class="tag ${bCls}" data-state="${rst}">${E(bLbl)}</span>` : ""}</div></div>${creating ? "" : `<div class="flex wrap"><button class="btn primary" data-action="ops-open-squad">${icon("squad")}${E(t("ops.openInSquad"))}</button><button class="btn" data-action="project-export" data-id="${E(cur.id)}" title="${E(t("ops.exportTip"))}">${icon("download")}${E(t("ops.exportBtn"))}</button><button class="btn danger" data-action="project-delete" data-id="${E(cur.id)}">${icon("trash")}${E(t("common.delete"))}</button></div>`}</div>`;
     });
     opsBlock("opsBriefing", JSON.stringify([creating, cur.id, lang(), creating ? 0 : [p.name, p.briefing, p.squadId, p.vision, p.scopeIn, p.scopeOut, p.glossary, p.architecture, JSON.stringify(p.adrs || [])], state.squads.map((q) => [q.id, q.name, q.commanderId, q.agentIds]), state.agents.map((a) => [a.id, a.name, a.role, a.image.length])]), () => `<div class="ops-section-head"><div><span class="eyebrow">${E(t("ops.briefingSection"))}</span><h3>${E(t("ops.briefingHeading"))}</h3></div>${teamsCtaHTML(docAgents("kickoff", squadById(cur.squadId)))}</div>${projectFormHTML(cur, creating)}<div class="ops-form-actions">${creating ? `<button class="btn" type="button" data-action="ops-cancel-new">${E(t("common.cancel"))}</button>` : ""}<button class="btn primary" type="submit" form="projectForm">${icon("check")}${E(t(creating ? "ops.createOpBtn" : "ops.saveProjectBtn"))}</button></div>`);
     opsBlock("opsFeatures", creating ? "new:" + lang() : "board:" + p.id + ":" + lang(), () => {
@@ -17793,22 +17823,22 @@ vFcT = position.y + 0.5;
     if (!creating) renderOpsFeatures(p);
   }
   function renderOpsFeatures(p) {
-    const cur = currentSprint(p), runSprint = runner ? sprintById(runner.sprintId, p) : null, runLabel = runner ? ["planning", "awaiting"].includes(runner.phase) ? runControl().label : `${runControl().label} ${runner.kind === "feature" ? "feature" : runSprint?.name || t("ops.runOpWord")}` : `${t(liveMode() ? "home.runLivePrefix" : "home.runDemoPrefix")} ${cur?.name || "sprint"}`, view = ui.opsFeatView, gaps = projectGaps(p), rst = runStateOf(p);
-    opsBlock("opsFeaturesHead", JSON.stringify([p.id, !!runner, !!runner?.paused, runner?.phase, rst, roomOf(p).messages.length > 0, runner?.sprintId, runner?.kind, cur?.id, cur?.name, view, liveMode(), gaps, lang()]), () => `<div class="ops-section-head"><div><span class="eyebrow">${E(t("ops.sprintsSection"))}</span><h3>${E(t("ops.featuresHeading"))}</h3></div><div class="flex wrap"><button class="btn" data-action="sprint-new" ${runner ? "disabled" : ""}>${icon("plus")}${E(t("ops.newSprintBtn"))}</button><button class="btn" data-action="feature-new" ${runner ? "disabled" : ""}>${icon("plus")}${E(t("ops.newFeatureBtn"))}</button><button class="btn" data-action="distribute" ${runner ? "disabled" : ""}>${icon("flow")}${E(t("ops.distributeBtn"))}</button><button class="btn primary" data-action="run" title="${runner ? "" : E(t("ops.runSprintTip", { name: cur?.name || "" }))}">${icon(runner ? runControl().icon : "play")}${E(runLabel)}</button>${runner ? `<button class="btn danger" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button>` : ""}${runner || roomOf(p).messages.length ? `<button class="btn ghost" data-action="room">${icon("chat")}${E(t("ops.opsChatBtn"))}</button>` : ""}</div></div>${gaps.length && !runner ? `<div class="notice warning ops-run-gate">${icon("lock")}<span><strong>${E(t("ops.runBlockedTitle"))}</strong> ${E(t("ops.runBlockedBody", { list: gaps.join(", ") }))}</span><button class="btn ghost sm" data-action="briefing">${icon("edit")}${E(t("ops.completeProjectBtn"))}</button></div>` : ""}<div class="ops-feature-tools"><div class="search-box">${icon("search")}<input id="featureSearch" type="search" placeholder="${E(t("ops.searchPlaceholder"))}" value="${E(ui.featureQuery)}" aria-label="${E(t("ops.searchAria"))}"></div><div class="ops-segmented" role="group" aria-label="${E(t("ops.viewModeAria"))}"><button class="${view === "list" ? "active" : ""}" data-action="ops-feat-view" data-view="list" aria-pressed="${view === "list"}">${icon("settings")}${E(t("ops.viewList"))}</button><button class="${view === "board" ? "active" : ""}" data-action="ops-feat-view" data-view="board" aria-pressed="${view === "board"}">${icon("board")}${E(t("ops.viewBoard"))}</button></div></div>`);
+    const r = runnerOf(p), cur = currentSprint(p), runSprint = r ? sprintById(r.sprintId, p) : null, runLabel = r ? ["planning", "awaiting"].includes(r.phase) ? runControl(r).label : `${runControl(r).label} ${r.kind === "feature" ? "feature" : runSprint?.name || t("ops.runOpWord")}` : `${t(liveMode() ? "home.runLivePrefix" : "home.runDemoPrefix")} ${cur?.name || "sprint"}`, view = ui.opsFeatView, gaps = projectGaps(p), rst = runStateOf(p);
+    opsBlock("opsFeaturesHead", JSON.stringify([p.id, !!r, !!r?.paused, r?.phase, rst, roomOf(p).messages.length > 0, r?.sprintId, r?.kind, cur?.id, cur?.name, view, liveMode(), gaps, lang()]), () => `<div class="ops-section-head"><div><span class="eyebrow">${E(t("ops.sprintsSection"))}</span><h3>${E(t("ops.featuresHeading"))}</h3></div><div class="flex wrap"><button class="btn" data-action="sprint-new" ${r ? "disabled" : ""}>${icon("plus")}${E(t("ops.newSprintBtn"))}</button><button class="btn" data-action="feature-new" ${r ? "disabled" : ""}>${icon("plus")}${E(t("ops.newFeatureBtn"))}</button><button class="btn" data-action="distribute" ${r ? "disabled" : ""}>${icon("flow")}${E(t("ops.distributeBtn"))}</button><button class="btn primary" data-action="run" title="${r ? "" : E(t("ops.runSprintTip", { name: cur?.name || "" }))}">${icon(r ? runControl(r).icon : "play")}${E(runLabel)}</button>${r ? `<button class="btn danger" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button>` : ""}${r || roomOf(p).messages.length ? `<button class="btn ghost" data-action="room">${icon("chat")}${E(t("ops.opsChatBtn"))}</button>` : ""}</div></div>${gaps.length && !r ? `<div class="notice warning ops-run-gate">${icon("lock")}<span><strong>${E(t("ops.runBlockedTitle"))}</strong> ${E(t("ops.runBlockedBody", { list: gaps.join(", ") }))}</span><button class="btn ghost sm" data-action="briefing">${icon("edit")}${E(t("ops.completeProjectBtn"))}</button></div>` : ""}<div class="ops-feature-tools"><div class="search-box">${icon("search")}<input id="featureSearch" type="search" placeholder="${E(t("ops.searchPlaceholder"))}" value="${E(ui.featureQuery)}" aria-label="${E(t("ops.searchAria"))}"></div><div class="ops-segmented" role="group" aria-label="${E(t("ops.viewModeAria"))}"><button class="${view === "list" ? "active" : ""}" data-action="ops-feat-view" data-view="list" aria-pressed="${view === "list"}">${icon("settings")}${E(t("ops.viewList"))}</button><button class="${view === "board" ? "active" : ""}" data-action="ops-feat-view" data-view="board" aria-pressed="${view === "board"}">${icon("board")}${E(t("ops.viewBoard"))}</button></div></div>`);
     const plan = ui.opsPlan;
     opsBlock("opsPlan", plan ? JSON.stringify([p.id, plan.valid, plan.total, plan.html.length, plan.scopeLabel || "", lang()]) : "", () => plan ? `<section class="ops-plan"><div class="ops-section-head"><div><span class="eyebrow">${E(t("ops.planEyebrow", { name: plan.commander }))}</span><h3>${E(plan.scopeLabel ? t("ops.planHeadingScope", { scope: plan.scopeLabel }) : t("ops.planHeadingDefault"))}</h3></div><span class="footer-note">${E(t("ops.planComplete", { valid: plan.valid, total: plan.total }))}</span></div>${plan.html}<div class="ops-detail-actions"><button class="btn" data-action="ops-plan-discard">${icon("close")}${E(t("common.discard"))}</button><button class="btn ${plan.scope ? "" : "primary"}" data-action="plan-apply" ${plan.valid ? "" : "disabled"}>${icon("check")}${E(t("ops.planApply"))}</button>${plan.scope ? `<button class="btn primary" data-action="plan-apply" data-run="1" ${plan.valid ? "" : "disabled"}>${icon("play")}${E(t("ops.planApplyRun"))}</button>` : ""}</div></section>` : "");
     const q = ui.featureQuery.toLowerCase(), match = (f2) => !q || `${f2.title} ${f2.key} ${scopeLabel(f2.scope)}`.toLowerCase().includes(q);
-    opsBlock("opsFeatureList", JSON.stringify([p.id, view, q, ui.opsFeature, !!runner, runner?.sprintId, !!runner?.paused, runner?.phase, rst, rst === "unknown" ? Math.floor(silentDurationMs(runner?.lastActivityAt) / 1e3) : 0, runner?.kind, p.sprints.map((s) => [s.id, s.name, s.goal, ui.sprintOpen[s.id]]), p.features.map((f2) => [f2.id, f2.key, f2.title, f2.scope, f2.priority, f2.status, f2.route, f2.dependencies, f2.sprintId]), lang()]), () => {
+    opsBlock("opsFeatureList", JSON.stringify([p.id, view, q, ui.opsFeature, !!r, r?.sprintId, !!r?.paused, r?.phase, rst, rst === "unknown" ? Math.floor(silentDurationMs(r?.lastActivityAt) / 1e3) : 0, r?.kind, p.sprints.map((s) => [s.id, s.name, s.goal, ui.sprintOpen[s.id]]), p.features.map((f2) => [f2.id, f2.key, f2.title, f2.scope, f2.priority, f2.status, f2.route, f2.dependencies, f2.sprintId, f2.branch]), lang()]), () => {
       if (view === "board") return `<div class="kanban ops-kanban">${kanbanHTML()}</div>`;
       const row = (f2, i = 0) => {
         const blocked = f2.status === "blocked" || f2.status === "ready" && !depsReady(f2, p), runTitle = f2.status === "backlog" ? t("ops.featRunBacklogTip") : blocked ? blockedWhy(f2, p) : t("ops.featRunOnlyTip");
-        return `<div class="sprint-node st-${f2.status}" style="--i:${i}"><div class="ops-feature ${ui.opsFeature === f2.id ? "selected" : ""}"${runner || f2.setup ? "" : ` draggable="true" data-feature="${E(f2.id)}"`}><span class="ops-key">${E(f2.key)}</span><button class="grow ops-feature-open" data-action="feature-open" data-id="${E(f2.id)}"><strong>${E(f2.title)}</strong><small>${E(scopeLabel(f2.scope))}${f2.dependencies.length ? E(t("ops.depsCount", { count: f2.dependencies.length })) : ""}</small></button><span class="tag">${E(f2.priority)}</span><span class="ops-status s-${f2.status}">${E(statusLabel(f2.status).toUpperCase())}</span><div class="mini-faces">${f2.route.map(agentById).filter(Boolean).slice(0, 6).map((a) => `<img src="${portrait(a)}" alt="${E(a.name)}" title="${E(a.name)}">`).join("") || `<small class="muted">${E(t("ops.noRoute"))}</small>`}</div>${["backlog", "ready", "blocked"].includes(f2.status) ? `<button class="icon-button small ops-run ${blocked ? "is-blocked" : ""}" data-action="feature-run" data-id="${E(f2.id)}" aria-label="${E(t("ops.runKeyAria", { key: f2.key }))}" title="${E(runTitle)}" ${runner ? "disabled" : ""}>${icon(blocked ? "lock" : "play")}</button>` : ""}<button class="icon-button small" data-action="feature-open" data-id="${E(f2.id)}" aria-label="${E(t("ops.openKeyAria", { key: f2.key }))}" title="${E(t(["done", "review", "running"].includes(f2.status) ? "ops.openReviewTip" : "ops.openEditTip"))}">${icon(["done", "review", "running"].includes(f2.status) ? "eye" : "edit")}</button>${f2.setup ? "" : `<button class="icon-button small" data-action="feature-delete" data-id="${E(f2.id)}" aria-label="${E(t("ops.deleteKeyAria", { key: f2.key }))}" title="${E(t("common.delete"))}" ${runner ? "disabled" : ""}>${icon("trash")}</button>`}</div></div>`;
+        return `<div class="sprint-node st-${f2.status}" style="--i:${i}"><div class="ops-feature ${ui.opsFeature === f2.id ? "selected" : ""}"${r || f2.setup ? "" : ` draggable="true" data-feature="${E(f2.id)}"`}><span class="ops-key">${E(f2.key)}</span><button class="grow ops-feature-open" data-action="feature-open" data-id="${E(f2.id)}"><strong>${E(f2.title)}</strong><small>${E(scopeLabel(f2.scope))}${f2.dependencies.length ? E(t("ops.depsCount", { count: f2.dependencies.length })) : ""}</small></button><span class="tag">${E(f2.priority)}</span><span class="ops-status s-${f2.status}">${E(statusLabel(f2.status).toUpperCase())}</span><div class="mini-faces">${f2.route.map(agentById).filter(Boolean).slice(0, 6).map((a) => `<img src="${portrait(a)}" alt="${E(a.name)}" title="${E(a.name)}">`).join("") || `<small class="muted">${E(t("ops.noRoute"))}</small>`}</div>${["backlog", "ready", "blocked"].includes(f2.status) ? `<button class="icon-button small ops-run ${blocked ? "is-blocked" : ""}" data-action="feature-run" data-id="${E(f2.id)}" aria-label="${E(t("ops.runKeyAria", { key: f2.key }))}" title="${E(runTitle)}" ${r ? "disabled" : ""}>${icon(blocked ? "lock" : "play")}</button>` : ""}<button class="icon-button small" data-action="feature-open" data-id="${E(f2.id)}" aria-label="${E(t("ops.openKeyAria", { key: f2.key }))}" title="${E(t(["done", "review", "running"].includes(f2.status) ? "ops.openReviewTip" : "ops.openEditTip"))}">${icon(["done", "review", "running"].includes(f2.status) ? "eye" : "edit")}</button>${f2.setup ? "" : `<button class="icon-button small" data-action="feature-delete" data-id="${E(f2.id)}" aria-label="${E(t("ops.deleteKeyAria", { key: f2.key }))}" title="${E(t("common.delete"))}" ${r ? "disabled" : ""}>${icon("trash")}</button>`}</div></div>`;
       };
       const sprintHTML = (s) => {
         const fs = sprintFeatures(s, p), shown = fs.filter(match);
         if (q && !shown.length) return "";
-        const done = fs.filter((f2) => f2.status === "done").length, review = fs.filter((f2) => f2.status === "review").length, complete = !!fs.length && done === fs.length, isOpen = !!q || !!ui.sprintOpen[s.id], drawing = isOpen && !q && ui.sprintDraw === s.id, running = !!runner && runner.sprintId === s.id, pct = fs.length ? Math.round(done / fs.length * 100) : 0, [bCls, bLbl] = opsRunBadge(rst);
-        return `<section class="sprint${isOpen ? "" : " collapsed"}${drawing ? " drawing" : ""}${running ? " running" : ""}${complete ? " complete" : ""}" data-sprint="${E(s.id)}"><header class="sprint-head"><button class="sprint-toggle" data-action="sprint-toggle" data-id="${E(s.id)}" aria-expanded="${isOpen}">${sprintCubeSVG()}<span class="fe-chev"></span><span class="sprint-code">${sprintCode(s, p)}</span><span class="sprint-title"><strong>${E(s.name)}</strong>${s.goal ? `<small>${E(s.goal)}</small>` : ""}</span></button><span class="sprint-meta">${running ? `<span class="tag ${bCls}" data-state="${rst}">${E(bLbl)}</span>` : s === cur && !complete && !runner ? `<span class="tag accent">${E(t("ops.sprintCurrent"))}</span>` : ""}${review ? `<span class="tag">${E(t("ops.sprintInReview", { count: pad(review) }))}</span>` : ""}<span class="sprint-count" title="${E(t("ops.sprintCountTip"))}">${pad(done)}/${pad(fs.length)}</span><i class="ops-progress"><b style="width:${pct}%"></b></i></span><span class="sprint-actions">${running ? `<button class="btn sm" data-action="run">${icon(runControl().icon)}${E(runControl().label)}</button>` : `<button class="btn sm ${s === cur && !runner ? "primary" : ""}" data-action="sprint-run" data-id="${E(s.id)}" ${runner || !fs.length || complete ? "disabled" : ""} title="${E(complete ? t("ops.sprintDoneTip") : !fs.length ? t("ops.sprintEmptyTip") : t("ops.sprintRunTip", { name: s.name }))}">${icon("play")}${E(t("ops.sprintRunBtn"))}</button>`}<button class="icon-button small" data-action="feature-new" data-sprint="${E(s.id)}" aria-label="${E(t("ops.newFeatureInSprintAria", { name: s.name }))}" title="${E(t("ops.newFeatureInSprintTip"))}" ${runner ? "disabled" : ""}>${icon("plus")}</button><button class="icon-button small" data-action="sprint-edit" data-id="${E(s.id)}" aria-label="${E(t("ops.editSprintAria", { name: s.name }))}" title="${E(t("ops.editSprintTip"))}" ${runner ? "disabled" : ""}>${icon("edit")}</button><button class="icon-button small" data-action="sprint-delete" data-id="${E(s.id)}" aria-label="${E(t("ops.deleteSprintAria", { name: s.name }))}" title="${E(t(p.sprints.length < 2 ? "ops.deleteSprintMinTip" : "ops.deleteSprintTip"))}" ${runner || p.sprints.length < 2 ? "disabled" : ""}>${icon("trash")}</button></span></header><div class="sprint-body" style="--n:${shown.length}">${shown.map(row).join("") || `<div class="sprint-empty">${E(t(runner ? "ops.sprintEmptyRunning" : "ops.sprintEmptyIdle"))}</div>`}</div></section>`;
+        const done = fs.filter((f2) => f2.status === "done").length, review = fs.filter((f2) => f2.status === "review").length, complete = !!fs.length && done === fs.length, isOpen = !!q || !!ui.sprintOpen[s.id], drawing = isOpen && !q && ui.sprintDraw === s.id, running = !!r && r.sprintId === s.id, pct = fs.length ? Math.round(done / fs.length * 100) : 0, [bCls, bLbl] = opsRunBadge(rst, r);
+        return `<section class="sprint${isOpen ? "" : " collapsed"}${drawing ? " drawing" : ""}${running ? " running" : ""}${complete ? " complete" : ""}" data-sprint="${E(s.id)}"><header class="sprint-head"><button class="sprint-toggle" data-action="sprint-toggle" data-id="${E(s.id)}" aria-expanded="${isOpen}">${sprintCubeSVG()}<span class="fe-chev"></span><span class="sprint-code">${sprintCode(s, p)}</span><span class="sprint-title"><strong>${E(s.name)}</strong>${s.goal ? `<small>${E(s.goal)}</small>` : ""}</span></button><span class="sprint-meta">${running ? `<span class="tag ${bCls}" data-state="${rst}">${E(bLbl)}</span>` : s === cur && !complete && !r ? `<span class="tag accent">${E(t("ops.sprintCurrent"))}</span>` : ""}${review ? `<span class="tag">${E(t("ops.sprintInReview", { count: pad(review) }))}</span>` : ""}<span class="sprint-count" title="${E(t("ops.sprintCountTip"))}">${pad(done)}/${pad(fs.length)}</span><i class="ops-progress"><b style="width:${pct}%"></b></i></span><span class="sprint-actions">${running ? `<button class="btn sm" data-action="run">${icon(runControl(r).icon)}${E(runControl(r).label)}</button>` : `<button class="btn sm ${s === cur && !r ? "primary" : ""}" data-action="sprint-run" data-id="${E(s.id)}" ${r || !fs.length || complete ? "disabled" : ""} title="${E(complete ? t("ops.sprintDoneTip") : !fs.length ? t("ops.sprintEmptyTip") : t("ops.sprintRunTip", { name: s.name }))}">${icon("play")}${E(t("ops.sprintRunBtn"))}</button>`}<button class="icon-button small" data-action="feature-new" data-sprint="${E(s.id)}" aria-label="${E(t("ops.newFeatureInSprintAria", { name: s.name }))}" title="${E(t("ops.newFeatureInSprintTip"))}" ${r ? "disabled" : ""}>${icon("plus")}</button><button class="icon-button small" data-action="sprint-edit" data-id="${E(s.id)}" aria-label="${E(t("ops.editSprintAria", { name: s.name }))}" title="${E(t("ops.editSprintTip"))}" ${r ? "disabled" : ""}>${icon("edit")}</button><button class="icon-button small" data-action="sprint-delete" data-id="${E(s.id)}" aria-label="${E(t("ops.deleteSprintAria", { name: s.name }))}" title="${E(t(p.sprints.length < 2 ? "ops.deleteSprintMinTip" : "ops.deleteSprintTip"))}" ${r || p.sprints.length < 2 ? "disabled" : ""}>${icon("trash")}</button></span></header><div class="sprint-body" style="--n:${shown.length}">${shown.map(row).join("") || `<div class="sprint-empty">${E(t(r ? "ops.sprintEmptyRunning" : "ops.sprintEmptyIdle"))}</div>`}</div></section>`;
       };
       const html = p.sprints.map(sprintHTML).join("");
       return `<div class="ops-sprints">${html || `<div class="mission-empty">${E(t(q ? "ops.noSearchResults" : "ops.noSprints"))}</div>`}</div>`;
@@ -17820,19 +17850,20 @@ vFcT = position.y + 0.5;
     }
     const body = $("#opsFeatBody");
     if (body) body.classList.toggle("with-detail", !!key);
-    opsBlock("opsFeatureDetail", !key ? "" : JSON.stringify(["review", key, f.status, f.outputs.length, lang()]), () => {
+    opsBlock("opsFeatureDetail", !key ? "" : JSON.stringify(["review", key, f.status, f.outputs.length, f.branch, f.mergeConflict, lang()]), () => {
       if (!key) return "";
       return `<div class="ops-detail-head"><div><span class="eyebrow">${E(project().code)} / ${E(f.key)}</span><h3>${E(t("review.heading"))}</h3></div><button class="icon-button small" data-action="ops-feature-close" aria-label="${E(t("review.closeDetailAria"))}">${icon("close")}</button></div>` + reviewHTML(f);
     });
   }
   function homeSwitch(projectId) {
     if (projectId === state.projectId) return true;
-    if (runner) {
+    if (runner && !runner.server) {
       toast(t("ops.switchGuard"), "error");
       return false;
     }
     if (!state.projects.some((p) => p.id === projectId)) return false;
     state.projectId = projectId;
+    syncActiveProjectRunner();
     ui.selectedId = project().commanderId || project().agentIds[0];
     save2();
     return true;
@@ -19867,14 +19898,16 @@ ${liveMode() ? `<div class="fe-compose"><div class="fe-pill"><textarea id="feCha
     await agentChatAct(c, a, opt, arg);
   }
   function operationStatusMD(p) {
-    const n = (s) => p.features.filter((f) => f.status === s).length, total = p.features.length, pct = total ? Math.round(n("done") / total * 100) : 0, who = agentById(activeAgent()), cur = activeFeature();
+    const n = (s) => p.features.filter((f) => f.status === s).length, total = p.features.length, pct = total ? Math.round(n("done") / total * 100) : 0, r = runnerOf(p), afs = activeFeatures(p), who = agentById(activeAgent(p)), cur = activeFeature(p);
     if (!total) return t("ac.statusEmpty", { name: p.name });
     const counts = ["done", "review", "running", "ready", "blocked", "backlog"].filter((k) => n(k)).map((k) => t(`ac.statusCount.${k}.${n(k) === 1 ? "one" : "many"}`, { n: n(k) }));
     const cs = currentSprint(p), csf = cs ? sprintFeatures(cs, p) : [], next = csf.filter((f) => f.status === "ready" && f.route.length && depsReady(f)).slice(0, 3).map((f) => `${f.key} (${f.title})`);
+    const whoNames = afs.length > 1 ? afs.map((f) => agentById(f.route[f.step])?.name).filter(Boolean).join(", ") : who?.name;
+    const whatKeys = afs.length > 1 ? afs.map((f) => f.key).join(", ") : cur ? cur.key : t("ac.statusCurrentStep");
     return [
       t("ac.statusBody", { name: p.name, pct, totalText: total === 1 ? t("ac.statusTotalOne") : t("ac.statusTotalMany", { n: total }), counts: joinList(counts) }),
       cs ? t("ac.statusSprint", { name: cs.name, done: csf.filter((f) => f.status === "done").length, total: csf.length }) : "",
-      who ? t("ac.statusWorking", { who: who.name, what: cur ? cur.key : t("ac.statusCurrentStep"), paused: runner?.paused ? t("ac.statusPausedSuffix") : "" }) : runner ? t("ac.statusRunning") : t("ac.statusIdle"),
+      whoNames ? t("ac.statusWorking", { who: whoNames, what: whatKeys, paused: r?.paused ? t("ac.statusPausedSuffix") : "" }) : r ? t("ac.statusRunning") : t("ac.statusIdle"),
       next.length ? next.length === 1 ? t("ac.statusNextOne", { next: next[0] }) : t("ac.statusNextMany", { next: joinList(next) }) : ""
     ].filter(Boolean).join(" ");
   }
@@ -19964,7 +19997,7 @@ ${acClip(x.content, 900) || t("ac.adrNoContent")}`, { options: [{ id: "adr-open"
         if (!p.briefing.trim()) return say(t("ac.distNeedBrief"), { options: [{ id: "open-briefing", label: t("ac.openBriefingOpt") }] });
         return go(t("ac.distOpening"), () => openDistribution());
       case "run": {
-        if (runner) return say(t("ac.runAlready"));
+        if (runnerOf(p)) return say(t("ac.runAlready"));
         {
           const miss = projectGaps(p);
           if (miss.length) return say(t("ac.runIncomplete", { list: miss.join(", ") }), { options: [{ id: "open-briefing", label: t("ac.openBriefingOpt") }] });
@@ -20317,11 +20350,11 @@ ${task}` : "",
     if (!f.setup && ROLE_BRIEF_ROLES.has(fam)) return t(`brief.role.${fam}`, { f: tag });
     return t("brief.fallback", { role: roleLabel(a), f: tag });
   }
-  function runControl() {
-    if (!runner) return null;
-    if (runner.phase === "planning") return { icon: "radio", label: t("run.planning"), busy: true };
-    if (runner.phase === "awaiting") return { icon: "check", label: t("run.approvePlan") };
-    return runner.paused ? { icon: "play", label: t("run.resume") } : { icon: "pause", label: t("run.pause") };
+  function runControl(r = runnerOf()) {
+    if (!r) return null;
+    if (r.phase === "planning") return { icon: "radio", label: t("run.planning"), busy: true };
+    if (r.phase === "awaiting") return { icon: "check", label: t("run.approvePlan") };
+    return r.paused ? { icon: "play", label: t("run.resume") } : { icon: "pause", label: t("run.pause") };
   }
   function roomOf(p = project()) {
     var _a, _b, _c;
@@ -20332,16 +20365,63 @@ ${task}` : "",
     const r = { messages: [], seq: 0, typing: null }, saved = bootMemory?.rooms?.[pid];
     if (!saved) return r;
     delete bootMemory.rooms[pid];
+    const liveR = ui.serverRunners?.[pid] || null;
     for (const m of Array.isArray(saved.messages) ? saved.messages : []) {
       if (!m || typeof m.id !== "string" || !/^rm\d+$/.test(m.id)) continue;
-      if (m.kind === "plan" && m.status === "awaiting") m.status = "cancelled";
-      if (m.kind === "call" && m.status === "open") m.status = "cancelled";
-      if (m.live) m.live = false;
+      if (m.kind === "plan" && m.status === "awaiting" && !(liveR && liveR.phase === "awaiting" && liveR.planMsgId === m.id)) m.status = "cancelled";
+      if (m.kind === "call" && m.status === "open" && !(liveR && liveR.phase === "running")) m.status = "cancelled";
+      if (m.live && !(liveR && liveR.phase === "planning")) m.live = false;
       roomOwner.set(m, pid);
       r.messages.push(m);
     }
     r.seq = Math.max(Number(saved.seq) || 0, ...r.messages.map((m) => Number(m.id.slice(2)) || 0));
     return r;
+  }
+  function applyServerRoomEvent({ projectId, seq, upserts = [], removes = [], typing = void 0 }) {
+    const p = state?.projects?.find((x) => x.id === projectId);
+    if (!p) return;
+    const r = roomOf(p);
+    if (Number.isInteger(seq) && seq > r.seq) r.seq = seq;
+    const feed = p === project() ? roomFeedEl() : null, near = feed ? roomNear(feed) : false;
+    let addedCount = 0;
+    for (const rmId of Array.isArray(removes) ? removes : []) {
+      const idx = r.messages.findIndex((x) => x.id === rmId);
+      if (idx >= 0) r.messages.splice(idx, 1);
+      feed?.querySelector(`[data-rid="${rmId}"]`)?.remove();
+    }
+    for (const m of Array.isArray(upserts) ? upserts : []) {
+      if (!m || typeof m.id !== "string") continue;
+      const n = Number(m.id.slice(2)) || 0;
+      if (n > r.seq) r.seq = n;
+      roomOwner.set(m, p.id);
+      const idx = r.messages.findIndex((x) => x.id === m.id);
+      if (idx >= 0) {
+        r.messages[idx] = m;
+        const el = feed?.querySelector(`[data-rid="${m.id}"]`);
+        if (el) el.outerHTML = roomMsgHTML(m);
+      } else {
+        r.messages.push(m);
+        addedCount++;
+        if (r.messages.length > ROOM_MAX) r.messages.splice(0, r.messages.length - ROOM_MAX);
+        if (feed) {
+          feed.querySelector(".room-empty")?.remove();
+          feed.querySelector(".room-typing")?.remove();
+          feed.insertAdjacentHTML("beforeend", roomMsgHTML(m));
+        }
+      }
+    }
+    if (typing !== void 0) r.typing = typing || null;
+    if (feed) {
+      feed.querySelector(".room-typing")?.remove();
+      const tyHTML = roomTypingHTML(r);
+      if (tyHTML) feed.insertAdjacentHTML("beforeend", tyHTML);
+      if (near) feed.scrollTop = feed.scrollHeight;
+    }
+    if (addedCount && ui.opsChat.open && ui.opsChat.min && p === project()) {
+      ui.opsChat.unread += addedCount;
+      opsChatMini();
+    }
+    roomChrome();
   }
   function roomAgentName(id2) {
     const a = agentById(id2);
@@ -20468,8 +20548,9 @@ ${task}` : "",
     return i >= 0 && i <= f.step;
   }
   function hasOpenCallFrom(agentId, p = project()) {
-    if (!runner || !agentId) return false;
-    const from = runner.roomSeq ?? -1, msgs = roomOf(p).messages;
+    const r = runnerOf(p);
+    if (!r || !agentId) return false;
+    const from = r.roomSeq ?? -1, msgs = roomOf(p).messages;
     for (let i = msgs.length - 1; i >= 0; i--) {
       const m = msgs[i], seq = +String(m.id).slice(2) || 0;
       if (seq <= from) break;
@@ -20477,123 +20558,155 @@ ${task}` : "",
     }
     return false;
   }
+  function isAgentCalled(agentId, r) {
+    if (roomCalling.has(agentId)) return true;
+    return Array.isArray(r?.active) && r.active.some((s) => Array.isArray(s.calling) && s.calling.includes(agentId));
+  }
+  function activeStepOfAgent(agentId, r) {
+    return Array.isArray(r?.active) ? r.active.find((s) => s.agentId === agentId) || null : null;
+  }
   function runStateOf(p = project(), now = Date.now()) {
-    if (runner && p?.id === state.projectId) {
-      if (runner.streamState === "disconnected") return "disconnected";
-      if (runner.phase === "awaiting" || runner.paused) return "waiting";
-      if ((runner.runId || runner.planRunId) && (runner.streamState === "unknown" || isStreamSilent(runner.lastActivityAt, now))) return "unknown";
+    const r = runnerOf(p);
+    if (r) {
+      if (r.streamState === "disconnected") return "disconnected";
+      if (r.phase === "awaiting" || r.paused) return "waiting";
+      const hasLiveChild = !!(r.runId || r.planRunId || Array.isArray(r.active) && r.active.some((s) => s.runId));
+      const stepSilent = Array.isArray(r.active) && r.active.some((s) => s.runId && (s.streamState === "unknown" || isStreamSilent(s.lastActivityAt, now)));
+      if (hasLiveChild && (stepSilent || r.streamState === "unknown" || isStreamSilent(r.lastActivityAt, now))) return "unknown";
       return "working";
     }
     if (orphanOf(p)) return "disconnected";
-    if (ui.lastRun && ui.lastRun.projectId === p?.id && RUN_STATES.includes(ui.lastRun.state)) return ui.lastRun.state;
+    const lr = lastRunOf(p);
+    if (lr && RUN_STATES.includes(lr.state)) return lr.state;
     if (p?.features?.some((f) => f.status === "review")) return "waiting";
     if (p?.features?.length && p.features.every((f) => f.status === "done")) return "done";
     return "idle";
   }
-  function agentRunState(a, p = project(), f = activeFeature(), now = Date.now()) {
+  function agentRunState(a, p = project(), f = void 0, now = Date.now()) {
     if (!a) return "idle";
-    if (runner && p?.id === state.projectId) {
-      const disc = runner.streamState === "disconnected";
-      const silent = !!(runner.runId || runner.planRunId) && (runner.streamState === "unknown" || isStreamSilent(runner.lastActivityAt, now));
-      if (a.id === p.commanderId && runner.phase === "planning") return disc ? "disconnected" : silent ? "unknown" : "working";
-      if (a.id === p.commanderId && runner.phase === "awaiting") return "waiting";
-      if (roomCalling.has(a.id)) return disc ? "disconnected" : runner.paused ? "waiting" : silent ? "unknown" : "working";
-      if (f && f.currentAgentId === a.id) {
+    const r = runnerOf(p);
+    if (r) {
+      const disc = r.streamState === "disconnected";
+      const fs = f !== void 0 ? f ? [f] : [] : activeFeatures(p);
+      const af = fs.find((x) => x.currentAgentId === a.id) || null;
+      const st = activeStepOfAgent(a.id, r);
+      const actAt = st?.lastActivityAt ?? r.lastActivityAt;
+      const hasProc = st ? !!st.runId : !!(r.runId || r.planRunId);
+      const silent = hasProc && ((st ? st.streamState === "unknown" : r.streamState === "unknown") || isStreamSilent(actAt, now));
+      if (a.id === p.commanderId && r.phase === "planning") return disc ? "disconnected" : silent ? "unknown" : "working";
+      if (a.id === p.commanderId && r.phase === "awaiting") return "waiting";
+      if (isAgentCalled(a.id, r)) return disc ? "disconnected" : r.paused ? "waiting" : silent ? "unknown" : "working";
+      if (af) {
         if (disc) return "disconnected";
-        if (runner.paused) return "waiting";
+        if (r.paused) return "waiting";
         if (silent) return "unknown";
         if (hasOpenCallFrom(a.id, p)) return "waiting";
         return "working";
       }
-      if (deliveredIn(f, a.id)) return "done";
-      if (f && f.route.indexOf(a.id) > f.step) return "waiting";
+      if (fs.some((x) => deliveredIn(x, a.id))) return "done";
+      if (fs.some((x) => x.route.indexOf(a.id) > x.step)) return "waiting";
       return "idle";
     }
     if (orphanOf(p)?.agentId === a.id) return "disconnected";
-    if (ui.lastRun && ui.lastRun.projectId === p?.id && ui.lastRun.agentId === a.id && ["done", "error", "disconnected"].includes(ui.lastRun.state)) return ui.lastRun.state;
+    const lr = lastRunOf(p);
+    if (lr && lr.agentId === a.id && ["done", "error", "disconnected"].includes(lr.state)) return lr.state;
     return "idle";
   }
-  function crewStatus(a, p = project(), f = activeFeature(), now = Date.now()) {
-    if (runner && p?.id === state.projectId) {
-      const disc = runner.streamState === "disconnected";
-      const silent = !!(runner.runId || runner.planRunId) && (runner.streamState === "unknown" || isStreamSilent(runner.lastActivityAt, now));
-      const secs = Math.max(1, Math.floor(silentDurationMs(runner.lastActivityAt, now) / 1e3));
-      if (a.id === p.commanderId && ["planning", "awaiting"].includes(runner.phase)) {
-        if (runner.phase === "awaiting") return ["waiting", t("room.crew.awaiting")];
+  function crewStatus(a, p = project(), f = void 0, now = Date.now()) {
+    const r = runnerOf(p);
+    if (r) {
+      const disc = r.streamState === "disconnected";
+      const fs = f !== void 0 ? f ? [f] : [] : activeFeatures(p);
+      const af = fs.find((x) => x.currentAgentId === a.id) || null;
+      const st = activeStepOfAgent(a.id, r);
+      const actAt = st?.lastActivityAt ?? r.lastActivityAt;
+      const hasProc = st ? !!st.runId : !!(r.runId || r.planRunId);
+      const silent = hasProc && ((st ? st.streamState === "unknown" : r.streamState === "unknown") || isStreamSilent(actAt, now));
+      const secs = Math.max(1, Math.floor(silentDurationMs(actAt, now) / 1e3));
+      if (a.id === p.commanderId && ["planning", "awaiting"].includes(r.phase)) {
+        if (r.phase === "awaiting") return ["waiting", t("room.crew.awaiting")];
         if (disc) return ["disconnected", t("room.crew.disconnected")];
         if (silent) return ["unknown", t("room.crew.unknown", { secs })];
         return ["plan", t("room.crew.planning")];
       }
-      if (roomCalling.has(a.id)) {
+      if (isAgentCalled(a.id, r)) {
         if (disc) return ["disconnected", t("room.crew.disconnected")];
-        if (runner.paused) return ["waiting", t("room.crew.paused")];
+        if (r.paused) return ["waiting", t("room.crew.paused")];
         if (silent) return ["unknown", t("room.crew.unknown", { secs })];
         return ["call", t("room.crew.call")];
       }
-      if (f && f.currentAgentId === a.id) {
+      if (af) {
         if (disc) return ["disconnected", t("room.crew.disconnected")];
-        if (runner.paused) return ["waiting", t("room.crew.paused")];
+        if (r.paused) return ["waiting", t("room.crew.paused")];
         if (silent) return ["unknown", t("room.crew.unknown", { secs })];
         if (hasOpenCallFrom(a.id, p)) return ["waiting", t("room.crew.waitingCall")];
-        return ["baton", t("room.crew.baton")];
+        return ["baton", fs.length > 1 ? `${t("room.crew.baton")} · ${af.key}` : t("room.crew.baton")];
       }
-      if (f && f.route.indexOf(a.id) > f.step) return ["queue", t("room.crew.queue")];
-      if (deliveredIn(f, a.id)) return ["done", t("room.crew.done")];
+      if (fs.some((x) => x.route.indexOf(a.id) > x.step)) return ["queue", t("room.crew.queue")];
+      if (fs.some((x) => deliveredIn(x, a.id))) return ["done", t("room.crew.done")];
       if (a.id === p.commanderId) return ["plan", t("room.crew.coord")];
       return ["idle", t("room.crew.idle")];
     }
     if (orphanOf(p)?.agentId === a.id) return ["disconnected", t("room.crew.disconnected")];
-    if (ui.lastRun && ui.lastRun.projectId === p?.id && ui.lastRun.agentId === a.id) {
-      if (ui.lastRun.state === "error") return ["error", t("room.crew.error")];
-      if (ui.lastRun.state === "disconnected") return ["disconnected", t("room.crew.disconnected")];
-      if (ui.lastRun.state === "done") return ["done", t("room.crew.done")];
+    const lr = lastRunOf(p);
+    if (lr && lr.agentId === a.id) {
+      if (lr.state === "error") return ["error", t("room.crew.error")];
+      if (lr.state === "disconnected") return ["disconnected", t("room.crew.disconnected")];
+      if (lr.state === "done") return ["done", t("room.crew.done")];
     }
     return ["idle", t("room.crew.idle")];
   }
   function roomCrewHTML(p = project()) {
-    const team = p.agentIds.map(agentById).filter(Boolean).sort((a, b) => (b.role === "commander") - (a.role === "commander")), f = activeFeature();
+    const team = p.agentIds.map(agentById).filter(Boolean).sort((a, b) => (b.role === "commander") - (a.role === "commander"));
     return `<div class="room-crew-head">SQUAD / ${E(squadById(p.squadId)?.name || "")}</div>${team.map((a) => {
-      const [k, label] = crewStatus(a, p, f);
-      return `<div class="room-crew-row ${k}" data-state="${agentRunState(a, p, f)}">${roomFace(a.id, "sm")}<strong>${E(a.name)}</strong><span>${E(roleLabel(a))}</span><em>${E(label)}</em></div>`;
+      const [k, label] = crewStatus(a, p);
+      return `<div class="room-crew-row ${k}" data-state="${agentRunState(a, p)}">${roomFace(a.id, "sm")}<strong>${E(a.name)}</strong><span>${E(roleLabel(a))}</span><em>${E(label)}</em></div>`;
     }).join("")}`;
   }
   function roomStatus(p = project(), now = Date.now()) {
-    if (!runner) {
+    const r = runnerOf(p);
+    if (!r) {
       if (orphanOf(p)) return t("room.status.disconnectedIdle");
-      if (ui.lastRun && ui.lastRun.projectId === p?.id) {
-        if (ui.lastRun.state === "error") return t("room.status.error", { key: ui.lastRun.featureKey || p?.code || "" });
-        if (ui.lastRun.state === "disconnected") return t("room.status.disconnectedIdle");
-        if (ui.lastRun.state === "done") return t("room.status.done");
+      const lr = lastRunOf(p);
+      if (lr) {
+        if (lr.state === "error") return t("room.status.error", { key: lr.featureKey || p?.code || "" });
+        if (lr.state === "disconnected") return t("room.status.disconnectedIdle");
+        if (lr.state === "done") return t("room.status.done");
       }
       return t(roomOf(p).messages.length ? "room.status.idle" : "room.status.none");
     }
-    if (runner.streamState === "disconnected") return t("room.status.disconnected");
-    if (runner.phase === "awaiting") return t("room.status.awaiting");
-    if (runner.paused) return t(runner.inFlight ? "room.status.pausing" : "room.status.paused");
-    if ((runner.runId || runner.planRunId) && (runner.streamState === "unknown" || isStreamSilent(runner.lastActivityAt, now))) {
-      const secs = Math.max(1, Math.floor(silentDurationMs(runner.lastActivityAt, now) / 1e3));
+    if (r.streamState === "disconnected") return t("room.status.disconnected");
+    if (r.phase === "awaiting") return t("room.status.awaiting");
+    if (r.paused) return t(r.inFlight ? "room.status.pausing" : "room.status.paused");
+    const hasLiveChild = !!(r.runId || r.planRunId || Array.isArray(r.active) && r.active.some((s) => s.runId));
+    const stepSilent = Array.isArray(r.active) && r.active.some((s) => s.runId && (s.streamState === "unknown" || isStreamSilent(s.lastActivityAt, now)));
+    if (hasLiveChild && (stepSilent || r.streamState === "unknown" || isStreamSilent(r.lastActivityAt, now))) {
+      const secs = Math.max(1, Math.floor(silentDurationMs(r.lastActivityAt, now) / 1e3));
       return t("room.status.unknown", { secs });
     }
-    if (runner.phase === "planning") return t("room.status.planning");
-    const f = activeFeature(), a = agentById(f?.currentAgentId);
+    if (r.phase === "planning") return t("room.status.planning");
+    const fs = activeFeatures(p);
+    if (fs.length > 1) return t("room.status.parallel", { count: fs.length, items: fs.map((x) => `${x.key} · ${agentById(x.currentAgentId)?.name || "?"}`).join(", ") });
+    const f = fs[0], a = agentById(f?.currentAgentId);
     return f && a ? t("room.status.step", { key: f.key, step: f.step + 1, total: f.route.length, agent: a.name }) : t("room.status.selecting");
   }
   function roomControlsHTML() {
-    const rc = runControl(), orph = !runner ? orphanOf() : null;
-    return `${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}${orph ? `${orph.kind !== "plan" ? `<button class="btn primary sm" data-action="run-reattach">${icon("radio")}${E(t("orphan.reattachBtn"))}</button>` : ""}<button class="btn danger sm" data-action="run-cancel-orphan">${icon("stop")}${E(t("orphan.cancelBtn"))}</button>` : ""}${rc ? `<button class="btn sm${runner.phase === "awaiting" ? " primary" : ""}" data-action="run" ${rc.busy ? "disabled" : ""}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button>` : ""}`;
+    const r = runnerOf(), rc = runControl(r), orph = !r ? orphanOf() : null;
+    return `${ui.consoles.length ? `<button class="btn ghost sm" data-action="console">${icon("terminal")}${E(t("home.consoleBtn"))}</button>` : ""}${orph ? `${orph.kind !== "plan" ? `<button class="btn primary sm" data-action="run-reattach">${icon("radio")}${E(t("orphan.reattachBtn"))}</button>` : ""}<button class="btn danger sm" data-action="run-cancel-orphan">${icon("stop")}${E(t("orphan.cancelBtn"))}</button>` : ""}${rc ? `<button class="btn sm${r.phase === "awaiting" ? " primary" : ""}" data-action="run" ${rc.busy ? "disabled" : ""}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon("stop")}${E(t("home.stopBtn"))}</button>` : ""}`;
   }
   function roomChrome() {
     officeFeed();
     if (!ui.opsChat.open) return;
+    const r = runnerOf();
     if (ui.opsChat.min) opsChatMini();
     const close = $("#opsChatClose");
-    if (close) close.hidden = !!runner;
+    if (close) close.hidden = !!r;
     const st = $("#roomStatus");
     if (st) {
       const rs = runStateOf();
       st.textContent = roomStatus();
       st.parentElement.dataset.state = rs;
-      st.parentElement.classList.toggle("idle", !runner && rs === "idle");
+      st.parentElement.classList.toggle("idle", !r && rs === "idle");
     }
     const crew = $("#roomCrew");
     if (crew) crew.innerHTML = roomCrewHTML();
@@ -20609,7 +20722,7 @@ ${task}` : "",
     return roomClip(String(str || "").replace(/```[\s\S]*$/, "").replace(/[`*_#>|]/g, "").replace(/\s+/g, " ").trim(), n);
   }
   function officeOps(now = Date.now()) {
-    const p = project(), r = roomOf(p), f = activeFeature(), tag = liveMode() ? "CLAUDE" : "DEMO", from = runner?.roomSeq ?? -1, msgs = r.messages.slice(-60), seqOf = (m) => +String(m.id).slice(2) || 0, crew = [];
+    const p = project(), r = roomOf(p), run = runnerOf(p), fs = activeFeatures(p), tag = liveMode() ? "CLAUDE" : "DEMO", from = run?.roomSeq ?? -1, msgs = r.messages.slice(-60), seqOf = (m) => +String(m.id).slice(2) || 0, crew = [], seenCrew = /* @__PURE__ */ new Set();
     const pop = (a, x) => ({ id: a.id, name: a.name, role: roleLabel(a), img: portrait(a), say: speech(a.id), ...x, ico: icon(x.icon || "radio") });
     const speech = (id2) => {
       const m = said(id2, (m2) => !!String(m2.text || "").trim());
@@ -20635,27 +20748,40 @@ ${task}` : "",
       }
       return null;
     };
-    const disc = !!runner && runner.streamState === "disconnected";
-    const silent = !!runner && !disc && !!(runner.runId || runner.planRunId) && (runner.streamState === "unknown" || isStreamSilent(runner.lastActivityAt, now));
-    const secs = runner ? Math.max(1, Math.floor(silentDurationMs(runner.lastActivityAt, now) / 1e3)) : 0;
-    if (runner && ["planning", "awaiting"].includes(runner.phase)) {
-      const c = agentById(p.commanderId), plan = runner.phase === "planning";
-      if (c) crew.push(pop(c, { tone: !plan ? "wait" : disc ? "disconnected" : silent ? "unknown" : "plan", chip: !plan ? t("office.chipAwaiting") : disc ? t("office.chipDisconnected") : silent ? t("office.chipUnknown", { secs }) : t("office.chipPlanning"), ...!plan ? { icon: "check", doing: t("office.doingAwait") } : disc ? { icon: "radio", doing: t("office.doingDisconnected") } : silent ? { icon: "clock", doing: t("office.doingUnknown") } : doing(said(c.id, (m) => !m.featureKey), { icon: "flow", doing: t("office.doingPlan", { label: runner.label }) }), foot: `${String(runner.label || "").toUpperCase()} · ${tag}`, hold: "war" }));
+    const disc = !!run && run.streamState === "disconnected";
+    const planSilent = !!run && !disc && !!(run.runId || run.planRunId) && (run.streamState === "unknown" || isStreamSilent(run.lastActivityAt, now));
+    const planSecs = run ? Math.max(1, Math.floor(silentDurationMs(run.lastActivityAt, now) / 1e3)) : 0;
+    if (run && ["planning", "awaiting"].includes(run.phase)) {
+      const c = agentById(p.commanderId), plan = run.phase === "planning";
+      if (c) {
+        seenCrew.add(c.id);
+        crew.push(pop(c, { tone: !plan ? "wait" : disc ? "disconnected" : planSilent ? "unknown" : "plan", chip: !plan ? t("office.chipAwaiting") : disc ? t("office.chipDisconnected") : planSilent ? t("office.chipUnknown", { secs: planSecs }) : t("office.chipPlanning"), ...!plan ? { icon: "check", doing: t("office.doingAwait") } : disc ? { icon: "radio", doing: t("office.doingDisconnected") } : planSilent ? { icon: "clock", doing: t("office.doingUnknown") } : doing(said(c.id, (m) => !m.featureKey), { icon: "flow", doing: t("office.doingPlan", { label: run.label }) }), foot: `${String(run.label || "").toUpperCase()} · ${tag}`, hold: "war" }));
+      }
     }
-    if (runner?.phase === "running" && f) {
-      const a = agentById(f.currentAgentId);
-      if (a) {
-        const call = openCall((m) => m.from === a.id), callee = call && roomAgentName(call.to || "sub:" + (call.toLabel || t("room.subagentUpper"))), waiting = call && !runner.paused;
-        crew.push(pop(a, { tone: disc ? "disconnected" : runner.paused ? "wait" : silent ? "unknown" : waiting ? "call" : "work", chip: disc ? t("office.chipDisconnected") : runner.paused ? t(runner.inFlight ? "office.chipPausing" : "office.chipPaused") : silent ? t("office.chipUnknown", { secs }) : waiting ? t("office.chipCalled", { name: callee }) : t("office.chipWorking"), ...disc ? { icon: "radio", doing: t("office.doingDisconnected") } : silent ? { icon: "clock", doing: t("office.doingUnknown") } : waiting ? { icon: "phone", doing: t("office.doingWaitCall", { name: callee }) } : doing(said(a.id, (m) => m.featureKey === f.key && !m.thread), { icon: "radio", doing: officeText(defaultBrief(a, f)) }), foot: t("office.footStep", { key: f.key, step: f.step + 1, total: f.route.length, tag }) }));
-        for (const id2 of roomCalling) {
-          const b = agentById(id2);
-          if (!b || b.id === a.id) continue;
-          const card = openCall((m) => m.to === id2), caller = agentById(card?.from) || a;
+    if (run?.phase === "running") {
+      for (const f of fs) {
+        const a = agentById(f.currentAgentId);
+        if (!a || seenCrew.has(a.id)) continue;
+        seenCrew.add(a.id);
+        const st = activeStepOfAgent(a.id, run), actAt = st?.lastActivityAt ?? run.lastActivityAt;
+        const hasProc = st ? !!st.runId : !!(run.runId || run.planRunId);
+        const silent = !disc && hasProc && ((st ? st.streamState === "unknown" : run.streamState === "unknown") || isStreamSilent(actAt, now));
+        const secs = Math.max(1, Math.floor(silentDurationMs(actAt, now) / 1e3));
+        const call = openCall((m) => m.from === a.id), callee = call && roomAgentName(call.to || "sub:" + (call.toLabel || t("room.subagentUpper"))), waiting = call && !run.paused;
+        crew.push(pop(a, { tone: disc ? "disconnected" : run.paused ? "wait" : silent ? "unknown" : waiting ? "call" : "work", chip: disc ? t("office.chipDisconnected") : run.paused ? t(run.inFlight ? "office.chipPausing" : "office.chipPaused") : silent ? t("office.chipUnknown", { secs }) : waiting ? t("office.chipCalled", { name: callee }) : t("office.chipWorking"), ...disc ? { icon: "radio", doing: t("office.doingDisconnected") } : silent ? { icon: "clock", doing: t("office.doingUnknown") } : waiting ? { icon: "phone", doing: t("office.doingWaitCall", { name: callee }) } : doing(said(a.id, (m) => m.featureKey === f.key && !m.thread), { icon: "radio", doing: officeText(defaultBrief(a, f)) }), foot: t("office.footStep", { key: f.key, step: f.step + 1, total: f.route.length, tag }) }));
+        const calledIds = /* @__PURE__ */ new Set([...roomCalling, ...Array.isArray(st?.calling) ? st.calling : []]);
+        for (const cid of calledIds) {
+          const b = agentById(cid);
+          if (!b || seenCrew.has(b.id)) continue;
+          const card = openCall((m) => m.to === cid), caller = agentById(card?.from) || a;
+          if (caller.id !== a.id) continue;
+          seenCrew.add(b.id);
           crew.push(pop(b, { tone: disc ? "disconnected" : silent ? "unknown" : "call", chip: disc ? t("office.chipDisconnected") : silent ? t("office.chipUnknown", { secs }) : t("office.chipAnswering", { name: caller.name }), ...disc ? { icon: "radio", doing: t("office.doingDisconnected") } : silent ? { icon: "clock", doing: t("office.doingUnknown") } : doing(card && said(b.id, (m) => m.thread === card.id), { icon: "phone", doing: officeText(card?.text || t("office.doingCalledBy", { name: caller.name })) }), foot: t("office.footCall", { key: f.key, tag }), hold: "call", peer: caller.id }));
         }
       }
     }
-    const postRun = !runner ? orphanOf(p) || (ui.lastRun?.projectId === p.id && ["error", "disconnected"].includes(ui.lastRun.state) ? ui.lastRun : null) : null;
+    const lr = lastRunOf(p);
+    const postRun = !run ? orphanOf(p) || (lr && ["error", "disconnected"].includes(lr.state) ? lr : null) : null;
     if (postRun) {
       const a = agentById(postRun.agentId);
       if (a && p.agentIds.includes(a.id)) {
@@ -20678,7 +20804,7 @@ ${task}` : "",
       else if (m.kind === "baton" && !m.spawn && p.commanderId && p.commanderId !== m.from && agentById(p.commanderId)) x = { peer: p.commanderId, tone: "done", chip: t("office.chipReview"), icon: "check", doing: t("office.doingReview", { key: m.featureKey }) };
       if (x) events.push({ seq, mover, peer: x.peer, pop: pop(a, { ...x, peer: void 0, foot: `${m.featureKey} · ${m.simulated === false ? "CLAUDE" : "DEMO"}` }) });
     }
-    return { room: p.id, seq: r.seq, run: runner ? { phase: runner.phase, paused: !!runner.paused, state: runStateOf(p, now) } : null, crew, events };
+    return { room: p.id, seq: r.seq, run: run ? { phase: run.phase, paused: !!run.paused, state: runStateOf(p, now) } : null, crew, events };
   }
   function officeSigOf(d) {
     return JSON.stringify(d, (k, v) => k === "img" || k === "ico" ? void 0 : v);
@@ -21141,9 +21267,16 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     planWithCommander(runner, pending);
   }
   function roomApprove() {
-    const r = runner;
+    const p = project(), r = runnerOf(p);
     if (!r || r.phase !== "awaiting" || !r.plan) return;
-    const p = project();
+    if (r.server) {
+      bridgeFetch(`/api/runner/${encodeURIComponent(p.id)}/approve`, { method: "POST", body: "{}" }).then((d) => {
+        setServerRunner(p.id, d.runner || null);
+        if (d.runner) syncServerRunnerConsoles(d.runner);
+        render();
+      }).catch((err) => toast(err.message, "error"));
+      return;
+    }
     roomPush({ kind: "say", human: true, text: t("room.approvedSay") });
     let count = 0;
     for (const it of r.plan) {
@@ -21164,7 +21297,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     launchNext(r.single ? r.onlyId : null);
   }
   window.addEventListener("beforeunload", (event) => {
-    if (runner && liveMode()) {
+    if (runner && !runner.server && liveMode()) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -21181,12 +21314,32 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     };
     setTimer(setTimeout(go, ms));
   }
+  function startServerRunner(p, payload) {
+    closeModal();
+    openOpsChat();
+    bridgeFetch("/api/runner/start", { method: "POST", body: JSON.stringify({ projectId: p.id, ...payload }) }).then((d) => {
+      setServerLastRun(p.id, null);
+      setServerRunner(p.id, d.runner || null);
+      if (d.runner) syncServerRunnerConsoles(d.runner);
+      render();
+    }).catch((err) => toast(err.message, "error"));
+  }
   function startRun(scope = null) {
-    if (runner) {
-      if (runner.phase === "awaiting") return roomApprove();
-      if (runner.phase === "planning") {
+    const p = project(), r = runnerOf(p);
+    if (r) {
+      if (r.phase === "awaiting") return roomApprove();
+      if (r.phase === "planning") {
         if (!opsChatOn() || ui.opsChat.min) openOpsChat();
         return toast(t("room.stillPlanningToast"));
+      }
+      if (r.server) {
+        bridgeFetch(`/api/runner/${encodeURIComponent(p.id)}/pause`, { method: "POST", body: "{}" }).then((d) => {
+          setServerRunner(p.id, d.runner || null);
+          if (d.runner?.paused && d.runner.inFlight) toast(t("room.pauseInFlightToast"));
+          render();
+          if (ui.modal === "features") openFeatures();
+        }).catch((err) => toast(err.message, "error"));
+        return;
       }
       runner.paused = !runner.paused;
       clearTimeout(timer);
@@ -21201,7 +21354,6 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     }
     if (!runGate()) return;
     refreshBlocked();
-    const p = project();
     if ((liveMode() || BRIDGE_TOKEN && runtime().mode === "claude") && orphanOf(p)) {
       probeOrphanBeforeStart(p, () => startRun(scope));
       return;
@@ -21214,6 +21366,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
     if (fs.every((f) => f.status === "done")) return toast(t("room.sprintDoneToast", { name: s.name }));
     const pending = fs.filter((f) => ["backlog", "ready", "blocked"].includes(f.status)), review = fs.filter((f) => f.status === "review");
     if (!pending.some((f) => depsReady(f))) return toast(pending.length ? `${s.name}: ${blockedWhy(pending[0], p)}` : review.length ? t("room.sprintReviewToast", { name: s.name, keys: review.map((f) => f.key).join(", ") }) : t("room.sprintNoPendingToast", { name: s.name }), "error");
+    if (serverRunnerMode()) return startServerRunner(p, { kind: "sprint", sprintId: s.id });
     beginPlan({ featureId: null, paused: false, single: false, sprintId: s.id, kind: "sprint", label: s.name }, t("room.sprintStarted", { name: s.name }), pending);
   }
   function startFeatureRun(f) {
@@ -21226,6 +21379,7 @@ ${suggest.map(({ f, route, missing }) => [`### ${f.key}: ${f.title}`, t("prompt.
       probeOrphanBeforeStart(p, () => startFeatureRun(f));
       return;
     }
+    if (serverRunnerMode()) return startServerRunner(p, { kind: "feature", featureId: f.id });
     beginPlan({ featureId: null, paused: false, single: true, sprintId: sprintOf(f)?.id || "", kind: "feature", label: f.key, onlyId: f.id }, t("room.featureStarted", { key: f.key }), [f]);
   }
   function beginRun(r, what) {
@@ -21442,7 +21596,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     finishLiveStep(f, a, p, owner, stepAtStart, exit);
   }
   async function reattachRun() {
-    if (runner) return;
+    if (runnerOf()) return;
     const p = project(), orphan = orphanOf(p);
     if (!orphan?.runId) return;
     let detail;
@@ -21458,7 +21612,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       }
       return toast(error?.message || t("bridge.err.streamDisconnected"), "error");
     }
-    if (runner) return;
+    if (runnerOf()) return;
     if (orphan.kind === "plan") return cancelOrphanedRun(false);
     const f = featureById(orphan.featureId), a = agentById(orphan.agentId);
     if (!f || !a || ["done", "review"].includes(f.status)) {
@@ -21597,11 +21751,23 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     return proceed?.();
   }
   function stopRun() {
-    if (!runner) return;
+    const p = project(), r = runnerOf(p);
+    if (!r) return;
+    const planning = ["planning", "awaiting"].includes(r.phase);
+    if (r.server) {
+      bridgeFetch(`/api/runner/${encodeURIComponent(p.id)}/stop`, { method: "POST", body: "{}" }).then(() => {
+        setServerRunner(p.id, null);
+        setServerLastRun(p.id, null);
+        render();
+        if (ui.modal === "features") openFeatures();
+        refreshConsole();
+        toast(planning ? t("room.planCancelledToast") : t("room.stoppedToast"));
+      }).catch((err) => toast(err.message, "error"));
+      return;
+    }
     clearTimeout(timer);
     stopSilenceWatch();
     setLastRun(null);
-    const planning = ["planning", "awaiting"].includes(runner.phase);
     for (const id2 of [runner.runId, runner.planRunId]) if (id2) bridgeFetch(`/api/runs/${id2}/cancel`, { method: "POST" }).catch((error) => toast(error.message, "error"));
     const card = planning && roomOf().messages.find((m) => m.id === runner.planMsgId);
     if (card) {
@@ -21641,6 +21807,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
   function runSpawn(fid, aid) {
     const p = project(), f = featureById(fid), a = agentById(aid);
     if (!f || !a || !p.agentIds.includes(a.id) || !depsReady(f) || ["done", "review"].includes(f.status)) return toast(t("spawn.unavailable"), "error");
+    if (serverRunnerMode()) return startServerRunner(p, { kind: "spawn", featureId: fid, agentId: aid });
     f.route = [a.id];
     f.briefs = [];
     f.resumeStep = 0;
@@ -21676,7 +21843,10 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
   function reviewHTML(f) {
     const real = hasRealDeliverable(f);
     const outputs = f.outputs.map((o) => `<article class="review-output"><h3>${E(agentById(o.agentId)?.name || t("review.removedAgent"))} / ${o.simulated ? E(t("review.kindSim")) : o.error ? E(t("review.kindErr")) : "CLAUDE CODE"}</h3><time>${clock(o.at)}${o.costUsd != null ? ` / US$ ${Number(o.costUsd).toFixed(4)}` : ""}${o.durationMs ? ` / ${Math.round(o.durationMs / 1e3)}s` : ""}${o.sessionId ? ` / ${E(t("review.session", { id: o.sessionId.slice(0, 8) }))}` : ""}</time><p>${E(o.text)}</p></article>`).join("");
-    const body = `<div class="between" style="margin-bottom:20px"><span class="tag">${E(f.key)} / ${E(scopeLabel(f.scope))}</span><span class="status-label ${f.status}">${E(statusLabel(f.status).toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3><div class="eyebrow" style="margin-bottom:8px">${E(t("review.criteria"))}</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">${E(t("review.deliverables"))}</div>${outputs || `<p class="prose">${E(t("review.noDeliverables"))}</p>`}<div class="notice warning">${icon("info")}${E(real ? t("review.noticeReal") : t("review.noticeDemo"))}</div>`;
+    const conflict = f.mergeConflict;
+    const conflictHTML = conflict ? `<div class="notice warning" style="margin-bottom:18px">${icon("lock")}<div><strong>${E(t("review.mergeConflictTitle", { branch: conflict.branch || f.branch || "worktree", base: conflict.baseBranch || "main" }))}</strong><p style="margin-top:6px">${E(t("review.mergeConflictBody", { files: (conflict.files || []).join(", ") || conflict.error || "", base: conflict.baseBranch || "main" }))}</p></div></div>` : "";
+    const branchTag = f.branch ? `<span class="tag accent">${E(t("review.branchTag", { branch: f.branch }))}</span>` : "";
+    const body = `<div class="between" style="margin-bottom:20px"><div class="flex wrap"><span class="tag">${E(f.key)} / ${E(scopeLabel(f.scope))}</span>${branchTag}</div><span class="status-label ${f.status}">${E(statusLabel(f.status).toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3>${conflictHTML}<div class="eyebrow" style="margin-bottom:8px">${E(t("review.criteria"))}</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">${E(t("review.deliverables"))}</div>${outputs || `<p class="prose">${E(t("review.noDeliverables"))}</p>`}<div class="notice warning">${icon("info")}${E(real ? t("review.noticeReal") : t("review.noticeDemo"))}</div>`;
     const footer = f.status === "review" ? `<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon("edit")}${E(t("review.rework"))}</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon("check")}${E(real ? t("review.approve") : t("review.approveDemo"))}</button>` : "";
     return body + (footer ? `<div class="ops-detail-actions">${footer}</div>` : "");
   }
@@ -21692,10 +21862,11 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       return `<option value="${i}" ${i === defStep ? "selected" : ""}>${E(t("rework.stepOption", { num: i + 1, name: a?.name || t("rework.agentFallback"), role: a ? roleLabel(a) : t("rework.specialistFallback"), session: sid ? ` · ${t("review.session", { id: sid.slice(0, 8) })}` : "" }))}</option>`;
     }).join("") : `<option value="0">${E(t("rework.stepFallback"))}</option>`;
     const hasSession = route.some((id2) => !!latestSessionFor(f, id2));
+    const prefill = f.reworkNotes || (f.mergeConflict ? t("review.reworkConflictDefault", { base: f.mergeConflict.baseBranch || "main", branch: f.mergeConflict.branch || f.branch || "worktree", files: (f.mergeConflict.files || []).join(", ") || f.key }) : "");
     showModal(
       t("rework.title"),
       `${E(f.key)} / ${E(f.title)}`,
-      `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">${E(t("rework.notesLabel"))}</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="${E(t("rework.notesPlaceholder"))}" autofocus>${E(f.reworkNotes || "")}</textarea></div><div class="field full"><label for="reworkStep">${E(t("rework.stepLabel"))}</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> ${E(t("rework.keepContext"))}</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession ? "checked" : "disabled"}> ${E(t("rework.useResume"))}</label></div></div></form>`,
+      `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">${E(t("rework.notesLabel"))}</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="${E(t("rework.notesPlaceholder"))}" autofocus>${E(prefill)}</textarea></div><div class="field full"><label for="reworkStep">${E(t("rework.stepLabel"))}</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> ${E(t("rework.keepContext"))}</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession ? "checked" : "disabled"}> ${E(t("rework.useResume"))}</label></div></div></form>`,
       `<button class="btn ghost" data-action="modal-close">${E(t("common.cancel"))}</button><button class="btn primary" type="submit" form="reworkForm">${icon("edit")}${E(t("rework.submit"))}</button>`,
       "narrow",
       "rework"
@@ -21705,10 +21876,60 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     const d = new FormData(form), step = Number(d.get("step") || 0);
     approveFeature(d.get("featureId"), false, { notes: d.get("notes"), step: Number.isInteger(step) ? step : 0, keepContext: d.has("keepContext"), useResume: d.has("useResume") });
   }
+  async function reviewFeatureViaBridge(p, f, approve, opts, real) {
+    const endpoint = `/api/projects/${encodeURIComponent(p.id)}/features/${encodeURIComponent(f.id)}/${approve ? "approve" : "rework"}`;
+    const payload = approve ? {} : { notes: String(opts.notes || "").trim().slice(0, 4e3), step: Number.isInteger(opts.step) ? opts.step : 0, keepContext: opts.keepContext !== false, useResume: !!opts.useResume };
+    try {
+      const res = await bridgeFetch(endpoint, { method: "POST", body: JSON.stringify(payload) });
+      if (res.project) adoptServerProject(p.id, res.project, res.rev, res.savedAt, res.prevRev);
+      else if (approve) {
+        f.status = "done";
+        f.step = 0;
+        f.currentAgentId = null;
+        f.reworkNotes = "";
+        f.resumeStep = 0;
+        f.resumeSessionId = null;
+        f.branch = "";
+        f.mergeConflict = null;
+        refreshBlocked();
+        save2();
+      } else {
+        const maxStep = Math.max(0, (f.route || []).length - 1), targetStep = Number.isInteger(opts.step) && opts.step >= 0 && opts.step <= maxStep ? opts.step : 0;
+        f.status = "ready";
+        f.step = targetStep;
+        f.resumeStep = targetStep;
+        f.currentAgentId = null;
+        f.reworkNotes = payload.notes;
+        f.mergeConflict = null;
+        refreshBlocked();
+        save2();
+      }
+      closeModal();
+      render();
+      refreshFeatureModal();
+      toast(approve ? real ? t("review.toastApproved") : t("review.toastApprovedDemo") : t("review.toastRework"));
+      return res;
+    } catch (err) {
+      if (err?.status === 409 && err.body?.conflict) {
+        const mc = err.body.mergeConflict || err.body;
+        if (err.body.project) adoptServerProject(p.id, err.body.project, err.body.rev, err.body.savedAt, err.body.prevRev);
+        else f.mergeConflict = { branch: mc.branch || f.branch, baseBranch: mc.baseBranch || "main", files: mc.files || [], error: mc.error || err.body.error || "" };
+        render();
+        refreshFeatureModal();
+        toast(t("review.mergeConflictToast", { files: (mc.files || []).join(", ") || mc.branch || f.key }), "error");
+        return err.body;
+      }
+      toast(err.message || t("bridge.err.streamDisconnected"), "error");
+      return null;
+    }
+  }
   function approveFeature(featureId, approve, opts = {}) {
     const f = featureById(featureId);
     if (!f || f.status !== "review") return toast(t("review.onlyInReview"), "error");
     const real = hasRealDeliverable(f), p = project();
+    if (BRIDGE_TOKEN && (f.branch || ui.bridge.runner || runnerOf(p)?.server)) {
+      return reviewFeatureViaBridge(p, f, approve, opts, real);
+    }
     if (approve) {
       f.status = "done";
       f.step = 0;
@@ -21716,6 +21937,8 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       f.reworkNotes = "";
       f.resumeStep = 0;
       f.resumeSessionId = null;
+      f.branch = "";
+      f.mergeConflict = null;
       setLastRun({ state: "done", projectId: p.id, featureId: f.id, featureKey: f.key, agentId: f.outputs.at(-1)?.agentId || p.commanderId, at: nowISO(), simulated: !real });
     } else {
       const maxStep = Math.max(0, (f.route || []).length - 1);
@@ -21727,6 +21950,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       f.resumeStep = step;
       f.currentAgentId = null;
       f.reworkNotes = notes;
+      f.mergeConflict = null;
       if (!keepContext) {
         f.context = "";
         f.runStart = f.outputs.length;
@@ -21791,7 +22015,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     return { mode: r.mode === "demo" ? "demo" : "claude", claudePath: str(r.claudePath, 400), permissionMode: Object.hasOwn(PERMISSION_MODES, r.permissionMode) ? r.permissionMode : "acceptEdits", model: /^[A-Za-z0-9._\-\[\]]{0,80}$/.test(r.model || "") ? r.model || "" : "", effort: EFFORTS.includes(r.effort) ? r.effort : "", maxBudgetUsd: Number.isFinite(b) && b > 0 && b <= 1e3 ? String(b) : "", timeoutSec: Number.isFinite(n) && n >= 10 && n <= 7200 ? Math.round(n) : 900, concurrency: Number.isInteger(c) && c >= 1 && c <= 8 ? c : 2, addDirs: str(r.addDirs, 2e3), restrictTools: r.restrictTools !== false, extraAllowedTools: str(r.extraAllowedTools, 2e3) };
   }
   function createFeature(title, index, extra = {}, l = lang()) {
-    return { id: id("feature"), key: "F" + pad(index), title, description: "", criteria: l === "pt-BR" ? "Critérios de aceitação definidos no briefing." : "Acceptance criteria defined in the briefing.", scope: "fullstack", priority: "P1", status: "backlog", dependencies: [], route: [], currentAgentId: null, step: 0, outputs: [], context: "", tasks: "", sprintId: "", briefs: [], setup: false, ...extra };
+    return { id: id("feature"), key: "F" + pad(index), title, description: "", criteria: l === "pt-BR" ? "Critérios de aceitação definidos no briefing." : "Acceptance criteria defined in the briefing.", scope: "fullstack", priority: "P1", status: "backlog", dependencies: [], route: [], currentAgentId: null, step: 0, outputs: [], context: "", tasks: "", sprintId: "", briefs: [], branch: "", mergeConflict: null, setup: false, ...extra };
   }
   function setupOf(p = project()) {
     return p?.features?.find((f) => f.setup) || null;
@@ -21907,8 +22131,9 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     };
     return features.some((f) => visit(f.id));
   }
-  function normalizeWorkspace(raw) {
+  function normalizeWorkspace(raw, opts = {}) {
     if (!raw || raw.version !== 2 || !Array.isArray(raw.agents) || !Array.isArray(raw.projects) || raw.agents.length > 80 || !raw.projects.length || raw.projects.length > 30) throw Error(t("import.err.format"));
+    const keepRunning = opts?.keepRunning === true ? true : typeof opts?.keepRunning?.has === "function" ? opts.keepRunning : Array.isArray(opts?.keepRunning) ? new Set(opts.keepRunning) : null;
     const wsLang = normalizeLang(raw.settings?.lang);
     const catalogVersion = Number.isInteger(raw.settings?.catalogVersion) && raw.settings.catalogVersion > 0 ? raw.settings.catalogVersion : 3;
     const seen = /* @__PURE__ */ new Set(), str = (v, max = 2e4) => typeof v === "string" ? v.slice(0, max) : "";
@@ -21930,6 +22155,8 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     const image = (v) => typeof v === "string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 8e5 ? v : "";
     const conv = (c) => c && typeof c === "object" ? { family: Object.hasOwn(CONVENTION_FAMILIES, c.family) ? c.family : "", template: str(c.template, 80), base: str(c.base, 2e4), subsets: arr(c.subsets, 20).filter((x) => x && typeof x === "object").map((x) => ({ id: ref(x.id) || id("conv"), name: str(x.name, 60).trim() || "Subset", content: str(x.content, 8e3), source: str(x.source, 80) || "custom" })).filter((x) => x.content.trim()) } : null;
     const date = (v) => Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : nowISO();
+    const cleanBranch = (v) => typeof v === "string" && /^squad\/[a-z0-9][a-z0-9-]{0,63}$/.test(v) ? v : "";
+    const cleanConflict = (c) => c && typeof c === "object" && !Array.isArray(c) && (c.branch || c.error) ? { branch: str(c.branch, 80), baseBranch: str(c.baseBranch, 80) || "main", files: arr(c.files, 50).map((x) => str(x, 260).trim()).filter(Boolean), error: str(c.error, 800) } : null;
     const cleanHellos = (a, l) => Array.isArray(a.hellos) ? a.hellos.filter((x) => typeof x === "string").map((x) => x.trim().slice(0, 300)).filter(Boolean).slice(0, 8) : typeof a.hello === "string" ? a.hello.trim() ? [a.hello.trim().slice(0, 300)] : [] : defaultSoul(a, l).hellos;
     const agents = raw.agents.map((a) => {
       if (!a || !Object.hasOwn(ROLES, a.role)) throw Error(t("import.err.role"));
@@ -21950,13 +22177,16 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     sanitizeLinks(agents);
     const projects = raw.projects.map((p) => {
       if (!p || !Array.isArray(p.features) || p.features.length > 150) throw Error(t("import.err.project"));
+      const pid = validId(p.id);
+      const liveRun = keepRunning === true || !!keepRunning?.has(pid);
       const ids = arr(p.agentIds, 80).filter((a) => agentIds.has(a));
       const sprints = arr(p.sprints, 50).filter((s) => s && typeof s === "object").map((s) => ({ id: validId(s.id), name: str(s.name, 60) || "Sprint", goal: str(s.goal, 2e3) }));
       if (!sprints.length) sprints.push(createSprint(1));
       const sprintIds = new Set(sprints.map((s) => s.id));
       const features = p.features.map((f) => {
         if (!f) throw Error(t("import.err.feature"));
-        return { id: validId(f.id), key: str(f.key, 15), title: str(f.title, 120) || t("import.untitled"), description: str(f.description, 8e3), criteria: str(f.criteria, 8e3), scope: Object.hasOwn(SCOPES, f.scope) ? f.scope : "fullstack", priority: ["P0", "P1", "P2"].includes(f.priority) ? f.priority : "P1", status: Object.hasOwn(STATUS, f.status) ? f.status === "running" ? "ready" : f.status : "backlog", dependencies: arr(f.dependencies, 150).map(ref), route: arr(f.route, 80).filter((a) => ids.includes(a)), currentAgentId: null, step: 0, resumeStep: Number.isInteger(f.resumeStep) && f.resumeStep >= 0 ? f.resumeStep : 0, resumeSessionId: ref(f.resumeSessionId) || null, runStart: Number.isInteger(f.runStart) && f.runStart >= 0 ? f.runStart : null, reworkNotes: str(f.reworkNotes, 4e3), outputs: arr(f.outputs, 300).filter((o) => o && typeof o === "object").map((o) => ({ agentId: ref(o.agentId), at: date(o.at), text: str(o.text, 4e4), simulated: o.simulated !== false, error: o.error === true, costUsd: Number.isFinite(o.costUsd) ? o.costUsd : null, durationMs: Number.isFinite(o.durationMs) ? o.durationMs : null, sessionId: ref(o.sessionId) || null })), context: str(f.context, 1e4), tasks: str(f.tasks, 8e3), sprintId: sprintIds.has(f.sprintId) ? f.sprintId : sprints[0].id, briefs: arr(f.briefs, 80).map((b) => str(b, 2e3)), setup: f.setup === true };
+        const route = arr(f.route, 80).filter((a) => ids.includes(a)), keepFeatRun = liveRun && f.status === "running" && route.length > 0;
+        return { id: validId(f.id), key: str(f.key, 15), title: str(f.title, 120) || t("import.untitled"), description: str(f.description, 8e3), criteria: str(f.criteria, 8e3), scope: Object.hasOwn(SCOPES, f.scope) ? f.scope : "fullstack", priority: ["P0", "P1", "P2"].includes(f.priority) ? f.priority : "P1", status: Object.hasOwn(STATUS, f.status) ? f.status === "running" ? keepFeatRun ? "running" : "ready" : f.status : "backlog", dependencies: arr(f.dependencies, 150).map(ref), route, currentAgentId: keepFeatRun && ids.includes(f.currentAgentId) ? f.currentAgentId : null, step: keepFeatRun && Number.isInteger(f.step) && f.step >= 0 && f.step < route.length ? f.step : 0, resumeStep: Number.isInteger(f.resumeStep) && f.resumeStep >= 0 ? f.resumeStep : 0, resumeSessionId: ref(f.resumeSessionId) || null, runStart: Number.isInteger(f.runStart) && f.runStart >= 0 ? f.runStart : null, reworkNotes: str(f.reworkNotes, 4e3), outputs: arr(f.outputs, 300).filter((o) => o && typeof o === "object").map((o) => ({ agentId: ref(o.agentId), at: date(o.at), text: str(o.text, 4e4), simulated: o.simulated !== false, error: o.error === true, costUsd: Number.isFinite(o.costUsd) ? o.costUsd : null, durationMs: Number.isFinite(o.durationMs) ? o.durationMs : null, sessionId: ref(o.sessionId) || null })), context: str(f.context, 1e4), tasks: str(f.tasks, 8e3), sprintId: sprintIds.has(f.sprintId) ? f.sprintId : sprints[0].id, briefs: arr(f.briefs, 80).map((b) => str(b, 2e3)), branch: cleanBranch(f.branch), mergeConflict: cleanConflict(f.mergeConflict), setup: f.setup === true };
       });
       const featureIds = new Set(features.map((f) => f.id));
       features.forEach((f) => {
@@ -21966,7 +22196,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
         if (!f.route.length && ["ready", "blocked"].includes(f.status)) f.status = "backlog";
       });
       if (hasCycle(features)) throw Error(t("import.err.cycle"));
-      return { id: validId(p.id), code: str(p.code, 20), name: str(p.name, 70) || t("import.newProject"), folder: str(p.folder, 80), briefing: str(p.briefing, 2e4), vision: str(p.vision, 8e3), scopeIn: str(p.scopeIn, 8e3), scopeOut: str(p.scopeOut, 8e3), glossary: str(p.glossary, 8e3), architecture: str(p.architecture, 12e3), adrs: arr(p.adrs, 50).filter((x) => x && typeof x === "object").map((x) => ({ id: ref(x.id) || id("adr"), title: str(x.title, 120), status: normalizeAdrStatus(x.status, "Proposed"), date: /^\d{4}-\d{2}-\d{2}$/.test(x.date || "") ? x.date : "", content: str(x.content, 12e3) })).filter((x) => x.title), squadId: ref(p.squadId), commanderId: ids.includes(p.commanderId) && agents.find((a) => a.id === p.commanderId)?.role === "commander" ? p.commanderId : "", agentIds: [...new Set(ids)], sprints, features, logs: arr(p.logs, 500).filter((l) => l && typeof l === "object").map((l) => ({ id: keepId(l.id, "event"), at: date(l.at), agentId: ref(l.agentId) || null, type: ["system", "plan", "agent", "handoff", "review"].includes(l.type) ? l.type : "system", message: str(l.message, 3e3), simulated: l.simulated !== false })), handoffs: arr(p.handoffs, 500).filter((h) => h && agentIds.has(h.from) && agentIds.has(h.to)).map((h) => ({ id: keepId(h.id, "handoff"), at: date(h.at), from: h.from, to: h.to, featureId: ref(h.featureId), context: str(h.context, 1e4), manual: !!h.manual, simulated: h.simulated !== false })), createdAt: date(p.createdAt) };
+      return { id: pid, code: str(p.code, 20), name: str(p.name, 70) || t("import.newProject"), folder: str(p.folder, 80), briefing: str(p.briefing, 2e4), vision: str(p.vision, 8e3), scopeIn: str(p.scopeIn, 8e3), scopeOut: str(p.scopeOut, 8e3), glossary: str(p.glossary, 8e3), architecture: str(p.architecture, 12e3), adrs: arr(p.adrs, 50).filter((x) => x && typeof x === "object").map((x) => ({ id: ref(x.id) || id("adr"), title: str(x.title, 120), status: normalizeAdrStatus(x.status, "Proposed"), date: /^\d{4}-\d{2}-\d{2}$/.test(x.date || "") ? x.date : "", content: str(x.content, 12e3) })).filter((x) => x.title), squadId: ref(p.squadId), commanderId: ids.includes(p.commanderId) && agents.find((a) => a.id === p.commanderId)?.role === "commander" ? p.commanderId : "", agentIds: [...new Set(ids)], sprints, features, logs: arr(p.logs, 500).filter((l) => l && typeof l === "object").map((l) => ({ id: keepId(l.id, "event"), at: date(l.at), agentId: ref(l.agentId) || null, type: ["system", "plan", "agent", "handoff", "review"].includes(l.type) ? l.type : "system", message: str(l.message, 3e3), simulated: l.simulated !== false })), handoffs: arr(p.handoffs, 500).filter((h) => h && agentIds.has(h.from) && agentIds.has(h.to)).map((h) => ({ id: keepId(h.id, "handoff"), at: date(h.at), from: h.from, to: h.to, featureId: ref(h.featureId), context: str(h.context, 1e4), manual: !!h.manual, simulated: h.simulated !== false })), createdAt: date(p.createdAt) };
     });
     projects.forEach((p) => ensureSetup(p, wsLang));
     {
@@ -22054,6 +22284,43 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
   function setLastRun(next) {
     ui.lastRun = next ? { ...next } : null;
   }
+  function lastRunOf(p = project()) {
+    if (!p) return null;
+    if (ui?.lastRun && ui.lastRun.projectId === p.id) return ui.lastRun;
+    return ui?.serverLastRuns?.[p.id] || null;
+  }
+  function setServerLastRun(projectId, next) {
+    if (!ui || !projectId) return;
+    ui.serverLastRuns ?? (ui.serverLastRuns = {});
+    if (next) {
+      ui.serverLastRuns[projectId] = { ...next };
+      if (projectId === state?.projectId) ui.lastRun = { ...next };
+    } else {
+      delete ui.serverLastRuns[projectId];
+      if (ui.lastRun?.projectId === projectId) ui.lastRun = null;
+    }
+  }
+  function runnerOf(p = project()) {
+    if (!p) return null;
+    if (runner && (!runner.projectId || runner.projectId === p.id) && p.id === state?.projectId) return runner;
+    return ui?.serverRunners?.[p.id] || null;
+  }
+  function hasAnyRunner() {
+    return !!runner || Object.keys(ui?.serverRunners || {}).length > 0;
+  }
+  function syncActiveProjectRunner() {
+    if (!ui) return runner;
+    if (runner && !runner.server) return runner;
+    runner = ui.serverRunners?.[state?.projectId] || null;
+    return runner;
+  }
+  function setServerRunner(projectId, next) {
+    if (!ui || !projectId) return;
+    ui.serverRunners ?? (ui.serverRunners = {});
+    if (next) ui.serverRunners[projectId] = { ...next, server: true, projectId };
+    else delete ui.serverRunners[projectId];
+    if (projectId === state?.projectId && (!runner || runner.server)) runner = ui.serverRunners[projectId] || null;
+  }
   function orphanOf(p = project()) {
     return p && ui?.orphanedRuns?.[p.id] || null;
   }
@@ -22074,16 +22341,28 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     setLang(state?.settings?.lang);
     if (lang() !== prev) invalidateUiShells();
     applyShellI18n();
+    syncActiveProjectRunner();
   }
   function setRunner(next) {
     runner = next;
+    if (ui && state?.projectId && runner?.server) ui.serverRunners[state.projectId] = runner;
   }
   function setTimer(next) {
     timer = next;
   }
   var bootMemory = null;
+  var bootRunner = null;
   function initState() {
     let bootNotice = null, syncNoticeKey = "";
+    {
+      const el = document.getElementById("squad-runner");
+      try {
+        bootRunner = el ? JSON.parse(el.textContent) : null;
+      } catch {
+      }
+      el?.remove();
+    }
+    const livePids = new Set((Array.isArray(bootRunner?.runners) ? bootRunner.runners : []).map((r) => r?.projectId).filter(Boolean));
     {
       const el = document.getElementById("squad-disk");
       let tag = null;
@@ -22111,7 +22390,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
         Object.assign(diskSync, { on: true, rev: String(tag.rev || ""), path: String(tag.path || ""), savedAt: String(tag.savedAt || "") });
         if (tag.error) bootNotice = ["disk.loadReadErr", { error: tag.error }];
         if (!disk || !local) raw = disk || local;
-        else if (JSON.stringify(disk) === saved || meta && !meta.pending) raw = disk;
+        else if (livePids.size > 0 || JSON.stringify(disk) === saved || meta && !meta.pending) raw = disk;
         else if (!(meta?.pending && meta.rev === diskSync.rev)) {
           if (wsActivity(local) > wsActivity(disk)) {
             diskSync.force = true;
@@ -22124,7 +22403,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
         }
       }
       for (const w of diskSync.setup ? [] : [raw, raw === local ? disk : local]) if (w && !state) try {
-        state = normalizeWorkspace(w);
+        state = normalizeWorkspace(w, { keepRunning: w === disk ? livePids : null });
         raw = w;
       } catch (error) {
         if (w === disk) Object.assign(diskSync, { force: true, backup: null, notice: "" });
@@ -22138,7 +22417,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       }
       diskSync.fromDisk = !!raw && raw === disk;
       diskSync.migrated = diskSync.fromDisk && !disk.projects.every((p) => Array.isArray(p?.features) && p.features.some((f) => f?.setup === true));
-      if (raw?.projects?.some?.((p) => p?.features?.some?.((f) => f?.status === "running")) && !bootNotice) bootNotice = ["disk.interrupted"];
+      if (raw?.projects?.some?.((p) => !livePids.has(p?.id) && p?.features?.some?.((f) => f?.status === "running")) && !bootNotice) bootNotice = ["disk.interrupted"];
     }
     {
       const el = document.getElementById("squad-memory");
@@ -22154,13 +22433,21 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     });
     ui.selectedId = state.projects.find((p) => p.id === state.projectId)?.commanderId || state.agents[0]?.id;
     setLang(state.settings?.lang);
+    if (bootRunner) {
+      ui.serverRunners = {};
+      ui.serverLastRuns = {};
+      for (const r of Array.isArray(bootRunner.runners) ? bootRunner.runners : []) if (r?.projectId) ui.serverRunners[r.projectId] = { ...r, server: true };
+      for (const [pid, lr] of Object.entries(bootRunner.lastRuns || {})) if (lr) ui.serverLastRuns[pid] = { ...lr };
+      runner = ui.serverRunners[state.projectId] || null;
+      if (ui.serverLastRuns[state.projectId]) ui.lastRun = { ...ui.serverLastRuns[state.projectId] };
+    }
     if (syncNoticeKey) diskSync.notice = t(syncNoticeKey);
     if (bootNotice) {
       const [key, vars] = bootNotice;
       loadNotice = vars?.whereKey ? t(key, { where: t(vars.whereKey), error: vars.error }) : t(key, vars);
     }
   }
-  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0 }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, follow: false, attnFilter: "all", orphanedRuns: {}, orphanProceed: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
+  var ui = { dismissedId: null, squadSel: null, squadDraft: null, squadPick: null, squadSlotPending: null, squadFlash: null, opsNew: null, opsFeature: null, opsFeatureDraft: null, opsPlan: null, opsFeatView: "list", opsLast: { scope: "fullstack", priority: "P1", sprintId: "" }, sprintOpen: {}, selectedId: null, view: "home", lastView: "home", focus: false, modal: null, returnFocus: null, draft: null, pendingPlan: null, confirm: null, featureQuery: "", logFilter: "all", bridge: { online: false, checked: false, version: null, error: null, models: null, account: null, modelsAt: 0, runner: false }, opsChat: { open: false, min: false, unread: 0, pid: "" }, consoles: [], consoleId: null, lastRun: null, serverRunners: {}, serverLastRuns: {}, follow: false, attnFilter: "all", orphanedRuns: {}, orphanProceed: null, silenceThresholdMs: 0, reconnectRetries: 3, reconnectDelayMs: 350, settingsTab: "workspace", settingsScope: "user", settingsFile: null };
   if (bootMemory?.chats) {
     ui.featureChats = bootMemory.chats.feature || {};
     ui.agentChats = bootMemory.chats.agent || {};
@@ -22174,8 +22461,48 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
   var squad = () => project().agentIds.map(agentById).filter(Boolean);
   var autoPortrait = (a) => templatePortrait(a) || rolePortrait(a.role);
   var portrait = (a) => a.image || autoPortrait(a);
-  var activeFeature = () => runner ? project().features.find((f) => f.id === runner.featureId) : null;
-  var activeAgent = () => activeFeature()?.currentAgentId;
+  function activeFeatures(p = project()) {
+    const r = runnerOf(p);
+    if (!r || !p) return [];
+    if (Array.isArray(r.active) && r.active.length) return r.active.map((s) => p.features.find((f) => f.id === s.featureId)).filter(Boolean);
+    if (r.featureId) {
+      const f = p.features.find((x) => x.id === r.featureId);
+      return f ? [f] : [];
+    }
+    return p.features.filter((f) => f.status === "running" && f.currentAgentId);
+  }
+  var activeFeature = () => activeFeatures()[0] || null;
+  var activeAgents = (p = project()) => activeFeatures(p).map((f) => f.currentAgentId).filter(Boolean);
+  var activeAgent = () => activeAgents()[0] || null;
+  function adoptServerProject(projectId, projData, rev = "", savedAt = "", prevRev = "") {
+    if (!state || !projData) return;
+    const idx = state.projects.findIndex((p) => p.id === projectId);
+    if (idx < 0) return;
+    const hasUnsaved = diskSync.busy || diskSync.timer !== null || diskSync.json != null && diskSync.json !== diskSync.last;
+    state.projects[idx] = projData;
+    syncActiveProjectRunner();
+    const nextJson = JSON.stringify(state);
+    try {
+      localStorage.setItem(STORE, nextJson);
+    } catch {
+    }
+    if (hasUnsaved) {
+      if (diskSync.on) {
+        diskSync.json = nextJson;
+        diskMeta(true);
+        if (diskSync.busy) diskSync.again = true;
+        else if (!diskSync.timer) diskSync.timer = setTimeout(diskFlush, 250);
+      }
+      return;
+    }
+    if (rev && prevRev && diskSync.rev === String(prevRev)) {
+      diskSync.rev = String(rev);
+      if (savedAt) diskSync.savedAt = String(savedAt);
+      diskSync.last = nextJson;
+      diskSync.json = null;
+      diskMeta(false);
+    }
+  }
   function save2() {
     if (diskSync.setup) return;
     const json = JSON.stringify(state);
@@ -22257,11 +22584,28 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     }
     if (diskSync.again) {
       diskSync.again = false;
-      diskFlush();
+      return diskFlush();
     }
   }
+  function mergeChangedList(diskList, localList, baseList, skipIds = null) {
+    if (!baseList) return diskList;
+    const baseMap = new Map(baseList.map((x) => [x.id, JSON.stringify(x)]));
+    const localIds = new Set(localList.map((x) => x.id));
+    const out = diskList.filter((x) => skipIds?.has(x.id) || localIds.has(x.id) || !baseMap.has(x.id));
+    for (const item of localList) {
+      if (skipIds?.has(item.id)) continue;
+      const baseStr = baseMap.get(item.id);
+      if (baseStr === void 0 || JSON.stringify(item) !== baseStr) {
+        const i = out.findIndex((x) => x.id === item.id);
+        if (i >= 0) out[i] = item;
+        else out.push(item);
+      }
+    }
+    return out;
+  }
   async function diskConflict(json) {
-    if (runner) {
+    const serverActive = runner?.server || Object.keys(ui.serverRunners || {}).length > 0;
+    if (runner && !serverActive) {
       diskSync.force = true;
       diskSync.notice = t("disk.conflictLive");
       return diskFlush();
@@ -22270,6 +22614,38 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     try {
       const d = await bridgeFetch("/api/workspace");
       if (!d.workspace) throw Error(d.error || t("disk.missing"));
+      if (serverActive) {
+        let baseWs = null;
+        try {
+          if (diskSync.last) baseWs = JSON.parse(diskSync.last);
+        } catch {
+        }
+        const liveSet = new Set(Object.keys(ui.serverRunners || {}));
+        const next = normalizeWorkspace(d.workspace, { keepRunning: liveSet });
+        if (state) {
+          if (!baseWs || JSON.stringify(state.settings) !== JSON.stringify(baseWs.settings)) next.settings = JSON.parse(JSON.stringify(state.settings));
+          if (baseWs && JSON.stringify(state.conventionLibrary) !== JSON.stringify(baseWs.conventionLibrary)) next.conventionLibrary = JSON.parse(JSON.stringify(state.conventionLibrary));
+          if (baseWs) {
+            next.agents = mergeChangedList(next.agents, state.agents, baseWs.agents);
+            next.squads = mergeChangedList(next.squads, state.squads, baseWs.squads);
+            next.projects = mergeChangedList(next.projects, state.projects, baseWs.projects, liveSet);
+          }
+          if (state.projectId && next.projects.some((p) => p.id === state.projectId)) next.projectId = state.projectId;
+        }
+        const diskNormJson = JSON.stringify(normalizeWorkspace(d.workspace, { keepRunning: liveSet }));
+        state = next;
+        syncActiveProjectRunner();
+        Object.assign(diskSync, { rev: d.rev, savedAt: d.savedAt, status: "ok", error: "", json: null, last: diskNormJson });
+        const mergedJson = JSON.stringify(state);
+        try {
+          localStorage.setItem(STORE, mergedJson);
+        } catch {
+        }
+        if (mergedJson !== diskSync.last) diskQueue(mergedJson);
+        else diskMeta(false);
+        render();
+        return;
+      }
       await bridgeFetch("/api/workspace/backups", { method: "POST", body: json }).catch(() => {
       });
       adoptDisk(d);
@@ -22284,7 +22660,8 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     }
   }
   function adoptDisk(d) {
-    const next = normalizeWorkspace(d.workspace);
+    const liveSet = new Set(Object.keys(ui?.serverRunners || {}));
+    const next = normalizeWorkspace(d.workspace, { keepRunning: liveSet });
     setState(next);
     Object.assign(diskSync, { rev: d.rev, savedAt: d.savedAt, status: "ok", error: "", json: null, last: JSON.stringify(state) });
     try {
@@ -22297,8 +22674,8 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     render();
   }
   async function diskRefresh() {
-    if (ui.bridge.online && !runner && !document.hidden && Date.now() - (ui.bridge.modelsAt || 0) > 6e4) loadClaudeModels(false);
-    const idle = () => diskSync.on && diskSync.status !== "error" && !diskSync.busy && !diskSync.timer && (diskSync.json == null || diskSync.json === diskSync.last) && !runner && !document.hidden;
+    if (ui.bridge.online && !hasAnyRunner() && !document.hidden && Date.now() - (ui.bridge.modelsAt || 0) > 6e4) loadClaudeModels(false);
+    const idle = () => diskSync.on && diskSync.status !== "error" && !diskSync.busy && !diskSync.timer && (diskSync.json == null || diskSync.json === diskSync.last) && !hasAnyRunner() && !document.hidden;
     if (!idle()) return;
     try {
       const m = await bridgeFetch("/api/workspace?meta=1");
@@ -22322,7 +22699,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     log(t(manual ? "log.handoffManual" : liveMode() ? "log.handoffLive" : "log.handoffDemo", { from: agentById(from)?.name || t("log.sourceFallback"), to: agentById(to)?.name || t("log.targetFallback"), key: feature.key }), "handoff", from);
   }
   function guardMutation() {
-    if (runner) {
+    if (runnerOf() || hasAnyRunner()) {
       toast(t("disk.guardRunning"), "error");
       return false;
     }
@@ -23157,6 +23534,7 @@ ${g}` : base).slice(0, 99e3);
   var BRIDGE_TOKEN = document.querySelector('meta[name="squad-bridge-token"]')?.content || "";
   var runtime = () => state.settings.runtime || (state.settings.runtime = { ...DEFAULT_RUNTIME });
   var liveMode = () => runtime().mode === "claude" && ui.bridge.online;
+  var serverRunnerMode = () => liveMode() && !!ui.bridge.runner;
   var runTag = () => liveMode() ? "CLAUDE" : "DEMO";
   function runMeta(p, a, f, kind) {
     return { projectId: p?.id || null, agentId: a?.id || null, featureId: f && f.id !== "new" ? f.id : null, kind };
@@ -23169,7 +23547,7 @@ ${g}` : base).slice(0, 99e3);
       body = await res.json();
     } catch {
     }
-    if (!res.ok || body.ok === false) throw Object.assign(Error(body.error || t("bridge.err.http", { status: res.status })), { status: res.status });
+    if (!res.ok || body.ok === false) throw Object.assign(Error(body.error || t("bridge.err.http", { status: res.status })), { status: res.status, body });
     return body;
   }
   async function loadClaudeModels(refresh = false) {
@@ -23199,7 +23577,9 @@ ${g}` : base).slice(0, 99e3);
     if (!Array.isArray(d?.runs)) return 0;
     let found = 0;
     for (const r of d.runs) {
+      if (r?.managed) continue;
       if (!(r?.alive || r?.status === "running") || !["step", "spawn", "plan"].includes(r.kind)) continue;
+      if (ui.serverRunners?.[r.projectId]) continue;
       if (runner && (r.id === runner.runId || r.id === runner.planRunId)) continue;
       const p = state?.projects?.find((x) => x.id === r.projectId);
       if (!p || orphanOf(p)) continue;
@@ -23239,28 +23619,217 @@ ${g}` : base).slice(0, 99e3);
     }
     return found;
   }
+  var attachedManagedRuns = /* @__PURE__ */ new Set();
+  var runnerStreamAbort = null;
+  var runnerStreamActive = false;
+  function syncServerRunnerConsoles(r) {
+    if (!r || !BRIDGE_TOKEN) return;
+    const p = state?.projects?.find((x) => x.id === r.projectId);
+    const items = [];
+    if (r.planRunId) items.push({ runId: r.planRunId, agentId: p?.commanderId || null, featureId: null, lastActivityAt: r.lastActivityAt || Date.now() });
+    for (const s of Array.isArray(r.active) ? r.active : []) {
+      if (s.runId) items.push({ runId: s.runId, agentId: s.agentId || null, featureId: s.featureId || null, lastActivityAt: s.lastActivityAt || Date.now() });
+    }
+    for (const it of items) {
+      if (attachedManagedRuns.has(it.runId)) continue;
+      attachedManagedRuns.add(it.runId);
+      let c = ui.consoles.find((x) => x.id === it.runId);
+      if (!c) c = newConsole({ runId: it.runId, agentId: it.agentId, featureId: it.featureId, lastActivityAt: it.lastActivityAt, streamState: isStreamSilent(it.lastActivityAt) ? "unknown" : "working", lastSeq: 0 });
+      startSilenceWatch();
+      streamRun(it.runId, (evt) => handleRunEvent(c, evt), {
+        onActivity(_evt, seq) {
+          if (Number.isInteger(seq) && seq > 0) c.lastSeq = seq;
+          const ts = Date.now(), wasC = c.streamState;
+          c.lastActivityAt = ts;
+          c.streamState = "working";
+          const sr = ui.serverRunners?.[r.projectId];
+          if (sr) {
+            const step = Array.isArray(sr.active) ? sr.active.find((s) => s.runId === it.runId) : null;
+            if (step) {
+              step.lastActivityAt = ts;
+              if (step.streamState && step.streamState !== "working") {
+                step.streamState = "working";
+                render();
+                refreshFeatureModal();
+              }
+            }
+            const times = (sr.active || []).map((s) => s.lastActivityAt).filter((n) => Number.isFinite(n) && n > 0);
+            sr.lastActivityAt = times.length ? Math.min(...times) : ts;
+            if (sr.streamState && sr.streamState !== "working") {
+              sr.streamState = "working";
+              render();
+              refreshFeatureModal();
+            }
+          }
+          if (wasC !== "working") scheduleConsoleRefresh();
+        },
+        onState(st) {
+          if (st === "disconnected") {
+            c.streamState = "disconnected";
+            scheduleConsoleRefresh();
+          } else if (st === "reconnected") {
+            c.streamState = isStreamSilent(c.lastActivityAt) ? "unknown" : "working";
+            scheduleConsoleRefresh();
+          }
+        }
+      }).then((exit) => {
+        if (exit?.disconnected) {
+          c.status = "disconnected";
+          c.streamState = "disconnected";
+        }
+        scheduleConsoleRefresh();
+      }, () => {
+      }).finally(() => {
+        attachedManagedRuns.delete(it.runId);
+        syncSilenceWatchLifecycle();
+      });
+    }
+  }
+  function syncSilenceWatchLifecycle() {
+    const anyActive = Object.values(ui.serverRunners || {}).some((r) => r.planRunId || Array.isArray(r.active) && r.active.length > 0) || !!(runner && (runner.runId || runner.planRunId));
+    if (anyActive) startSilenceWatch();
+    else stopSilenceWatch();
+  }
+  function applyRunnerEvent(evt) {
+    if (!evt || typeof evt !== "object") return;
+    if (evt.type === "snapshot") {
+      ui.serverRunners = {};
+      ui.serverLastRuns = {};
+      for (const r of Array.isArray(evt.runners) ? evt.runners : []) {
+        if (r?.projectId) {
+          ui.serverRunners[r.projectId] = { ...r, server: true };
+          syncServerRunnerConsoles(r);
+        }
+      }
+      for (const [pid, lr] of Object.entries(evt.lastRuns || {})) if (lr) ui.serverLastRuns[pid] = { ...lr };
+      syncActiveProjectRunner();
+      if (ui.serverLastRuns[state?.projectId]) setLastRun(ui.serverLastRuns[state.projectId]);
+      syncSilenceWatchLifecycle();
+      render();
+      refreshFeatureModal();
+      refreshConsole();
+      return;
+    }
+    if (evt.type === "runner" && evt.projectId) {
+      setServerRunner(evt.projectId, evt.runner || null);
+      setServerLastRun(evt.projectId, evt.lastRun || null);
+      if (evt.runner) syncServerRunnerConsoles(evt.runner);
+      syncSilenceWatchLifecycle();
+      render();
+      refreshFeatureModal();
+      refreshConsole();
+      return;
+    }
+    if (evt.type === "room" && evt.projectId) {
+      applyServerRoomEvent(evt);
+      return;
+    }
+    if (evt.type === "workspace" && evt.projectId && evt.project) {
+      adoptServerProject(evt.projectId, evt.project, evt.rev, evt.savedAt, evt.prevRev);
+      render();
+      refreshFeatureModal();
+      return;
+    }
+    if (evt.type === "toast") {
+      if (!evt.projectId || evt.projectId === state?.projectId) {
+        const msg = evt.key ? t(evt.key) : evt.message;
+        if (msg) toast(msg, evt.tone === "error" ? "error" : "ok");
+      }
+    }
+  }
+  function stopRunnerStream() {
+    runnerStreamActive = false;
+    if (runnerStreamAbort) {
+      try {
+        runnerStreamAbort.abort();
+      } catch {
+      }
+      runnerStreamAbort = null;
+    }
+  }
+  async function connectRunnerStream() {
+    if (!BRIDGE_TOKEN || !ui.bridge.runner || runnerStreamActive) return;
+    runnerStreamActive = true;
+    let attempt = 0;
+    while (runnerStreamActive && ui.bridge.runner) {
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      runnerStreamAbort = ctrl;
+      let res = null;
+      try {
+        res = await fetch("/api/runner/events", { headers: { "x-squad-token": BRIDGE_TOKEN }, ...ctrl ? { signal: ctrl.signal } : {} });
+      } catch {
+      }
+      if (!runnerStreamActive) break;
+      if (!res || !res.ok || !res.body) {
+        for (const r of Object.values(ui.serverRunners || {})) r.streamState = "disconnected";
+        if (Object.keys(ui.serverRunners || {}).length) render();
+        attempt = Math.min(attempt + 1, 6);
+        await streamWait(500 * attempt);
+        continue;
+      }
+      if (attempt > 0) {
+        attempt = 0;
+        for (const r of Object.values(ui.serverRunners || {})) if (r.streamState === "disconnected") r.streamState = "working";
+      }
+      const reader = res.body.getReader(), decoder = new TextDecoder();
+      let buffer = "";
+      try {
+        for (; runnerStreamActive; ) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let cut;
+          while ((cut = buffer.indexOf("\n\n")) >= 0) {
+            const chunk = buffer.slice(0, cut);
+            buffer = buffer.slice(cut + 2);
+            const data = chunk.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+            if (!data) continue;
+            let evt;
+            try {
+              evt = JSON.parse(data);
+            } catch {
+              continue;
+            }
+            applyRunnerEvent(evt);
+          }
+        }
+      } catch {
+      }
+      if (!runnerStreamActive) break;
+      for (const r of Object.values(ui.serverRunners || {})) r.streamState = "disconnected";
+      if (Object.keys(ui.serverRunners || {}).length) render();
+      attempt = Math.min(attempt + 1, 6);
+      await streamWait(500 * attempt);
+    }
+  }
   async function checkBridge(notify = false) {
     if (!BRIDGE_TOKEN) {
-      ui.bridge = { online: false, checked: true, version: null, error: t("bridge.err.noBridge"), models: null, account: null, modelsAt: 0 };
+      ui.bridge = { online: false, checked: true, version: null, error: t("bridge.err.noBridge"), models: null, account: null, modelsAt: 0, runner: false };
       renderIndicator();
       return ui.bridge;
     }
     try {
       const h = await bridgeFetch("/api/health" + (runtime().claudePath ? "?claudePath=" + encodeURIComponent(runtime().claudePath) : ""));
-      ui.bridge = { ...ui.bridge, online: !!h.claudeVersion, checked: true, version: h.claudeVersion, path: h.claudePath, error: h.claudeError, defaultCwd: h.defaultCwd, projectsDir: h.projectsDir, home: h.home, platform: h.platform };
+      ui.bridge = { ...ui.bridge, online: !!h.claudeVersion, checked: true, version: h.claudeVersion, path: h.claudePath, error: h.claudeError, defaultCwd: h.defaultCwd, projectsDir: h.projectsDir, home: h.home, platform: h.platform, runner: !!h.runner };
       bridgeFetch("/api/config", { method: "POST", body: JSON.stringify({ concurrency: runtime().concurrency }) }).catch(() => {
       });
       if (h.claudeVersion) await loadClaudeModels(notify);
+      if (h.runner) {
+        for (const r of Object.values(ui.serverRunners || {})) syncServerRunnerConsoles(r);
+        syncSilenceWatchLifecycle();
+        connectRunnerStream();
+      }
       await hydrateOrphanRuns();
       if (notify) toast(h.claudeVersion ? t("bridge.toastConnected", { version: h.claudeVersion }) : t("bridge.toastClaudeFailed", { error: h.claudeError || "" }), h.claudeVersion ? "ok" : "error");
     } catch (error) {
-      ui.bridge = { ...ui.bridge, online: false, checked: true, version: null, error: error.message };
+      ui.bridge = { ...ui.bridge, online: false, checked: true, version: null, error: error.message, runner: false };
+      stopRunnerStream();
       if (notify) toast(error.message, "error");
     }
     const setupStatus = $("#dbSetupStatus");
     if (setupStatus) setupStatus.innerHTML = dbSetupStatusHTML();
     renderIndicator();
-    if (!runner) render();
+    if (!hasAnyRunner()) render();
     return ui.bridge;
   }
   function renderIndicator() {
@@ -23360,12 +23929,41 @@ ${g}` : base).slice(0, 99e3);
         changed = true;
       }
     }
-    if (runner && (runner.runId || runner.planRunId) && runner.streamState !== "disconnected") {
+    if (runner && !runner.server && (runner.runId || runner.planRunId) && runner.streamState !== "disconnected") {
       const next = isStreamSilent(runner.lastActivityAt, now) ? "unknown" : "working";
       if (next === "unknown") anySilent = true;
       if (runner.streamState !== next) {
         runner.streamState = next;
         changed = true;
+      }
+    }
+    for (const sr of Object.values(ui.serverRunners || {})) {
+      if (sr.streamState === "disconnected") continue;
+      if (Array.isArray(sr.active) && sr.active.length) {
+        let stepSilent = false;
+        for (const s of sr.active) {
+          const next = isStreamSilent(s.lastActivityAt, now) ? "unknown" : "working";
+          if (next === "unknown") {
+            anySilent = true;
+            stepSilent = true;
+          }
+          if (s.streamState !== next) {
+            s.streamState = next;
+            changed = true;
+          }
+        }
+        const srNext = stepSilent ? "unknown" : "working";
+        if (sr.streamState !== srNext) {
+          sr.streamState = srNext;
+          changed = true;
+        }
+      } else if (sr.planRunId) {
+        const next = isStreamSilent(sr.lastActivityAt, now) ? "unknown" : "working";
+        if (next === "unknown") anySilent = true;
+        if (sr.streamState !== next) {
+          sr.streamState = next;
+          changed = true;
+        }
       }
     }
     if (changed) {
@@ -24638,7 +25236,7 @@ ${extra}` : ""}
         openHandoffHistory();
         break;
       case "logs":
-        if (runner && liveMode() && control.id === "transmissionStrip") openConsole();
+        if (runnerOf() && liveMode() && control.id === "transmissionStrip") openConsole();
         else openLogs();
         break;
       case "log-filter":
@@ -24696,10 +25294,15 @@ ${extra}` : ""}
         ui.attnFilter = "all";
         goView("home");
         break;
-      case "attn-dismiss":
-        setLastRun(null);
+      case "attn-dismiss": {
+        const pid = control.dataset.project || project().id;
+        if (pid === project().id) setLastRun(null);
+        setServerLastRun(pid, null);
+        if (BRIDGE_TOKEN && ui.bridge.runner) bridgeFetch("/api/runner/" + encodeURIComponent(pid) + "/dismiss", { method: "POST", body: "{}" }).catch(() => {
+        });
         render();
         break;
+      }
       case "attn-open":
         attentionOpen(control.dataset.kind, control.dataset.project, control.dataset.id);
         break;
@@ -24992,7 +25595,7 @@ ${extra}` : ""}
   }
   document.addEventListener("dragstart", (event) => {
     const row = event.target.closest?.("#opsFeatureList .ops-feature[data-feature]");
-    if (!row || runner) return;
+    if (!row || runnerOf()) return;
     dragFeatureId = row.dataset.feature;
     row.classList.add("dragging");
     event.dataTransfer.effectAllowed = "move";
@@ -25370,6 +25973,17 @@ ${extra}` : ""}
     homeRunHTML,
     setupOf,
     activeFeature,
+    activeFeatures,
+    activeAgents,
+    runnerOf,
+    lastRunOf,
+    serverRunnerMode,
+    applyRunnerEvent,
+    applyServerRoomEvent,
+    stopRunnerStream,
+    adoptServerProject,
+    diskSync,
+    diskFlush,
     save: save2,
     render
   });

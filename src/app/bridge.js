@@ -4,14 +4,15 @@ import { $, E, clock, id, nowISO, splitList, toast } from './dom.js';
 import { icon } from './icons.js';
 import { scopeLabel, t } from './i18n.js';
 import { agentEffort, setClaudeModels } from './models.js';
-import { roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
-import { DEFAULT_RUNTIME, agentById, featureById, isStreamSilent, log, normalizeRuntime, orphanOf, project, projectDirLabel, runner, save, setLastRun, setOrphanRun, silenceThresholdMs, silentDurationMs, sprintOf, squad, state, ui } from './state.js';
+import { applyServerRoomEvent, roomCalling, roomChrome, roomCtx, roomEvent, squadSubagents, startRun, stepRunOptions } from './runner.js';
+import { DEFAULT_RUNTIME, adoptServerProject, agentById, featureById, hasAnyRunner, isStreamSilent, log, normalizeRuntime, orphanOf, project, projectDirLabel, runner, save, setLastRun, setOrphanRun, setServerLastRun, setServerRunner, silenceThresholdMs, silentDurationMs, sprintOf, squad, state, syncActiveProjectRunner, ui } from './state.js';
 import { dbSetupStatusHTML, emptyPanel, refreshFeatureModal, render, showModal, versionWhen } from './views.js';
 
 /* Claude Code bridge (server.js). The page talks to it only when it was served by the bridge. */
 export const BRIDGE_TOKEN=document.querySelector('meta[name="squad-bridge-token"]')?.content||'';
 export const runtime=()=>state.settings.runtime||(state.settings.runtime={...DEFAULT_RUNTIME});
 export const liveMode=()=>runtime().mode==='claude'&&ui.bridge.online;
+export const serverRunnerMode=()=>liveMode()&&!!ui.bridge.runner;
 export const runTag=()=>liveMode()?'CLAUDE':'DEMO';
 // Who ran it and where, for the bridge's run history (console > History).
 export function runMeta(p,a,f,kind){return{projectId:p?.id||null,agentId:a?.id||null,featureId:f&&f.id!=='new'?f.id:null,kind};}
@@ -19,7 +20,7 @@ export async function bridgeFetch(path,init={}){
  if(!BRIDGE_TOKEN)throw Error(t('bridge.err.unavailable'));
  const res=await fetch(path,{...init,headers:{'content-type':'application/json','x-squad-token':BRIDGE_TOKEN,...(init.headers||{})}});
  let body={};try{body=await res.json();}catch{}
- if(!res.ok||body.ok===false)throw Object.assign(Error(body.error||t('bridge.err.http',{status:res.status})),{status:res.status});
+ if(!res.ok||body.ok===false)throw Object.assign(Error(body.error||t('bridge.err.http',{status:res.status})),{status:res.status,body});
  return body;
 }
 export async function loadClaudeModels(refresh=false){
@@ -31,9 +32,8 @@ export async function loadClaudeModels(refresh=false){
  }catch{}
  return null;
 }
-/* Boot-time recovery: if the browser reloaded while a step/spawn/plan process was still alive on the bridge (or another open
-   window is streaming it), restore its orphan record from GET /api/runs so the UI surfaces Re-attach / Cancel and startRun
-   refuses to spawn a duplicate process. Long runs bound the initial console replay to the latest RELOAD_REPLAY_TAIL events. */
+/* Boot-time recovery: if the browser reloaded while a standalone step/spawn/plan process was still alive on the bridge (not owned by
+   the autonomous server runner), restore its orphan record from GET /api/runs so the UI surfaces Re-attach / Cancel. */
 export const RELOAD_REPLAY_TAIL=100;
 export async function hydrateOrphanRuns(){
  if(!BRIDGE_TOKEN)return 0;
@@ -41,7 +41,9 @@ export async function hydrateOrphanRuns(){
  if(!Array.isArray(d?.runs))return 0;
  let found=0;
  for(const r of d.runs){
+  if(r?.managed)continue;
   if(!(r?.alive||r?.status==='running')||!['step','spawn','plan'].includes(r.kind))continue;
+  if(ui.serverRunners?.[r.projectId])continue;
   if(runner&&(r.id===runner.runId||r.id===runner.planRunId))continue;
   const p=state?.projects?.find(x=>x.id===r.projectId);
   if(!p||orphanOf(p))continue;
@@ -77,18 +79,156 @@ export async function hydrateOrphanRuns(){
  if(found&&!runner){render();refreshFeatureModal();refreshConsole();}
  return found;
 }
+/* Live server-runner SSE feed (/api/runner/events) and automatic per-step Console tab attachment. */
+const attachedManagedRuns=new Set();
+let runnerStreamAbort=null,runnerStreamActive=false;
+export function syncServerRunnerConsoles(r){
+ if(!r||!BRIDGE_TOKEN)return;
+ const p=state?.projects?.find(x=>x.id===r.projectId);
+ const items=[];
+ if(r.planRunId)items.push({runId:r.planRunId,agentId:p?.commanderId||null,featureId:null,lastActivityAt:r.lastActivityAt||Date.now()});
+ for(const s of Array.isArray(r.active)?r.active:[]){
+  if(s.runId)items.push({runId:s.runId,agentId:s.agentId||null,featureId:s.featureId||null,lastActivityAt:s.lastActivityAt||Date.now()});
+ }
+ for(const it of items){
+  if(attachedManagedRuns.has(it.runId))continue;
+  attachedManagedRuns.add(it.runId);
+  let c=ui.consoles.find(x=>x.id===it.runId);
+  if(!c)c=newConsole({runId:it.runId,agentId:it.agentId,featureId:it.featureId,lastActivityAt:it.lastActivityAt,streamState:isStreamSilent(it.lastActivityAt)?'unknown':'working',lastSeq:0});
+  startSilenceWatch();
+  streamRun(it.runId,evt=>handleRunEvent(c,evt),{
+   onActivity(_evt,seq){
+    if(Number.isInteger(seq)&&seq>0)c.lastSeq=seq;
+    const ts=Date.now(),wasC=c.streamState;
+    c.lastActivityAt=ts;c.streamState='working';
+    const sr=ui.serverRunners?.[r.projectId];
+    if(sr){
+     const step=Array.isArray(sr.active)?sr.active.find(s=>s.runId===it.runId):null;
+     if(step){step.lastActivityAt=ts;if(step.streamState&&step.streamState!=='working'){step.streamState='working';render();refreshFeatureModal();}}
+     const times=(sr.active||[]).map(s=>s.lastActivityAt).filter(n=>Number.isFinite(n)&&n>0);
+     sr.lastActivityAt=times.length?Math.min(...times):ts;
+     if(sr.streamState&&sr.streamState!=='working'){sr.streamState='working';render();refreshFeatureModal();}
+    }
+    if(wasC!=='working')scheduleConsoleRefresh();
+   },
+   onState(st){
+    if(st==='disconnected'){c.streamState='disconnected';scheduleConsoleRefresh();}
+    else if(st==='reconnected'){c.streamState=isStreamSilent(c.lastActivityAt)?'unknown':'working';scheduleConsoleRefresh();}
+   },
+  }).then(exit=>{
+   if(exit?.disconnected){c.status='disconnected';c.streamState='disconnected';}
+   scheduleConsoleRefresh();
+  },()=>{}).finally(()=>{
+   attachedManagedRuns.delete(it.runId);
+   syncSilenceWatchLifecycle();
+  });
+ }
+}
+function syncSilenceWatchLifecycle(){
+ const anyActive=Object.values(ui.serverRunners||{}).some(r=>r.planRunId||(Array.isArray(r.active)&&r.active.length>0))||!!(runner&&(runner.runId||runner.planRunId));
+ if(anyActive)startSilenceWatch();else stopSilenceWatch();
+}
+export function applyRunnerEvent(evt){
+ if(!evt||typeof evt!=='object')return;
+ if(evt.type==='snapshot'){
+  ui.serverRunners={};ui.serverLastRuns={};
+  for(const r of Array.isArray(evt.runners)?evt.runners:[]){
+   if(r?.projectId){ui.serverRunners[r.projectId]={...r,server:true};syncServerRunnerConsoles(r);}
+  }
+  for(const [pid,lr] of Object.entries(evt.lastRuns||{}))if(lr)ui.serverLastRuns[pid]={...lr};
+  syncActiveProjectRunner();
+  if(ui.serverLastRuns[state?.projectId])setLastRun(ui.serverLastRuns[state.projectId]);
+  syncSilenceWatchLifecycle();
+  render();refreshFeatureModal();refreshConsole();
+  return;
+ }
+ if(evt.type==='runner'&&evt.projectId){
+  setServerRunner(evt.projectId,evt.runner||null);
+  setServerLastRun(evt.projectId,evt.lastRun||null);
+  if(evt.runner)syncServerRunnerConsoles(evt.runner);
+  syncSilenceWatchLifecycle();
+  render();refreshFeatureModal();refreshConsole();
+  return;
+ }
+ if(evt.type==='room'&&evt.projectId){
+  applyServerRoomEvent(evt);
+  return;
+ }
+ if(evt.type==='workspace'&&evt.projectId&&evt.project){
+  adoptServerProject(evt.projectId,evt.project,evt.rev,evt.savedAt,evt.prevRev);
+  render();refreshFeatureModal();
+  return;
+ }
+ if(evt.type==='toast'){
+  if(!evt.projectId||evt.projectId===state?.projectId){
+   const msg=evt.key?t(evt.key):evt.message;
+   if(msg)toast(msg,evt.tone==='error'?'error':'ok');
+  }
+ }
+}
+export function stopRunnerStream(){
+ runnerStreamActive=false;
+ if(runnerStreamAbort){try{runnerStreamAbort.abort();}catch{}runnerStreamAbort=null;}
+}
+export async function connectRunnerStream(){
+ if(!BRIDGE_TOKEN||!ui.bridge.runner||runnerStreamActive)return;
+ runnerStreamActive=true;
+ let attempt=0;
+ while(runnerStreamActive&&ui.bridge.runner){
+  const ctrl=typeof AbortController==='function'?new AbortController():null;
+  runnerStreamAbort=ctrl;
+  let res=null;
+  try{res=await fetch('/api/runner/events',{headers:{'x-squad-token':BRIDGE_TOKEN},...(ctrl?{signal:ctrl.signal}:{})});}catch{}
+  if(!runnerStreamActive)break;
+  if(!res||!res.ok||!res.body){
+   for(const r of Object.values(ui.serverRunners||{}))r.streamState='disconnected';
+   if(Object.keys(ui.serverRunners||{}).length)render();
+   attempt=Math.min(attempt+1,6);
+   await streamWait(500*attempt);
+   continue;
+  }
+  if(attempt>0){
+   attempt=0;
+   for(const r of Object.values(ui.serverRunners||{}))if(r.streamState==='disconnected')r.streamState='working';
+  }
+  const reader=res.body.getReader(),decoder=new TextDecoder();let buffer='';
+  try{
+   for(;runnerStreamActive;){
+    const {value,done}=await reader.read();if(done)break;
+    buffer+=decoder.decode(value,{stream:true});
+    let cut;while((cut=buffer.indexOf('\n\n'))>=0){
+     const chunk=buffer.slice(0,cut);buffer=buffer.slice(cut+2);
+     const data=chunk.split('\n').filter(l=>l.startsWith('data: ')).map(l=>l.slice(6)).join('\n');
+     if(!data)continue;
+     let evt;try{evt=JSON.parse(data);}catch{continue;}
+     applyRunnerEvent(evt);
+    }
+   }
+  }catch{}
+  if(!runnerStreamActive)break;
+  for(const r of Object.values(ui.serverRunners||{}))r.streamState='disconnected';
+  if(Object.keys(ui.serverRunners||{}).length)render();
+  attempt=Math.min(attempt+1,6);
+  await streamWait(500*attempt);
+ }
+}
 export async function checkBridge(notify=false){
- if(!BRIDGE_TOKEN){ui.bridge={online:false,checked:true,version:null,error:t('bridge.err.noBridge'),models:null,account:null,modelsAt:0};renderIndicator();return ui.bridge;}
+ if(!BRIDGE_TOKEN){ui.bridge={online:false,checked:true,version:null,error:t('bridge.err.noBridge'),models:null,account:null,modelsAt:0,runner:false};renderIndicator();return ui.bridge;}
  try{
   const h=await bridgeFetch('/api/health'+(runtime().claudePath?'?claudePath='+encodeURIComponent(runtime().claudePath):''));
-  ui.bridge={...ui.bridge,online:!!h.claudeVersion,checked:true,version:h.claudeVersion,path:h.claudePath,error:h.claudeError,defaultCwd:h.defaultCwd,projectsDir:h.projectsDir,home:h.home,platform:h.platform};
+  ui.bridge={...ui.bridge,online:!!h.claudeVersion,checked:true,version:h.claudeVersion,path:h.claudePath,error:h.claudeError,defaultCwd:h.defaultCwd,projectsDir:h.projectsDir,home:h.home,platform:h.platform,runner:!!h.runner};
   bridgeFetch('/api/config',{method:'POST',body:JSON.stringify({concurrency:runtime().concurrency})}).catch(()=>{});
   if(h.claudeVersion)await loadClaudeModels(notify);
+  if(h.runner){
+   for(const r of Object.values(ui.serverRunners||{}))syncServerRunnerConsoles(r);
+   syncSilenceWatchLifecycle();
+   connectRunnerStream();
+  }
   await hydrateOrphanRuns();
   if(notify)toast(h.claudeVersion?t('bridge.toastConnected',{version:h.claudeVersion}):t('bridge.toastClaudeFailed',{error:h.claudeError||''}),h.claudeVersion?'ok':'error');
- }catch(error){ui.bridge={...ui.bridge,online:false,checked:true,version:null,error:error.message};if(notify)toast(error.message,'error');}
+ }catch(error){ui.bridge={...ui.bridge,online:false,checked:true,version:null,error:error.message,runner:false};stopRunnerStream();if(notify)toast(error.message,'error');}
  const setupStatus=$('#dbSetupStatus');if(setupStatus)setupStatus.innerHTML=dbSetupStatusHTML();
- renderIndicator();if(!runner)render();return ui.bridge;
+ renderIndicator();if(!hasAnyRunner())render();return ui.bridge;
 }
 export function renderIndicator(){
  const el=$('#modeIndicator');if(!el)return;const live=liveMode(),b=ui.bridge,version=String(b.version||'').split(' ')[0];
@@ -163,10 +303,27 @@ export function checkStreamSilence(now=Date.now()){
   if(next==='unknown')anySilent=true;
   if(c.streamState!==next){c.streamState=next;changed=true;}
  }
- if(runner&&(runner.runId||runner.planRunId)&&runner.streamState!=='disconnected'){
+ if(runner&&!runner.server&&(runner.runId||runner.planRunId)&&runner.streamState!=='disconnected'){
   const next=isStreamSilent(runner.lastActivityAt,now)?'unknown':'working';
   if(next==='unknown')anySilent=true;
   if(runner.streamState!==next){runner.streamState=next;changed=true;}
+ }
+ for(const sr of Object.values(ui.serverRunners||{})){
+  if(sr.streamState==='disconnected')continue;
+  if(Array.isArray(sr.active)&&sr.active.length){
+   let stepSilent=false;
+   for(const s of sr.active){
+    const next=isStreamSilent(s.lastActivityAt,now)?'unknown':'working';
+    if(next==='unknown'){anySilent=true;stepSilent=true;}
+    if(s.streamState!==next){s.streamState=next;changed=true;}
+   }
+   const srNext=stepSilent?'unknown':'working';
+   if(sr.streamState!==srNext){sr.streamState=srNext;changed=true;}
+  }else if(sr.planRunId){
+   const next=isStreamSilent(sr.lastActivityAt,now)?'unknown':'working';
+   if(next==='unknown')anySilent=true;
+   if(sr.streamState!==next){sr.streamState=next;changed=true;}
+  }
  }
  if(changed){render();refreshFeatureModal();scheduleConsoleRefresh();}
  else if(anySilent){roomChrome();scheduleConsoleRefresh();if(['home','network','handoffs'].includes(ui.view))render();}
