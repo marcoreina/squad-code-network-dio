@@ -268,6 +268,10 @@ function loadApp({ immediateTimers = false, bridgeToken = '', fetchImpl = null }
       applyRunnerEvent,
       applyServerRoomEvent,
       stopRunnerStream,
+      adoptServerProject,
+      diskSync,
+      diskFlush,
+      save,
       render,
       getState: () => state,
       getUi: () => ui,
@@ -2152,4 +2156,117 @@ test('worktree branch badge, merge conflict banner, rework conflict prefill, kee
   });
   assert.equal(calls.filter(c => c.includes('/api/rooms/')).length, 0);
   assert.equal(calls.length, callsBeforeRoom);
+});
+
+test('regression: adoptServerProject preserves pending debounced and in-flight browser edits and refuses unseen server revs', async () => {
+  const puts = [];
+  let serverWs = null;
+  let serverRev = 'rev-1';
+  let releaseInFlightPut = null;
+
+  const fetchImpl = async (url, init = {}) => {
+    if (url.startsWith('/api/workspace') && init.method === 'PUT') {
+      const base = new URL('http://127.0.0.1' + url).searchParams.get('base');
+      const bodyObj = JSON.parse(init.body);
+      puts.push({ base, body: bodyObj });
+      if (releaseInFlightPut) {
+        const wait = releaseInFlightPut;
+        releaseInFlightPut = null;
+        await wait;
+      }
+      if (base !== serverRev) {
+        return { ok: false, status: 409, json: async () => ({ ok: false, error: 'Conflict', rev: serverRev }) };
+      }
+      serverRev = 'rev-' + (Number(serverRev.split('-')[1]) + 1);
+      serverWs = bodyObj;
+      return { ok: true, status: 200, json: async () => ({ ok: true, rev: serverRev, savedAt: '2026-12-28T02:00:00Z' }) };
+    }
+    if (url === '/api/workspace') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, rev: serverRev, savedAt: '2026-12-28T02:00:00Z', workspace: serverWs }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const app = loadApp({ bridgeToken: 'tok-sync', fetchImpl });
+  const state = app.getState();
+  const ui = app.getUi();
+  const ds = app.diskSync;
+  ui.bridge = { ...ui.bridge, online: true, checked: true, version: '2.1.0', runner: true };
+
+  const p = state.projects[0];
+  serverWs = JSON.parse(JSON.stringify(state));
+  Object.assign(ds, { on: true, rev: 'rev-1', last: JSON.stringify(state), json: null, timer: null, busy: false });
+  ui.serverRunners[p.id] = { projectId: p.id, phase: 'running', server: true, active: [] };
+
+  // 1) Unflushed browser edit on 250ms debounce timer: server workspace SSE arrives before timer fires
+  const initialLast = ds.last;
+  state.settings.cityShape = 'planet';
+  state.agents[0].description = 'Edited locally in browser';
+  app.save();
+  assert.notEqual(ds.timer, null, '250ms debounce timer is armed');
+
+  const serverProjV2 = JSON.parse(JSON.stringify(p));
+  serverProjV2.features[1].status = 'review';
+  serverWs.projects[0] = serverProjV2;
+  serverRev = 'rev-2';
+
+  app.adoptServerProject(p.id, serverProjV2, 'rev-2', '2026-12-28T02:00:01Z', 'rev-1');
+
+  assert.notEqual(ds.timer, null, 'pending debounce timer must not be cancelled');
+  assert.equal(ds.rev, 'rev-1', 'must not advance rev while local edit is unsaved');
+  assert.equal(ds.last, initialLast, 'must not mark unsaved browser edits as diskSync.last');
+  assert.equal(app.getState().settings.cityShape, 'planet');
+  assert.equal(app.getState().agents[0].description, 'Edited locally in browser');
+  assert.equal(app.getState().projects[0].features[1].status, 'review', 'server project update is merged into state');
+
+  // Flushing hits 409 (base=rev-1 vs server rev-2), 3-way merges local edits onto rev-2, and re-queues PUT on base=rev-2
+  await app.diskFlush();
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].base, 'rev-1');
+  assert.notEqual(ds.timer, null, 'conflict resolution re-queued merged local edits onto rev-2');
+
+  await app.diskFlush();
+  assert.equal(puts.length, 2);
+  assert.equal(puts[1].base, 'rev-2');
+  assert.equal(serverRev, 'rev-3');
+  assert.equal(serverWs.settings.cityShape, 'planet', 'local setting edit reached the database');
+  assert.equal(serverWs.agents[0].description, 'Edited locally in browser', 'local agent edit reached the database');
+  assert.equal(serverWs.projects[0].features[1].status, 'review', 'server project progress was preserved');
+
+  // 2) In-flight PUT (`diskSync.busy === true`): server event arrives mid-PUT -> sets `again` without losing edit
+  let unblockPut;
+  releaseInFlightPut = new Promise(r => { unblockPut = r; });
+  app.getState().settings.mapQuality = 'low';
+  app.save();
+  const flushInFlight = app.diskFlush();
+  assert.equal(ds.busy, true);
+
+  const serverProjV4 = JSON.parse(JSON.stringify(app.getState().projects[0]));
+  serverProjV4.features[1].branch = 'squad/f01-test';
+  app.adoptServerProject(p.id, serverProjV4, 'rev-99', '2026-12-28T02:00:05Z', 'rev-3');
+  assert.equal(ds.again, true, 'mid-flight server update keeps follow-up flush scheduled');
+  assert.notEqual(ds.rev, 'rev-99', 'must not take server rev while a PUT is in flight');
+  unblockPut();
+  await flushInFlight;
+  assert.equal(ds.busy, false);
+  assert.equal(serverWs.settings.mapQuality, 'low');
+  assert.equal(serverWs.projects[0].features[1].branch, 'squad/f01-test');
+
+  // 3) Clean tab with unseen rev from another tab (`prevRev !== diskSync.rev`): adopts project in UI without taking unseen `rev`
+  ds.timer = null;
+  ds.json = null;
+  const knownRev = ds.rev;
+  const serverProjUnseen = JSON.parse(JSON.stringify(app.getState().projects[0]));
+  serverProjUnseen.features[2].status = 'review';
+  app.adoptServerProject(p.id, serverProjUnseen, 'rev-50', '2026-12-28T02:00:10Z', 'rev-49');
+  assert.equal(app.getState().projects[0].features[2].status, 'review');
+  assert.equal(ds.rev, knownRev, 'must not jump over rev-49 from another tab that this tab never saw');
+  assert.equal(ds.timer, null, 'idle tab does not emit spurious PUTs');
+
+  // 4) Clean tab with direct `prevRev === diskSync.rev`: advances `rev` and `last` cleanly
+  const serverProjDirect = JSON.parse(JSON.stringify(app.getState().projects[0]));
+  serverProjDirect.features[2].branch = 'squad/f02-direct';
+  app.adoptServerProject(p.id, serverProjDirect, 'rev-next', '2026-12-28T02:00:12Z', knownRev);
+  assert.equal(ds.rev, 'rev-next');
+  assert.equal(ds.last, JSON.stringify(app.getState()));
 });

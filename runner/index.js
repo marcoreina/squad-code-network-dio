@@ -233,20 +233,22 @@ function createRunnerManager({
     const store = needStore();
     const info = store.readWorkspace(true);
     if (!info.exists || !info.workspace) throw bad('Workspace not initialized.', 503);
+    const prevRev = info.rev;
     const ws = info.workspace;
     const p = (ws.projects || []).find(x => x.id === projectId);
     if (!p) throw bad('Project not found.', 404);
     const lang = normalizeLang(ws.settings?.lang);
     const result = mutator({ ws, p, lang, agents: ws.agents || [], squads: ws.squads || [] });
-    const saved = store.syncWorkspace(ws, info.rev, true);
+    const saved = store.syncWorkspace(ws, prevRev, true);
     broadcast({
       type: 'workspace',
       projectId,
+      prevRev,
       rev: saved.rev,
       savedAt: saved.savedAt,
       project: p,
     });
-    return { ws, p, lang, saved, result };
+    return { ws, p, lang, prevRev, saved, result };
   }
 
   /** Protects server-managed active projects from being overwritten by stale browser workspace PUTs. */
@@ -624,7 +626,79 @@ function createRunnerManager({
     });
   }
 
-  async function launchFeatureStep(op, featureId, stepIndex, isFeatureStart, prevAgentId = null) {
+  function recordFeatureStepFailure(op, info, rawError) {
+    const { ws } = readWs();
+    const lang = normalizeLang(ws.settings?.lang);
+    const message = String(rawError || tr(lang, 'chat.claudeFail'));
+    const errRec = {
+      state: 'error',
+      projectId: op.projectId,
+      featureId: info.featureId,
+      featureKey: info.featureKey,
+      agentId: info.agentId,
+      runId: info.runId || null,
+      at: nowISO(),
+      message,
+      simulated: false,
+    };
+    op.failedIds.add(info.featureId);
+    op.errors.push(errRec);
+    setLastRun(op.projectId, errRec);
+
+    mutateProject(op.projectId, ({ p: proj, lang: lg }) => {
+      const feat = proj.features.find(x => x.id === info.featureId);
+      if (!feat) return;
+      feat.outputs ??= [];
+      feat.outputs.push({
+        agentId: info.agentId,
+        at: nowISO(),
+        text: `${tr(lg, 'room.failPrefix')} ${message}`,
+        simulated: false,
+        error: true,
+        costUsd: info.costUsd ?? null,
+        durationMs: null,
+        sessionId: info.sessionId ?? null,
+      });
+      feat.status = 'ready';
+      feat.currentAgentId = null;
+      feat.step = 0;
+      feat.resumeStep = info.stepIndex ?? 0;
+      pushLog(
+        proj,
+        tr(lg, 'log.stepFailed', {
+          agent: info.agentName || 'AGENT',
+          key: feat.key,
+          error: message.slice(0, 400),
+        }),
+        'agent',
+        info.agentId,
+        false
+      );
+    });
+
+    syncActiveTyping(op, lang);
+    roomPush(op.projectId, {
+      kind: 'say',
+      agentId: info.agentId,
+      featureKey: info.featureKey,
+      text: tr(lang, 'room.stepFailedSay', { key: info.featureKey, error: message.slice(0, 600) }),
+      error: true,
+    });
+    roomPush(op.projectId, {
+      kind: 'system',
+      text: tr(lang, 'room.stepFailedSys', { key: info.featureKey }),
+      tone: 'error',
+    });
+    broadcast({
+      type: 'toast',
+      projectId: op.projectId,
+      message: tr(lang, 'room.stepFailedToast', { name: info.agentName || 'AGENT', error: message.slice(0, 160) }),
+      tone: 'error',
+    });
+    emitRunner(op.projectId);
+  }
+
+  async function launchFeatureStep(op, featureId, stepIndex, isFeatureStart, prevAgentId = null, preWt = null) {
     const { ws } = readWs();
     const lang = normalizeLang(ws.settings?.lang);
     const runtime = ws.settings?.runtime || {};
@@ -637,7 +711,21 @@ function createRunnerManager({
     if (!a) return false;
 
     // Prepare isolated git worktree for this feature (reused across all steps of the feature and across rework).
-    const wt = await ensureFeatureWorktree({ projectsDir, folder: p.folder, feature: f });
+    let wt = preWt;
+    if (!wt) {
+      try {
+        wt = await ensureFeatureWorktree({ projectsDir, folder: p.folder, feature: f });
+      } catch (err) {
+        if (runners.get(op.projectId) === op && !shuttingDown) {
+          recordFeatureStepFailure(
+            op,
+            { featureId: f.id, featureKey: f.key, agentId: a.id, agentName: a.name, stepIndex },
+            err?.message || 'Could not create git worktree.'
+          );
+        }
+        return false;
+      }
+    }
     if (runners.get(op.projectId) !== op || op.paused || op.phase !== 'running' || shuttingDown) return false;
 
     // Update feature state in SQLite before spawning so prompt and connected tabs see the exact active step & branch.
@@ -778,7 +866,6 @@ function createRunnerManager({
       );
       return true;
     } catch (err) {
-      op.active.delete(f.id);
       await onStepClosed(op, activeStep, ctx, {
         status: 'error',
         isError: true,
@@ -790,205 +877,171 @@ function createRunnerManager({
   }
 
   async function onStepClosed(op, activeStep, ctx, exit) {
-    op.active.delete(activeStep.featureId);
-    // Cancel any open call cards left by a crashed/cancelled step.
-    for (const card of ctx.cards.values()) {
-      if (card.status === 'open') {
-        card.status = exit.status === 'cancelled' ? 'cancelled' : 'error';
-        roomUpdate(op.projectId, card);
+    const releaseActive = () => {
+      if (op.active.get(activeStep.featureId) === activeStep) {
+        op.active.delete(activeStep.featureId);
       }
-    }
+    };
+    try {
+      // Cancel any open call cards left by a crashed/cancelled step.
+      for (const card of ctx.cards.values()) {
+        if (card.status === 'open') {
+          card.status = exit.status === 'cancelled' ? 'cancelled' : 'error';
+          roomUpdate(op.projectId, card);
+        }
+      }
 
-    // Always checkpoint worktree edits into the feature's branch before transitioning state.
-    if (activeStep.worktree && activeStep.cwd) {
-      await commitWorktreeStep({
-        cwd: activeStep.cwd,
-        projectsDir,
-        message: `${activeStep.featureKey}: step ${activeStep.step + 1}/${activeStep.totalSteps} (${exit.status})`,
-      });
-    }
+      // Keep `activeStep` in `op.active` while checkpointing the worktree so a concurrent sibling `pump()`
+      // never re-launches this step (still `'running'` in SQLite) or concludes the round prematurely.
+      if (activeStep.worktree && activeStep.cwd) {
+        const cp = await commitWorktreeStep({
+          cwd: activeStep.cwd,
+          projectsDir,
+          message: `${activeStep.featureKey}: step ${activeStep.step + 1}/${activeStep.totalSteps} (${exit.status})`,
+        });
+        if (!cp.ok && !shuttingDown && runners.get(op.projectId) === op) {
+          roomPush(op.projectId, {
+            kind: 'system',
+            tone: 'warn',
+            text: `${activeStep.featureKey}: worktree checkpoint commit failed (${cp.error || 'uncommitted changes remain'}).`,
+          });
+        }
+      }
 
-    if (shuttingDown || runners.get(op.projectId) !== op || exit.status === 'cancelled' || exit.status === 'interrupted') {
-      return;
-    }
+      if (shuttingDown || runners.get(op.projectId) !== op || exit.status === 'cancelled' || exit.status === 'interrupted') {
+        releaseActive();
+        return;
+      }
 
-    const { ws } = readWs();
-    const lang = normalizeLang(ws.settings?.lang);
-    const byId = new Map((ws.agents || []).map(x => [x.id, x]));
-    const a = byId.get(activeStep.agentId);
+      const { ws } = readWs();
+      const lang = normalizeLang(ws.settings?.lang);
+      const byId = new Map((ws.agents || []).map(x => [x.id, x]));
+      const a = byId.get(activeStep.agentId);
 
-    if (exit.isError || exit.error) {
-      // Decision 3A: isolate failure to this feature, let parallel healthy features continue.
-      const message = exit.error || tr(lang, 'chat.claudeFail');
-      const errRec = {
-        state: 'error',
-        projectId: op.projectId,
-        featureId: activeStep.featureId,
-        featureKey: activeStep.featureKey,
-        agentId: activeStep.agentId,
-        runId: activeStep.runId,
-        at: nowISO(),
-        message,
-        simulated: false,
-      };
-      op.failedIds.add(activeStep.featureId);
-      op.errors.push(errRec);
-      setLastRun(op.projectId, errRec);
+      if (exit.isError || exit.error) {
+        releaseActive();
+        // Decision 3A: isolate failure to this feature, let parallel healthy features continue.
+        recordFeatureStepFailure(
+          op,
+          {
+            featureId: activeStep.featureId,
+            featureKey: activeStep.featureKey,
+            agentId: activeStep.agentId,
+            agentName: a?.name,
+            stepIndex: activeStep.step,
+            runId: activeStep.runId,
+            costUsd: exit.costUsd ?? null,
+            sessionId: exit.sessionId ?? null,
+          },
+          exit.error || tr(lang, 'chat.claudeFail')
+        );
+        await pumpAll();
+        return;
+      }
 
-      mutateProject(op.projectId, ({ p: proj, lang: lg }) => {
+      const text = exit.result || tr(lang, 'room.emptyAgentOutput');
+      const last = ctx.lastMain;
+      if (last?.raw && text.trim().startsWith(last.raw.slice(0, 300))) {
+        roomRemove(op.projectId, last);
+      }
+
+      let moreSteps = false;
+      let nextAgentId = null;
+      let featureKey = activeStep.featureKey;
+      let commanderId = null;
+
+      mutateProject(op.projectId, ({ p: proj, agents, lang: lg }) => {
+        commanderId = proj.commanderId;
         const feat = proj.features.find(x => x.id === activeStep.featureId);
         if (!feat) return;
+        featureKey = feat.key;
         feat.outputs ??= [];
         feat.outputs.push({
           agentId: activeStep.agentId,
           at: nowISO(),
-          text: `${tr(lg, 'room.failPrefix')} ${message}`,
+          text,
           simulated: false,
-          error: true,
+          error: false,
           costUsd: exit.costUsd ?? null,
-          durationMs: null,
+          durationMs: exit.durationMs ?? null,
           sessionId: exit.sessionId ?? null,
         });
-        feat.status = 'ready';
-        feat.currentAgentId = null;
-        feat.step = 0;
-        feat.resumeStep = activeStep.step;
+        if (feat.outputs.length > 300) feat.outputs.shift();
         pushLog(
           proj,
-          tr(lg, 'log.stepFailed', {
+          tr(lg, 'log.stepCompleted', {
             agent: a?.name || 'AGENT',
             key: feat.key,
-            error: message.slice(0, 400),
+            cost: exit.costUsd != null ? ` / US$ ${Number(exit.costUsd).toFixed(4)}` : '',
           }),
           'agent',
           activeStep.agentId,
           false
         );
+
+        if (activeStep.step + 1 < feat.route.length) {
+          moreSteps = true;
+          nextAgentId = feat.route[activeStep.step + 1];
+          pushHandoff(proj, agents, lg, activeStep.agentId, nextAgentId, feat, text, false, false);
+          feat.step = activeStep.step + 1;
+          feat.currentAgentId = nextAgentId;
+          feat.status = 'running';
+          op.prevByFeature.set(feat.id, activeStep.agentId);
+          pushLog(
+            proj,
+            tr(lg, 'log.stepStartedLive', { key: feat.key, step: feat.step + 1, total: feat.route.length }),
+            'agent',
+            nextAgentId,
+            false
+          );
+        } else {
+          feat.status = 'review';
+          feat.currentAgentId = null;
+          feat.step = 0;
+          feat.reworkNotes = '';
+          feat.resumeSessionId = null;
+          op.prevByFeature.delete(feat.id);
+          pushLog(proj, tr(lg, 'log.sentForReview', { key: feat.key }), 'review', activeStep.agentId, false);
+        }
       });
+      releaseActive();
+
+      if (moreSteps) {
+        roomPush(op.projectId, {
+          kind: 'baton',
+          from: activeStep.agentId,
+          to: nextAgentId,
+          featureKey,
+          text,
+          simulated: false,
+        });
+      } else {
+        roomPush(op.projectId, {
+          kind: 'baton',
+          from: activeStep.agentId,
+          to: null,
+          featureKey,
+          text,
+          simulated: false,
+          spawn: op.kind === 'spawn',
+        });
+        if (op.kind !== 'spawn') {
+          roomPush(op.projectId, {
+            kind: 'say',
+            agentId: commanderId,
+            featureKey,
+            text: tr(lang, 'room.cmdFinishedFeature', { key: featureKey }),
+          });
+        }
+        roomPush(op.projectId, { kind: 'review', featureId: activeStep.featureId, featureKey });
+      }
 
       syncActiveTyping(op, lang);
-      roomPush(op.projectId, {
-        kind: 'say',
-        agentId: activeStep.agentId,
-        featureKey: activeStep.featureKey,
-        text: tr(lang, 'room.stepFailedSay', { key: activeStep.featureKey, error: message.slice(0, 600) }),
-        error: true,
-      });
-      roomPush(op.projectId, {
-        kind: 'system',
-        text: tr(lang, 'room.stepFailedSys', { key: activeStep.featureKey }),
-        tone: 'error',
-      });
-      broadcast({
-        type: 'toast',
-        projectId: op.projectId,
-        message: tr(lang, 'room.stepFailedToast', { name: a?.name || 'AGENT', error: message.slice(0, 160) }),
-        tone: 'error',
-      });
       emitRunner(op.projectId);
       await pumpAll();
-      return;
+    } finally {
+      releaseActive();
     }
-
-    const text = exit.result || tr(lang, 'room.emptyAgentOutput');
-    const last = ctx.lastMain;
-    if (last?.raw && text.trim().startsWith(last.raw.slice(0, 300))) {
-      roomRemove(op.projectId, last);
-    }
-
-    let moreSteps = false;
-    let nextAgentId = null;
-    let featureKey = activeStep.featureKey;
-    let commanderId = null;
-
-    mutateProject(op.projectId, ({ p: proj, agents, lang: lg }) => {
-      commanderId = proj.commanderId;
-      const feat = proj.features.find(x => x.id === activeStep.featureId);
-      if (!feat) return;
-      featureKey = feat.key;
-      feat.outputs ??= [];
-      feat.outputs.push({
-        agentId: activeStep.agentId,
-        at: nowISO(),
-        text,
-        simulated: false,
-        error: false,
-        costUsd: exit.costUsd ?? null,
-        durationMs: exit.durationMs ?? null,
-        sessionId: exit.sessionId ?? null,
-      });
-      if (feat.outputs.length > 300) feat.outputs.shift();
-      pushLog(
-        proj,
-        tr(lg, 'log.stepCompleted', {
-          agent: a?.name || 'AGENT',
-          key: feat.key,
-          cost: exit.costUsd != null ? ` / US$ ${Number(exit.costUsd).toFixed(4)}` : '',
-        }),
-        'agent',
-        activeStep.agentId,
-        false
-      );
-
-      if (activeStep.step + 1 < feat.route.length) {
-        moreSteps = true;
-        nextAgentId = feat.route[activeStep.step + 1];
-        pushHandoff(proj, agents, lg, activeStep.agentId, nextAgentId, feat, text, false, false);
-        feat.step = activeStep.step + 1;
-        feat.currentAgentId = nextAgentId;
-        feat.status = 'running';
-        op.prevByFeature.set(feat.id, activeStep.agentId);
-        pushLog(
-          proj,
-          tr(lg, 'log.stepStartedLive', { key: feat.key, step: feat.step + 1, total: feat.route.length }),
-          'agent',
-          nextAgentId,
-          false
-        );
-      } else {
-        feat.status = 'review';
-        feat.currentAgentId = null;
-        feat.step = 0;
-        feat.reworkNotes = '';
-        feat.resumeSessionId = null;
-        op.prevByFeature.delete(feat.id);
-        pushLog(proj, tr(lg, 'log.sentForReview', { key: feat.key }), 'review', activeStep.agentId, false);
-      }
-    });
-
-    if (moreSteps) {
-      roomPush(op.projectId, {
-        kind: 'baton',
-        from: activeStep.agentId,
-        to: nextAgentId,
-        featureKey,
-        text,
-        simulated: false,
-      });
-    } else {
-      roomPush(op.projectId, {
-        kind: 'baton',
-        from: activeStep.agentId,
-        to: null,
-        featureKey,
-        text,
-        simulated: false,
-        spawn: op.kind === 'spawn',
-      });
-      if (op.kind !== 'spawn') {
-        roomPush(op.projectId, {
-          kind: 'say',
-          agentId: commanderId,
-          featureKey,
-          text: tr(lang, 'room.cmdFinishedFeature', { key: featureKey }),
-        });
-      }
-      roomPush(op.projectId, { kind: 'review', featureId: activeStep.featureId, featureKey });
-    }
-
-    syncActiveTyping(op, lang);
-    emitRunner(op.projectId);
-    await pumpAll();
   }
 
   async function pump(projectId) {
@@ -1065,12 +1118,14 @@ function createRunnerManager({
 
         const busyAgents = busyAgentsAcrossRunners();
         let waitingOnCapacityOrAgent = false;
+        let plannedCount = 0;
+        const batch = [];
 
         for (const item of [
           ...continuing.map(f => ({ f, isStart: false })),
           ...freshReady.map(f => ({ f, isStart: true })),
         ]) {
-          if (runners.get(projectId) !== op || op.paused || op.phase !== 'running') break;
+          if (runners.get(projectId) !== op || op.paused || op.phase !== 'running' || shuttingDown) break;
           const f = item.f;
 
           // Validate route members still belong to the project squad.
@@ -1084,7 +1139,7 @@ function createRunnerManager({
             continue;
           }
 
-          if (activeProcessCount() >= maxConc || op.active.size >= projectCap) {
+          if (activeProcessCount() + plannedCount >= maxConc || op.active.size + plannedCount >= projectCap) {
             waitingOnCapacityOrAgent = true;
             break;
           }
@@ -1104,9 +1159,38 @@ function createRunnerManager({
             continue;
           }
 
+          // Prepare worktrees sequentially per project repo (no .git/config.lock contention) before spawning child processes
+          // so parallel steps start executing back-to-back without worktree creation eating into sibling run windows on Windows.
+          let wt;
+          try {
+            wt = await ensureFeatureWorktree({ projectsDir, folder: proj.folder, feature: f });
+          } catch (err) {
+            if (runners.get(projectId) === op && !shuttingDown) {
+              recordFeatureStepFailure(
+                op,
+                {
+                  featureId: f.id,
+                  featureKey: f.key,
+                  agentId: targetAgentId,
+                  agentName: byId.get(targetAgentId)?.name,
+                  stepIndex,
+                },
+                err?.message || 'Could not create git worktree.'
+              );
+            }
+            continue;
+          }
+          if (runners.get(projectId) !== op || op.paused || op.phase !== 'running' || shuttingDown) break;
+
           busyAgents.add(targetAgentId);
+          plannedCount++;
           const prevAgentId = item.isStart ? null : op.prevByFeature.get(f.id) || f.route[stepIndex - 1] || null;
-          await launchFeatureStep(op, f.id, stepIndex, item.isStart, prevAgentId);
+          batch.push({ featureId: f.id, stepIndex, isStart: item.isStart, prevAgentId, wt });
+        }
+
+        for (const b of batch) {
+          if (runners.get(projectId) !== op || op.paused || op.phase !== 'running' || shuttingDown) break;
+          await launchFeatureStep(op, b.featureId, b.stepIndex, b.isStart, b.prevAgentId, b.wt);
         }
 
         // Check if the round has concluded.
@@ -1128,8 +1212,25 @@ function createRunnerManager({
 
   async function pumpAll() {
     for (const pid of [...runners.keys()]) {
-      await pump(pid);
+      try {
+        await pump(pid);
+      } catch (err) {
+        console.warn(`Runner pump error (${pid}): ${err?.message || err}`);
+      }
     }
+  }
+
+  function onPlanCrash(op, err) {
+    console.warn(`Runner plan error (${op.projectId}): ${err?.message || err}`);
+    if (runners.get(op.projectId) !== op || shuttingDown) return;
+    roomTyping(op.projectId, null);
+    roomPush(op.projectId, {
+      kind: 'system',
+      tone: 'error',
+      text: String(err?.message || err || 'Commander planning failed.').slice(0, 400),
+    });
+    runners.delete(op.projectId);
+    emitRunner(op.projectId);
   }
 
   function finishRound(op) {
@@ -1294,7 +1395,7 @@ function createRunnerManager({
       });
       roomPush(p.id, { kind: 'system', text: tr(lang, 'spawn.sysNote', { name: a.name, key: f.key }) });
       emitRunner(p.id);
-      pump(p.id);
+      pump(p.id).catch(err => console.warn(`Runner spawn pump error (${p.id}): ${err?.message || err}`));
       return summarize(op);
     }
 
@@ -1338,7 +1439,7 @@ function createRunnerManager({
         text: tr(lang, 'room.beginPlanNote', { what, count: 1, keys: f.key }),
       });
       emitRunner(p.id);
-      runCommanderPlan(op, [f.id]);
+      runCommanderPlan(op, [f.id]).catch(err => onPlanCrash(op, err));
       return summarize(op);
     }
 
@@ -1392,7 +1493,7 @@ function createRunnerManager({
       text: tr(lang, 'room.beginPlanNote', { what, count: pending.length, keys: pending.map(f => f.key).join(', ') }),
     });
     emitRunner(p.id);
-    runCommanderPlan(op, pending.map(f => f.id));
+    runCommanderPlan(op, pending.map(f => f.id)).catch(err => onPlanCrash(op, err));
     return summarize(op);
   }
 
@@ -1507,7 +1608,7 @@ function createRunnerManager({
       tone: 'warn',
     });
     emitRunner(projectId);
-    pumpAll();
+    pumpAll().catch(err => console.warn(`Runner stop pumpAll error: ${err?.message || err}`));
     return { ok: true, stopped: true };
   }
 
@@ -1540,7 +1641,7 @@ function createRunnerManager({
       const merge = await mergeFeatureWorktree({ projectsDir, folder: p.folder, feature: f });
       if (!merge.ok && merge.conflict) {
         const filesText = merge.files?.length ? merge.files.join(', ') : merge.branch;
-        const { p: updatedP, saved } = mutateProject(projectId, ({ p: proj }) => {
+        const { p: updatedP, prevRev, saved } = mutateProject(projectId, ({ p: proj }) => {
           const mf = proj.features.find(x => x.id === featureId);
           if (mf) {
             mf.mergeConflict = {
@@ -1571,15 +1672,25 @@ function createRunnerManager({
           conflict: true,
           ...conflictObj,
           mergeConflict: conflictObj,
+          prevRev,
           rev: saved.rev,
           savedAt: saved.savedAt,
           project: updatedP,
           feature: updatedP.features.find(x => x.id === featureId) || null,
         };
       }
+      if (!merge.ok) {
+        const errMsg = merge.error || 'Could not merge feature worktree.';
+        roomPush(projectId, {
+          kind: 'system',
+          tone: 'error',
+          text: `${f.key}: ${errMsg}`,
+        });
+        throw bad(errMsg, 409);
+      }
 
       const real = hasRealDeliverable(f);
-      const { p: updatedP, saved } = mutateProject(projectId, ({ p: proj, lang: lg }) => {
+      const { p: updatedP, prevRev, saved } = mutateProject(projectId, ({ p: proj, lang: lg }) => {
         const mf = proj.features.find(x => x.id === featureId);
         if (!mf) return;
         mf.status = 'done';
@@ -1622,6 +1733,7 @@ function createRunnerManager({
         ok: true,
         merged: !!merge.merged,
         commit: merge.commit || null,
+        prevRev,
         rev: saved.rev,
         savedAt: saved.savedAt,
         project: updatedP,
@@ -1631,7 +1743,7 @@ function createRunnerManager({
 
     // Rework (keeps `f.branch` so the agent resumes directly in the feature's worktree).
     const real = hasRealDeliverable(f);
-    const { p: updatedP, saved } = mutateProject(projectId, ({ p: proj, lang: lg }) => {
+    const { p: updatedP, prevRev, saved } = mutateProject(projectId, ({ p: proj, lang: lg }) => {
       const mf = proj.features.find(x => x.id === featureId);
       if (!mf) return;
       const maxStep = Math.max(0, (mf.route || []).length - 1);
@@ -1664,6 +1776,7 @@ function createRunnerManager({
     }
     return {
       ok: true,
+      prevRev,
       rev: saved.rev,
       savedAt: saved.savedAt,
       project: updatedP,

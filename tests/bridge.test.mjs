@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -10,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 4400 + Math.floor(Math.random() * 300);
-const BASE = `http://127.0.0.1:${PORT}`;
+let PORT = 0;
+let BASE = '';
 const tmp = prefix => mkdtempSync(path.join(tmpdir(), prefix));
 const home = tmp('squad-home-');
 const workdir = tmp('squad-work-');
@@ -22,10 +23,24 @@ const projectsRoot = tmp('squad-projects-');
 // The SQLite database (squad.db) goes here instead of ./data in the repo.
 const dataRoot = tmp('squad-data-');
 const extraDirs = [], bridges = [];
-let server, token, nextPort = PORT + 1;
+let server, token;
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 /** Starts a bridge on its own port with `dataDir` as the database folder; several starts on one folder test restarts. */
-async function startBridge(dataDir, port = nextPort++, extraEnv = {}) {
+async function startBridge(dataDir, port, extraEnv = {}) {
+  const autoPort = port === undefined;
+  if (autoPort) port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--port', String(port)], {
     cwd: workdir,
     env: { ...process.env, TEMP: tempRoot, TMP: tempRoot, TMPDIR: tempRoot, SQUAD_HOME: home, SQUAD_PROJECTS_DIR: projectsRoot, SQUAD_DATA_DIR: dataDir, SQUAD_CLAUDE_BIN: path.join(ROOT, 'tests', 'fake-claude.mjs'), SQUAD_PRINT_TOKEN: '1', ...extraEnv },
@@ -39,7 +54,7 @@ async function startBridge(dataDir, port = nextPort++, extraEnv = {}) {
   });
   const base = `http://127.0.0.1:${port}`;
   const b = {
-    proc, token: tok, base, out: () => out,
+    proc, port, token: tok, base, out: () => out,
     api: (p, init = {}) => fetch(base + p, { ...init, headers: { 'content-type': 'application/json', 'x-squad-token': tok, ...(init.headers || {}) } }),
     // Windows: a hard kill (no shutdown), like closing the terminal.
     stop: async () => { if (proc.exitCode === null) { const exited = new Promise(r => proc.once('exit', r)); proc.kill(); await exited; } },
@@ -49,6 +64,8 @@ async function startBridge(dataDir, port = nextPort++, extraEnv = {}) {
 }
 
 before(async () => {
+  PORT = await freePort();
+  BASE = `http://127.0.0.1:${PORT}`;
   const b = await startBridge(dataRoot, PORT);
   server = b.proc; token = b.token;
 });
@@ -838,13 +855,14 @@ test('a run that fails to start leaves no temp files behind', async () => {
 });
 
 function buildRunnerWorkspace({ projectId = 'p1', code = 'OP-001', name = 'Parallel Ops', folder = 'op-001-parallel', briefing = 'Ship parallel features.', concurrency = 2, features = [] } = {}) {
+  const opTools = ['Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep'];
   const agents = [
-    { id: 'cmd-1', name: 'COMMANDER', role: 'commander', model: 'sonnet', prompt: 'Lead the squad.' },
-    { id: 'arch-1', name: 'ARCHITECT', role: 'architect', model: 'sonnet', prompt: 'Guard architecture.' },
-    { id: 'po-1', name: 'PRODUCT', role: 'po', model: 'sonnet', prompt: 'Define scope.' },
-    { id: 'fe-1', name: 'FRONTEND', role: 'frontend', model: 'sonnet', prompt: 'Build UI.' },
-    { id: 'be-1', name: 'BACKEND', role: 'backend', model: 'sonnet', prompt: 'Build API.' },
-    { id: 'qa-1', name: 'QA', role: 'qa', model: 'sonnet', prompt: 'Verify quality.' },
+    { id: 'cmd-1', name: 'COMMANDER', role: 'commander', model: 'sonnet', tools: ['Read', 'Glob', 'Grep'], prompt: 'Lead the squad.' },
+    { id: 'arch-1', name: 'ARCHITECT', role: 'architect', model: 'sonnet', tools: opTools, prompt: 'Guard architecture.' },
+    { id: 'po-1', name: 'PRODUCT', role: 'po', model: 'sonnet', tools: ['Read', 'Glob', 'Grep'], prompt: 'Define scope.' },
+    { id: 'fe-1', name: 'FRONTEND', role: 'frontend', model: 'sonnet', tools: opTools, prompt: 'Build UI.' },
+    { id: 'be-1', name: 'BACKEND', role: 'backend', model: 'sonnet', tools: opTools, prompt: 'Build API.' },
+    { id: 'qa-1', name: 'QA', role: 'qa', model: 'sonnet', tools: opTools, prompt: 'Verify quality.' },
   ];
   const squad = { id: 'sq-1', name: 'Alpha Squad', commanderId: 'cmd-1', adrId: 'arch-1', prdId: 'po-1', operatorIds: ['fe-1', 'be-1', 'qa-1'] };
   const project = {
@@ -909,8 +927,8 @@ test('server runner plans via Commander, runs parallel features in isolated git 
       briefing: `Deliver UI and API in parallel.\nFAKE_PLAN:${planJson}`,
       concurrency: 2,
       features: [
-        { id: 'f1', key: 'F01', title: 'Checkout UI', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'backlog', step: 0, route: [], dependencies: ['f-setup'], description: 'Build checkout view.\nWORKTREE_WRITE:src/ui.txt=checkout-ui-v1\nWORKTREE_DELAY:220', criteria: 'Renders checkout.', outputs: [] },
-        { id: 'f2', key: 'F02', title: 'Orders API', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'backlog', step: 0, route: [], dependencies: ['f-setup'], description: 'Build orders endpoint.\nWORKTREE_WRITE:src/api.txt=orders-api-v1\nWORKTREE_DELAY:220', criteria: 'Handles POST /orders.', outputs: [] },
+        { id: 'f1', key: 'F01', title: 'Checkout UI', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'backlog', step: 0, route: [], dependencies: ['f-setup'], description: 'Build checkout view.\nWORKTREE_WRITE:src/ui.txt=checkout-ui-v1\nWORKTREE_DELAY:400', criteria: 'Renders checkout.', outputs: [] },
+        { id: 'f2', key: 'F02', title: 'Orders API', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'backlog', step: 0, route: [], dependencies: ['f-setup'], description: 'Build orders endpoint.\nWORKTREE_WRITE:src/api.txt=orders-api-v1\nWORKTREE_DELAY:400', criteria: 'Handles POST /orders.', outputs: [] },
         { id: 'f3', key: 'F03', title: 'End-to-end integration', scope: 'qa', priority: 'P2', sprintId: 'sp-1', status: 'blocked', step: 0, route: ['qa-1'], dependencies: ['f1', 'f2'], description: 'Verify integrated checkout.', criteria: 'All green.', outputs: [] },
       ],
     });
@@ -963,22 +981,33 @@ test('server runner plans via Commander, runs parallel features in isolated git 
 
     // 2) Approve Commander plan -> FRONTEND (F01) and BACKEND (F02) execute concurrently in separate git worktrees,
     // while QA never holds two feature batons simultaneously
-    let sawParallelSpecialists = false;
-    let sawDuplicateAgentBaton = false;
     const appRes = await b.api('/api/runner/p1/approve', { method: 'POST', body: '{}' });
     assert.equal(appRes.status, 200);
 
     await waitFor(async () => {
       const snap = await (await b.api('/api/runner')).json();
-      const r = findRunner(snap, 'p1');
-      if (Array.isArray(r?.active)) {
-        if (r.active.length >= 2) sawParallelSpecialists = true;
-        const agents = r.active.map(e => e.agentId);
-        if (new Set(agents).size !== agents.length) sawDuplicateAgentBaton = true;
-      }
-      return !r ? snap : null;
+      return !findRunner(snap, 'p1') ? snap : null;
     });
-    assert.equal(sawParallelSpecialists, true, 'FRONTEND and BACKEND should run concurrently in separate worktrees');
+    await waitFor(() => sseEvents.some(e => e.type === 'runner' && e.projectId === 'p1' && e.runner === null));
+
+    // Deterministically verify concurrency from exact SSE transitions + persisted run history (immune to HTTP polling jitter on Windows)
+    const runnerFrames = sseEvents.filter(e => e.type === 'runner' && e.projectId === 'p1' && Array.isArray(e.runner?.active));
+    const sawParallelSse = runnerFrames.some(e => e.runner.active.filter(s => s.runId).length >= 2);
+    const sawDuplicateAgentBaton = runnerFrames.some(e => {
+      const agents = e.runner.active.map(s => s.agentId);
+      return new Set(agents).size !== agents.length;
+    });
+    const runHistory = (await (await b.api('/api/runs?projectId=p1')).json()).runs;
+    const feRuns = runHistory.filter(r => r.agentId === 'fe-1' && r.featureId === 'f1');
+    const beRuns = runHistory.filter(r => r.agentId === 'be-1' && r.featureId === 'f2');
+    assert.equal(feRuns.length, 1, 'FRONTEND step on F01 must execute exactly once');
+    assert.equal(beRuns.length, 1, 'BACKEND step on F02 must execute exactly once');
+    const [feRun] = feRuns;
+    const [beRun] = beRuns;
+    assert.notEqual(feRun.cwd, beRun.cwd, 'parallel features run in distinct git worktree directories');
+    const timeOverlapped = Date.parse(feRun.startedAt) < Date.parse(beRun.endedAt) && Date.parse(beRun.startedAt) < Date.parse(feRun.endedAt);
+    assert.equal(sawParallelSse, true, 'SSE stream should observe FRONTEND and BACKEND active simultaneously');
+    assert.equal(timeOverlapped, true, `FRONTEND (${feRun.startedAt}..${feRun.endedAt}) and BACKEND (${beRun.startedAt}..${beRun.endedAt}) should overlap in time`);
     assert.equal(sawDuplicateAgentBaton, false, 'a single agent (QA) must never hold two active feature batons simultaneously');
 
     // 3) Inspect workspace & filesystem before human approval (Decision 1A):
@@ -1028,12 +1057,12 @@ test('server runner plans via Commander, runs parallel features in isolated git 
     const finalWs = (await (await b.api('/api/workspace')).json()).workspace;
     assert.equal(finalWs.projects[0].features.find(f => f.id === 'f3').status, 'ready', 'dependent F03 unlocks once both dependencies merge');
 
-    // Verify SSE broadcasts and persisted SQLite operation room history
+    // Verify SSE broadcasts (including prevRev on workspace events) and persisted SQLite operation room history
     sseAbort.abort();
     await sseDone;
     assert.ok(sseEvents.some(e => e.type === 'runner'));
     assert.ok(sseEvents.some(e => e.type === 'room' && e.projectId === 'p1'));
-    assert.ok(sseEvents.some(e => e.type === 'workspace'));
+    assert.ok(sseEvents.some(e => e.type === 'workspace' && e.prevRev && e.rev));
     const mem = pageTag(await page(b.base), 'squad-memory');
     assert.ok((mem.rooms?.p1?.messages || []).length >= 4, 'server runner persists operation room messages to SQLite');
   } finally {
@@ -1164,6 +1193,176 @@ test('parallel feature step failure isolates the failing feature without interru
     assert.equal((await b.api('/api/runner/p3/dismiss', { method: 'POST', body: '{}' })).status, 200);
     const cleared = await (await b.api('/api/runner')).json();
     assert.equal(cleared.lastRuns?.p3, undefined);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('regression: pre-approval worktree commit failure (index.lock) aborts approval and preserves dirty worktree and branch', async () => {
+  const { commitWorktreeStep } = createRequire(import.meta.url)('../runner/worktree.js');
+  const dir = tmp('squad-lock-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const ws = buildRunnerWorkspace({
+      projectId: 'p4',
+      code: 'OP-004',
+      folder: 'op-104-lock',
+      concurrency: 1,
+      features: [
+        { id: 'l1', key: 'F01', title: 'Locked Worktree', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Initial deliverable.\nWORKTREE_WRITE:committed.txt=step-output', criteria: 'Preserves uncommitted edits.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p4', kind: 'spawn', featureId: 'l1', agentId: 'be-1' }) })).status, 201);
+
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return !(snap.runners || []).some(r => r.projectId === 'p4');
+    });
+
+    const wsReview = (await (await b.api('/api/workspace')).json()).workspace;
+    const fReview = wsReview.projects[0].features.find(f => f.id === 'l1');
+    assert.equal(fReview.status, 'review');
+
+    const mainDir = path.join(projectsRoot, 'op-104-lock');
+    const wtDir = path.join(projectsRoot, '.worktrees', 'op-104-lock', fReview.branch.replace(/^squad\//, ''));
+    // Add an uncommitted deliverable file in the worktree and simulate a locked index (`index.lock`)
+    writeFileSync(path.join(wtDir, 'uncommitted-deliverable.txt'), 'precious-work\n', 'utf8');
+    const dotGit = readFileSync(path.join(wtDir, '.git'), 'utf8').trim();
+    const wtGitDir = path.resolve(wtDir, dotGit.replace(/^gitdir:\s*/i, ''));
+    const lockFile = path.join(wtGitDir, 'index.lock');
+    writeFileSync(lockFile, 'locked', 'utf8');
+
+    // Direct unit check on commitWorktreeStep: reports add/commit failure and dirty:true
+    const cp = await commitWorktreeStep({ cwd: wtDir, projectsDir: projectsRoot, message: 'blocked snapshot' });
+    assert.equal(cp.ok, false);
+    assert.equal(cp.dirty, true);
+    assert.ok(cp.error);
+
+    // Approving while commit fails must abort (409, conflict !== true) and keep worktree, branch, and uncommitted file intact!
+    const failApprove = await b.api('/api/projects/p4/features/l1/approve', { method: 'POST', body: '{}' });
+    assert.equal(failApprove.status, 409);
+    const failBody = await failApprove.json();
+    assert.equal(failBody.ok, false);
+    assert.notEqual(failBody.conflict, true);
+
+    assert.equal(existsSync(wtDir), true, 'dirty worktree must not be deleted when pre-approval commit fails');
+    assert.equal(readFileSync(path.join(wtDir, 'uncommitted-deliverable.txt'), 'utf8').trim(), 'precious-work');
+    const branchCheck = execFileSync('git', ['branch', '--list', fReview.branch], { cwd: mainDir, encoding: 'utf8' }).trim();
+    assert.match(branchCheck, new RegExp(fReview.branch.replace(/\//g, '\\/')));
+
+    const wsStillReview = (await (await b.api('/api/workspace')).json()).workspace;
+    const fStill = wsStillReview.projects[0].features.find(f => f.id === 'l1');
+    assert.equal(fStill.status, 'review');
+    assert.equal(fStill.mergeConflict, null);
+
+    // Remove index.lock -> approving now commits the uncommitted file, merges into mainDir, and cleans up worktree
+    rmSync(lockFile, { force: true });
+    const okApprove = await b.api('/api/projects/p4/features/l1/approve', { method: 'POST', body: '{}' });
+    assert.equal(okApprove.status, 200);
+    assert.equal(readFileSync(path.join(mainDir, 'uncommitted-deliverable.txt'), 'utf8').trim(), 'precious-work');
+    assert.equal(readFileSync(path.join(mainDir, 'committed.txt'), 'utf8').trim(), 'step-output');
+    assert.equal(existsSync(wtDir), false);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('regression: refused merge in main project folder preserves staged files and does not report a fake merge conflict', async () => {
+  const dir = tmp('squad-staged-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const ws = buildRunnerWorkspace({
+      projectId: 'p5',
+      code: 'OP-005',
+      folder: 'op-105-staged',
+      concurrency: 1,
+      features: [
+        { id: 's1', key: 'F01', title: 'Notes Feature', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Write notes.\nWORKTREE_WRITE:notes.txt=feature-notes', criteria: 'Writes notes.txt.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p5', kind: 'spawn', featureId: 's1', agentId: 'be-1' }) })).status, 201);
+
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return !(snap.runners || []).some(r => r.projectId === 'p5');
+    });
+
+    // Stage a local `notes.txt` in the main project folder (no commit), so `git merge` refuses to start without MERGE_HEAD
+    const mainDir = path.join(projectsRoot, 'op-105-staged');
+    writeFileSync(path.join(mainDir, 'notes.txt'), 'operator-staged-notes\n', 'utf8');
+    execFileSync('git', ['add', 'notes.txt'], { cwd: mainDir });
+
+    const res = await b.api('/api/projects/p5/features/s1/approve', { method: 'POST', body: '{}' });
+    assert.equal(res.status, 409);
+    const body = await res.json();
+    assert.equal(body.ok, false);
+    assert.notEqual(body.conflict, true, 'refused merge without MERGE_HEAD must not be reported as a merge conflict');
+
+    // Staged `notes.txt` in main folder must NOT be deleted!
+    assert.equal(existsSync(path.join(mainDir, 'notes.txt')), true, 'staged notes.txt in main folder must not be deleted');
+    assert.equal(readFileSync(path.join(mainDir, 'notes.txt'), 'utf8').trim(), 'operator-staged-notes');
+    const porcelain = execFileSync('git', ['status', '--porcelain'], { cwd: mainDir, encoding: 'utf8' });
+    assert.match(porcelain, /^A\s+notes\.txt/m, 'notes.txt remains staged in the main repo index');
+
+    // Feature stays in review with mergeConflict === null
+    const wsAfter = (await (await b.api('/api/workspace')).json()).workspace;
+    const fAfter = wsAfter.projects[0].features.find(f => f.id === 's1');
+    assert.equal(fAfter.status, 'review');
+    assert.equal(fAfter.mergeConflict, null);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('regression: worktree creation failure marks feature failed without crashing the bridge or hanging the runner', async () => {
+  const dir = tmp('squad-wt-err-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const planJson = JSON.stringify({ plan: [{ feature: 'F01', route: ['FRONTEND'] }] });
+    const ws = buildRunnerWorkspace({
+      projectId: 'p6',
+      code: 'OP-006',
+      folder: 'op-106-wtfail',
+      briefing: `Worktree failure resilience.\nFAKE_PLAN:${planJson}`,
+      concurrency: 1,
+      features: [
+        { id: 'w1', key: 'F01', title: 'Blocked Worktree', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Run step.', criteria: 'Handled safely.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+
+    // Place a regular file at `.worktrees/op-106-wtfail` so `mkdir` inside `ensureFeatureWorktree` throws ENOTDIR/EEXIST
+    const wtBlocker = path.join(projectsRoot, '.worktrees', 'op-106-wtfail');
+    mkdirSync(path.dirname(wtBlocker), { recursive: true });
+    writeFileSync(wtBlocker, 'blocker-file', 'utf8');
+
+    // 1) Test fire-and-forget spawn path (`pump(p.id)`): must not crash bridge and must settle runner cleanly
+    const spRes = await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p6', kind: 'spawn', featureId: 'w1', agentId: 'fe-1' }) });
+    assert.equal(spRes.status, 201);
+    const afterSpawn = await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return !(snap.runners || []).some(r => r.projectId === 'p6') ? snap : null;
+    });
+    assert.equal(afterSpawn.lastRuns?.p6?.state, 'error');
+    assert.equal((await b.api('/api/health')).status, 200);
+
+    // 2) Test sprint plan-approval path: must not leave runner stuck in `running`
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p6', kind: 'sprint', sprintId: 'sp-1' }) })).status, 201);
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return (snap.runners || []).find(r => r.projectId === 'p6')?.phase === 'awaiting';
+    });
+    assert.equal((await b.api('/api/runner/p6/approve', { method: 'POST', body: '{}' })).status, 200);
+    const afterSprint = await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return !(snap.runners || []).some(r => r.projectId === 'p6') ? snap : null;
+    });
+    assert.equal(afterSprint.lastRuns?.p6?.state, 'error');
+    const fAfter = (await (await b.api('/api/workspace')).json()).workspace.projects[0].features.find(f => f.id === 'w1');
+    assert.equal(fAfter.status, 'ready');
+    assert.equal(fAfter.outputs.at(-1)?.error, true);
   } finally {
     await b.stop();
   }

@@ -217,7 +217,7 @@ function runOptionsFor(a, r = {}, p = null, liveModels = null) {
     timeoutSec: r.timeoutSec || 900,
     addDirs: splitList(r.addDirs),
     allowedTools: [...new Set(allowed)],
-    tools: r.restrictTools !== false ? (a?.tools || []).filter(t => TOOLS.includes(t)) : undefined,
+    tools: r.restrictTools ? (a?.tools || []).filter(t => TOOLS.includes(t)) : undefined,
   };
 }
 

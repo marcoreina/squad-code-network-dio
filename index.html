@@ -21881,7 +21881,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     const payload = approve ? {} : { notes: String(opts.notes || "").trim().slice(0, 4e3), step: Number.isInteger(opts.step) ? opts.step : 0, keepContext: opts.keepContext !== false, useResume: !!opts.useResume };
     try {
       const res = await bridgeFetch(endpoint, { method: "POST", body: JSON.stringify(payload) });
-      if (res.project) adoptServerProject(p.id, res.project, res.rev, res.savedAt);
+      if (res.project) adoptServerProject(p.id, res.project, res.rev, res.savedAt, res.prevRev);
       else if (approve) {
         f.status = "done";
         f.step = 0;
@@ -21912,7 +21912,7 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     } catch (err) {
       if (err?.status === 409 && err.body?.conflict) {
         const mc = err.body.mergeConflict || err.body;
-        if (err.body.project) adoptServerProject(p.id, err.body.project, err.body.rev, err.body.savedAt);
+        if (err.body.project) adoptServerProject(p.id, err.body.project, err.body.rev, err.body.savedAt, err.body.prevRev);
         else f.mergeConflict = { branch: mc.branch || f.branch, baseBranch: mc.baseBranch || "main", files: mc.files || [], error: mc.error || err.body.error || "" };
         render();
         refreshFeatureModal();
@@ -22474,23 +22474,34 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
   var activeFeature = () => activeFeatures()[0] || null;
   var activeAgents = (p = project()) => activeFeatures(p).map((f) => f.currentAgentId).filter(Boolean);
   var activeAgent = () => activeAgents()[0] || null;
-  function adoptServerProject(projectId, projData, rev = "", savedAt = "") {
+  function adoptServerProject(projectId, projData, rev = "", savedAt = "", prevRev = "") {
     if (!state || !projData) return;
     const idx = state.projects.findIndex((p) => p.id === projectId);
     if (idx < 0) return;
+    const hasUnsaved = diskSync.busy || diskSync.timer !== null || diskSync.json != null && diskSync.json !== diskSync.last;
     state.projects[idx] = projData;
-    const json = JSON.stringify(state);
-    if (rev) diskSync.rev = String(rev);
-    if (savedAt) diskSync.savedAt = String(savedAt);
-    diskSync.last = json;
-    diskSync.json = null;
-    clearTimeout(diskSync.timer);
-    diskSync.timer = null;
+    syncActiveProjectRunner();
+    const nextJson = JSON.stringify(state);
     try {
-      localStorage.setItem(STORE, json);
+      localStorage.setItem(STORE, nextJson);
     } catch {
     }
-    diskMeta(false);
+    if (hasUnsaved) {
+      if (diskSync.on) {
+        diskSync.json = nextJson;
+        diskMeta(true);
+        if (diskSync.busy) diskSync.again = true;
+        else if (!diskSync.timer) diskSync.timer = setTimeout(diskFlush, 250);
+      }
+      return;
+    }
+    if (rev && prevRev && diskSync.rev === String(prevRev)) {
+      diskSync.rev = String(rev);
+      if (savedAt) diskSync.savedAt = String(savedAt);
+      diskSync.last = nextJson;
+      diskSync.json = null;
+      diskMeta(false);
+    }
   }
   function save2() {
     if (diskSync.setup) return;
@@ -22573,8 +22584,24 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
     }
     if (diskSync.again) {
       diskSync.again = false;
-      diskFlush();
+      return diskFlush();
     }
+  }
+  function mergeChangedList(diskList, localList, baseList, skipIds = null) {
+    if (!baseList) return diskList;
+    const baseMap = new Map(baseList.map((x) => [x.id, JSON.stringify(x)]));
+    const localIds = new Set(localList.map((x) => x.id));
+    const out = diskList.filter((x) => skipIds?.has(x.id) || localIds.has(x.id) || !baseMap.has(x.id));
+    for (const item of localList) {
+      if (skipIds?.has(item.id)) continue;
+      const baseStr = baseMap.get(item.id);
+      if (baseStr === void 0 || JSON.stringify(item) !== baseStr) {
+        const i = out.findIndex((x) => x.id === item.id);
+        if (i >= 0) out[i] = item;
+        else out.push(item);
+      }
+    }
+    return out;
   }
   async function diskConflict(json) {
     const serverActive = runner?.server || Object.keys(ui.serverRunners || {}).length > 0;
@@ -22588,15 +22615,27 @@ ${t("sim.prevContext")}: ${f.context.slice(0, 1e3)}`);
       const d = await bridgeFetch("/api/workspace");
       if (!d.workspace) throw Error(d.error || t("disk.missing"));
       if (serverActive) {
-        const keepSettings = state?.settings ? JSON.parse(JSON.stringify(state.settings)) : null;
-        const keepPid = state?.projectId;
+        let baseWs = null;
+        try {
+          if (diskSync.last) baseWs = JSON.parse(diskSync.last);
+        } catch {
+        }
         const liveSet = new Set(Object.keys(ui.serverRunners || {}));
         const next = normalizeWorkspace(d.workspace, { keepRunning: liveSet });
-        if (keepSettings) next.settings = keepSettings;
-        if (keepPid && next.projects.some((p) => p.id === keepPid)) next.projectId = keepPid;
+        if (state) {
+          if (!baseWs || JSON.stringify(state.settings) !== JSON.stringify(baseWs.settings)) next.settings = JSON.parse(JSON.stringify(state.settings));
+          if (baseWs && JSON.stringify(state.conventionLibrary) !== JSON.stringify(baseWs.conventionLibrary)) next.conventionLibrary = JSON.parse(JSON.stringify(state.conventionLibrary));
+          if (baseWs) {
+            next.agents = mergeChangedList(next.agents, state.agents, baseWs.agents);
+            next.squads = mergeChangedList(next.squads, state.squads, baseWs.squads);
+            next.projects = mergeChangedList(next.projects, state.projects, baseWs.projects, liveSet);
+          }
+          if (state.projectId && next.projects.some((p) => p.id === state.projectId)) next.projectId = state.projectId;
+        }
+        const diskNormJson = JSON.stringify(normalizeWorkspace(d.workspace, { keepRunning: liveSet }));
         state = next;
         syncActiveProjectRunner();
-        Object.assign(diskSync, { rev: d.rev, savedAt: d.savedAt, status: "ok", error: "", json: null, last: JSON.stringify(d.workspace) });
+        Object.assign(diskSync, { rev: d.rev, savedAt: d.savedAt, status: "ok", error: "", json: null, last: diskNormJson });
         const mergedJson = JSON.stringify(state);
         try {
           localStorage.setItem(STORE, mergedJson);
@@ -23686,7 +23725,7 @@ ${g}` : base).slice(0, 99e3);
       return;
     }
     if (evt.type === "workspace" && evt.projectId && evt.project) {
-      adoptServerProject(evt.projectId, evt.project, evt.rev, evt.savedAt);
+      adoptServerProject(evt.projectId, evt.project, evt.rev, evt.savedAt, evt.prevRev);
       render();
       refreshFeatureModal();
       return;
@@ -25942,6 +25981,9 @@ ${extra}` : ""}
     applyRunnerEvent,
     applyServerRoomEvent,
     stopRunnerStream,
+    adoptServerProject,
+    diskSync,
+    diskFlush,
     save: save2,
     render
   });

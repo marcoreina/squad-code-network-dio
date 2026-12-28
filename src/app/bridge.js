@@ -155,7 +155,7 @@ export function applyRunnerEvent(evt){
   return;
  }
  if(evt.type==='workspace'&&evt.projectId&&evt.project){
-  adoptServerProject(evt.projectId,evt.project,evt.rev,evt.savedAt);
+  adoptServerProject(evt.projectId,evt.project,evt.rev,evt.savedAt,evt.prevRev);
   render();refreshFeatureModal();
   return;
  }

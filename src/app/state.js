@@ -258,17 +258,33 @@ export const activeFeature=()=>activeFeatures()[0]||null;
 export const activeAgents=(p=project())=>activeFeatures(p).map(f=>f.currentAgentId).filter(Boolean);
 export const activeAgent=()=>activeAgents()[0]||null;
 export const stageMeta=stage=>AGENT_STAGES[stage]||AGENT_STAGES.discovery;
-export function adoptServerProject(projectId,projData,rev='',savedAt=''){
+export function adoptServerProject(projectId,projData,rev='',savedAt='',prevRev=''){
  if(!state||!projData)return;
  const idx=state.projects.findIndex(p=>p.id===projectId);
  if(idx<0)return;
+ const hasUnsaved=diskSync.busy||diskSync.timer!==null||(diskSync.json!=null&&diskSync.json!==diskSync.last);
  state.projects[idx]=projData;
- const json=JSON.stringify(state);
- if(rev)diskSync.rev=String(rev);
- if(savedAt)diskSync.savedAt=String(savedAt);
- diskSync.last=json;diskSync.json=null;clearTimeout(diskSync.timer);diskSync.timer=null;
- try{localStorage.setItem(STORE,json);}catch{}
- diskMeta(false);
+ syncActiveProjectRunner();
+ const nextJson=JSON.stringify(state);
+ try{localStorage.setItem(STORE,nextJson);}catch{}
+ if(hasUnsaved){
+  // Keep local unsaved edits queued with the merged server project; never cancel the timer, mark unsaved data as `last`, or advance `rev`.
+  if(diskSync.on){
+   diskSync.json=nextJson;
+   diskMeta(true);
+   if(diskSync.busy)diskSync.again=true;
+   else if(!diskSync.timer)diskSync.timer=setTimeout(diskFlush,250);
+  }
+  return;
+ }
+ // Only advance `rev` and `last` when this server write followed directly from our known `diskSync.rev` (no unseen edits from other tabs).
+ if(rev&&prevRev&&diskSync.rev===String(prevRev)){
+  diskSync.rev=String(rev);
+  if(savedAt)diskSync.savedAt=String(savedAt);
+  diskSync.last=nextJson;
+  diskSync.json=null;
+  diskMeta(false);
+ }
 }
 export function save(){if(diskSync.setup)return;const json=JSON.stringify(state);try{localStorage.setItem(STORE,json);storageAvailable=true;}catch(error){if(storageAvailable&&!diskSync.on)toast(t('storage.fullToast'),'error');storageAvailable=false;}diskQueue(json);updateStorage();}
 export function updateStorage(){const el=$('#storageState');if(!el)return;const off=diskSync.on&&diskSync.status==='error';el.innerHTML=!storageAvailable&&(!diskSync.on||off)?t('storage.none'):off?t('storage.browserOnly',{reason:t(diskSync.error==='token'?'storage.reloadPage':'storage.diskUnavailable')}):'';}
@@ -296,10 +312,25 @@ export async function diskFlush(leaving=false){
  }finally{diskSync.busy=false;}
  updateStorage();
  if(conflict){diskSync.again=false;return diskConflict(json);}
- if(diskSync.again){diskSync.again=false;diskFlush();}
+ if(diskSync.again){diskSync.again=false;return diskFlush();}
+}
+function mergeChangedList(diskList,localList,baseList,skipIds=null){
+ if(!baseList)return diskList;
+ const baseMap=new Map(baseList.map(x=>[x.id,JSON.stringify(x)]));
+ const localIds=new Set(localList.map(x=>x.id));
+ const out=diskList.filter(x=>skipIds?.has(x.id)||localIds.has(x.id)||!baseMap.has(x.id));
+ for(const item of localList){
+  if(skipIds?.has(item.id))continue;
+  const baseStr=baseMap.get(item.id);
+  if(baseStr===undefined||JSON.stringify(item)!==baseStr){
+   const i=out.findIndex(x=>x.id===item.id);
+   if(i>=0)out[i]=item;else out.push(item);
+  }
+ }
+ return out;
 }
 // Another tab or window (or the server runner) saved newer data. A browser-local run forces its data; when the server runner is active,
-// adopt the server's live project progress while preserving local UI settings.
+// adopt the server's live project progress while preserving local unsaved edits (3-way merged against `diskSync.last`).
 export async function diskConflict(json){
  const serverActive=runner?.server||Object.keys(ui.serverRunners||{}).length>0;
  if(runner&&!serverActive){diskSync.force=true;diskSync.notice=t('disk.conflictLive');return diskFlush();}
@@ -307,14 +338,22 @@ export async function diskConflict(json){
  try{
   const d=await bridgeFetch('/api/workspace');if(!d.workspace)throw Error(d.error||t('disk.missing'));
   if(serverActive){
-   const keepSettings=state?.settings?JSON.parse(JSON.stringify(state.settings)):null;
-   const keepPid=state?.projectId;
+   let baseWs=null;try{if(diskSync.last)baseWs=JSON.parse(diskSync.last);}catch{}
    const liveSet=new Set(Object.keys(ui.serverRunners||{}));
    const next=normalizeWorkspace(d.workspace,{keepRunning:liveSet});
-   if(keepSettings)next.settings=keepSettings;
-   if(keepPid&&next.projects.some(p=>p.id===keepPid))next.projectId=keepPid;
+   if(state){
+    if(!baseWs||JSON.stringify(state.settings)!==JSON.stringify(baseWs.settings))next.settings=JSON.parse(JSON.stringify(state.settings));
+    if(baseWs&&JSON.stringify(state.conventionLibrary)!==JSON.stringify(baseWs.conventionLibrary))next.conventionLibrary=JSON.parse(JSON.stringify(state.conventionLibrary));
+    if(baseWs){
+     next.agents=mergeChangedList(next.agents,state.agents,baseWs.agents);
+     next.squads=mergeChangedList(next.squads,state.squads,baseWs.squads);
+     next.projects=mergeChangedList(next.projects,state.projects,baseWs.projects,liveSet);
+    }
+    if(state.projectId&&next.projects.some(p=>p.id===state.projectId))next.projectId=state.projectId;
+   }
+   const diskNormJson=JSON.stringify(normalizeWorkspace(d.workspace,{keepRunning:liveSet}));
    state=next;syncActiveProjectRunner();
-   Object.assign(diskSync,{rev:d.rev,savedAt:d.savedAt,status:'ok',error:'',json:null,last:JSON.stringify(d.workspace)});
+   Object.assign(diskSync,{rev:d.rev,savedAt:d.savedAt,status:'ok',error:'',json:null,last:diskNormJson});
    const mergedJson=JSON.stringify(state);
    try{localStorage.setItem(STORE,mergedJson);}catch{}
    if(mergedJson!==diskSync.last)diskQueue(mergedJson);else diskMeta(false);

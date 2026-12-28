@@ -839,7 +839,7 @@ async function reviewFeatureViaBridge(p,f,approve,opts,real){
  const payload=approve?{}:{notes:String(opts.notes||'').trim().slice(0,4000),step:Number.isInteger(opts.step)?opts.step:0,keepContext:opts.keepContext!==false,useResume:!!opts.useResume};
  try{
   const res=await bridgeFetch(endpoint,{method:'POST',body:JSON.stringify(payload)});
-  if(res.project)adoptServerProject(p.id,res.project,res.rev,res.savedAt);
+  if(res.project)adoptServerProject(p.id,res.project,res.rev,res.savedAt,res.prevRev);
   else if(approve){f.status='done';f.step=0;f.currentAgentId=null;f.reworkNotes='';f.resumeStep=0;f.resumeSessionId=null;f.branch='';f.mergeConflict=null;refreshBlocked();save();}
   else{const maxStep=Math.max(0,(f.route||[]).length-1),targetStep=Number.isInteger(opts.step)&&opts.step>=0&&opts.step<=maxStep?opts.step:0;f.status='ready';f.step=targetStep;f.resumeStep=targetStep;f.currentAgentId=null;f.reworkNotes=payload.notes;f.mergeConflict=null;refreshBlocked();save();}
   closeModal();render();refreshFeatureModal();
@@ -848,7 +848,7 @@ async function reviewFeatureViaBridge(p,f,approve,opts,real){
  }catch(err){
   if(err?.status===409&&err.body?.conflict){
    const mc=err.body.mergeConflict||err.body;
-   if(err.body.project)adoptServerProject(p.id,err.body.project,err.body.rev,err.body.savedAt);
+   if(err.body.project)adoptServerProject(p.id,err.body.project,err.body.rev,err.body.savedAt,err.body.prevRev);
    else f.mergeConflict={branch:mc.branch||f.branch,baseBranch:mc.baseBranch||'main',files:mc.files||[],error:mc.error||err.body.error||''};
    render();refreshFeatureModal();
    toast(t('review.mergeConflictToast',{files:(mc.files||[]).join(', ')||mc.branch||f.key}),'error');

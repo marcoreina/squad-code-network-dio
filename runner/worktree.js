@@ -162,17 +162,50 @@ async function ensureFeatureWorktree({ projectsDir, folder, feature }) {
 
 /** Auto-commits uncommitted changes in a worktree at the end of a step so work survives across steps, rework, and restarts. */
 async function commitWorktreeStep({ cwd, projectsDir, message }) {
-  if (gitMissing || !cwd || !fs.existsSync(path.join(cwd, '.git'))) return { committed: false, head: null };
+  if (gitMissing || !cwd) return { ok: true, committed: false, dirty: false, head: null, error: null };
+  if (!fs.existsSync(path.join(cwd, '.git'))) {
+    return { ok: false, committed: false, dirty: true, head: null, error: 'Worktree .git metadata is missing.' };
+  }
   const st = await execGit(['status', '--porcelain'], { cwd, projectsDir });
-  if (!st.ok || !st.stdout.trim()) {
+  if (!st.ok) {
+    return { ok: false, committed: false, dirty: true, head: null, error: (st.stderr || st.stdout || 'git status failed.').trim() };
+  }
+  if (!st.stdout.trim()) {
     const rev = await execGit(['rev-parse', '--short', 'HEAD'], { cwd, projectsDir });
-    return { committed: false, head: rev.ok ? rev.stdout.trim() : null };
+    if (!rev.ok) {
+      return { ok: false, committed: false, dirty: true, head: null, error: (rev.stderr || 'git rev-parse failed.').trim() };
+    }
+    return { ok: true, committed: false, dirty: false, head: rev.stdout.trim(), error: null };
   }
   const idArgs = await gitCommitArgs(cwd, projectsDir);
-  await execGit(['add', '-A'], { cwd, projectsDir });
+  const addRes = await execGit(['add', '-A'], { cwd, projectsDir });
+  if (!addRes.ok) {
+    return { ok: false, committed: false, dirty: true, head: null, error: (addRes.stderr || addRes.stdout || 'git add failed.').trim() };
+  }
+  const staged = await execGit(['status', '--porcelain'], { cwd, projectsDir });
+  if (!staged.ok) {
+    return { ok: false, committed: false, dirty: true, head: null, error: (staged.stderr || staged.stdout || 'git status failed.').trim() };
+  }
+  if (!staged.stdout.trim()) {
+    const rev = await execGit(['rev-parse', '--short', 'HEAD'], { cwd, projectsDir });
+    return { ok: true, committed: false, dirty: false, head: rev.ok ? rev.stdout.trim() : null, error: null };
+  }
   const c = await execGit([...idArgs, 'commit', '-q', '-m', String(message || 'Squad step checkpoint').slice(0, 200)], { cwd, projectsDir });
+  if (!c.ok) {
+    return { ok: false, committed: false, dirty: true, head: null, error: (c.stderr || c.stdout || 'git commit failed.').trim() };
+  }
+  const afterSt = await execGit(['status', '--porcelain'], { cwd, projectsDir });
+  if (!afterSt.ok || afterSt.stdout.trim()) {
+    return {
+      ok: false,
+      committed: false,
+      dirty: true,
+      head: null,
+      error: !afterSt.ok ? (afterSt.stderr || 'git status failed.').trim() : 'Worktree still has uncommitted changes after commit.',
+    };
+  }
   const rev = await execGit(['rev-parse', '--short', 'HEAD'], { cwd, projectsDir });
-  return { committed: c.ok, head: rev.ok ? rev.stdout.trim() : null };
+  return { ok: true, committed: true, dirty: false, head: rev.ok ? rev.stdout.trim() : null, error: null };
 }
 
 async function cleanupWorktreeAndBranch({ repoDir, wtDir, branch, projectsDir }) {
@@ -188,28 +221,48 @@ async function cleanupWorktreeAndBranch({ repoDir, wtDir, branch, projectsDir })
 
 /**
  * Merges a feature's worktree branch into the main project repository when the operator approves the feature.
- * On conflict, aborts the merge cleanly so the main repository stays untouched and returns the conflicting file paths.
+ * Aborts approval if the worktree commit fails or remains dirty (preserving worktree + branch).
+ * On a merge conflict, aborts the merge (`MERGE_HEAD` only — never `reset --merge`) so staged files in the main repo stay intact.
  */
 async function mergeFeatureWorktree({ projectsDir, folder, feature }) {
   const repoDir = projectDir(projectsDir, folder);
   if (gitMissing || !fs.existsSync(path.join(repoDir, '.git'))) return { ok: true, merged: false };
 
   const { branch, dir: wtDir } = featureWorktreeSpec(projectsDir, folder, feature);
+  const baseBranch = await currentBranch(repoDir, projectsDir);
   const hasBranch = (await execGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: repoDir, projectsDir })).ok;
   if (!hasBranch) {
-    if (fs.existsSync(wtDir)) await cleanupWorktreeAndBranch({ repoDir, wtDir, branch: '', projectsDir });
+    if (fs.existsSync(wtDir)) {
+      return {
+        ok: false,
+        conflict: false,
+        branch,
+        baseBranch,
+        files: [],
+        error: `Worktree directory exists without branch ${branch}; refusing to remove unmerged worktree.`,
+      };
+    }
     return { ok: true, merged: false };
   }
 
-  if (fs.existsSync(path.join(wtDir, '.git'))) {
-    await commitWorktreeStep({
+  if (fs.existsSync(wtDir)) {
+    const snap = await commitWorktreeStep({
       cwd: wtDir,
       projectsDir,
       message: `${feature?.key || 'Feature'}: pre-approval snapshot`,
     });
+    if (!snap.ok || snap.dirty) {
+      return {
+        ok: false,
+        conflict: false,
+        branch,
+        baseBranch,
+        files: [],
+        error: `Could not commit feature worktree before approval: ${snap.error || 'worktree still has uncommitted changes.'}`,
+      };
+    }
   }
 
-  const baseBranch = await currentBranch(repoDir, projectsDir);
   const idArgs = await gitCommitArgs(repoDir, projectsDir);
   const title = [feature?.key, feature?.title].filter(Boolean).join(': ') || branch;
   const mergeRes = await execGit(
@@ -223,24 +276,25 @@ async function mergeFeatureWorktree({ projectsDir, folder, feature }) {
     return { ok: true, merged: true, commit: rev.ok ? rev.stdout.trim() : null, branch, baseBranch };
   }
 
+  const hasMergeHead = fs.existsSync(path.join(repoDir, '.git', 'MERGE_HEAD'));
   const unmerged = await execGit(['diff', '--name-only', '--diff-filter=U'], { cwd: repoDir, projectsDir });
   const files = unmerged.ok
     ? unmerged.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
     : [];
-  // Always abort an in-progress failed merge so the main project working tree remains clean.
-  if (fs.existsSync(path.join(repoDir, '.git', 'MERGE_HEAD'))) {
+  // Only run `merge --abort` when git actually entered a merge (`MERGE_HEAD` exists). Never run `git reset --merge`
+  // when `git merge` refused to start, as that deletes staged files in the main project folder.
+  if (hasMergeHead) {
     await execGit(['merge', '--abort'], { cwd: repoDir, projectsDir });
-  } else {
-    await execGit(['reset', '--merge'], { cwd: repoDir, projectsDir });
   }
-  const rawErr = (mergeRes.stderr || mergeRes.stdout || 'Git merge conflict.').trim().slice(0, 800);
+  const rawErr = (mergeRes.stderr || mergeRes.stdout || 'Git merge failed.').trim().slice(0, 800);
+  const isConflict = hasMergeHead || files.length > 0;
   return {
     ok: false,
-    conflict: true,
+    conflict: isConflict,
     branch,
     baseBranch,
-    files,
-    error: files.length ? `Merge conflict in ${files.join(', ')}` : rawErr,
+    files: isConflict ? files : [],
+    error: isConflict && files.length ? `Merge conflict in ${files.join(', ')}` : rawErr,
   };
 }
 

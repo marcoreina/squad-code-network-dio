@@ -616,6 +616,9 @@ function shutdown() {
 if (require.main === module) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  process.on('unhandledRejection', err => {
+    console.error('SQUAD/CODE: unhandled promise rejection:', err?.stack || err);
+  });
 
   // A port in use (usually another SQUAD/CODE already open) ends here, before the database is touched.
   server.on('error', err => {
