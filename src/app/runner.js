@@ -1,4 +1,4 @@
-import { BRIDGE_TOKEN, bindStreamTracking, bridgeFetch, consoleLine, executeLiveStep, handleRunEvent, liveMode, newConsole, refreshConsole, runMeta, runOptionsFor, runtime, startSilenceWatch, stopSilenceWatch, streamRun } from './bridge.js';
+import { BRIDGE_TOKEN, bindStreamTracking, bridgeFetch, consoleLine, executeLiveStep, handleRunEvent, liveMode, newConsole, refreshConsole, runMeta, runOptionsFor, runtime, serverRunnerMode, startSilenceWatch, stopSilenceWatch, streamRun, syncServerRunnerConsoles } from './bridge.js';
 import { ROLES, SCOPES, STATUS, roleLabel } from './catalog.js';
 import { CHAT_RUN, chatClean, feWait, lenientJSON, parseCoWrite, soulBlock } from './chat.js';
 import { agentSystemPrompt } from './conventions-ui.js';
@@ -6,7 +6,7 @@ import { $, E, clock, id, nowISO, renderMarkdown, slugOf, toast } from './dom.js
 import { icon } from './icons.js';
 import { roleName, scopeLabel, statusLabel, t } from './i18n.js';
 import { squadById } from './squads.js';
-import { RUN_STATES, activeFeature, agentById, agentSlug, bootMemory, currentSprint, diskSync, featureById, guardMutation, isStreamSilent, log, orphanOf, portrait, project, projectDirLabel, recordHandoff, runner, save, setLastRun, setOrphanRun, setRunner, setTimer, silentDurationMs, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, timer, ui } from './state.js';
+import { RUN_STATES, activeFeature, activeFeatures, adoptServerProject, agentById, agentSlug, bootMemory, currentSprint, diskSync, featureById, guardMutation, isStreamSilent, lastRunOf, log, orphanOf, portrait, project, projectDirLabel, recordHandoff, runner, runnerOf, save, setLastRun, setOrphanRun, setRunner, setServerLastRun, setServerRunner, setTimer, silentDurationMs, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, timer, ui } from './state.js';
 import { cancelButton, closeModal, depsReady, emptyPanel, goView, openFeatures, openOpsFeature, openOpsSection, refreshBlocked, refreshFeatureModal, render, runGate, showModal } from './views.js';
 
 // Specialists of the same family can take a scope's step (e.g. a Node.js dev covers the backend step).
@@ -69,13 +69,61 @@ const ROLE_BRIEF_ROLES=new Set(['po','architect','backend','frontend','mobile','
 const SIM_WORK_ACTS={po:[['file','a1'],['edit','a2']],architect:[['file','a1'],['edit','a2']],backend:[['file','a1'],['edit','a2'],['terminal','a3']],frontend:[['file','a1'],['edit','a2'],['terminal','a3']],qa:[['file','a1'],['terminal','a2'],['check','a3']],default:[['file','a1'],['edit','a2']]};
 export function roleFamilyOf(a){const r=a?.role;return Object.entries(ROLE_FAMILY).find(([,list])=>list.includes(r))?.[0]||r;}
 export function defaultBrief(a,f){const fam=roleFamilyOf(a),tag=`${f.key} (${f.title})`;if(f.setup&&SETUP_BRIEF_ROLES.has(fam))return t(`brief.setup.${fam}`,{f:tag});if(!f.setup&&ROLE_BRIEF_ROLES.has(fam))return t(`brief.role.${fam}`,{f:tag});return t('brief.fallback',{role:roleLabel(a),f:tag});}
-export function runControl(){if(!runner)return null;if(runner.phase==='planning')return{icon:'radio',label:t('run.planning'),busy:true};if(runner.phase==='awaiting')return{icon:'check',label:t('run.approvePlan')};return runner.paused?{icon:'play',label:t('run.resume')}:{icon:'pause',label:t('run.pause')};}
+export function runControl(r=runnerOf()){if(!r)return null;if(r.phase==='planning')return{icon:'radio',label:t('run.planning'),busy:true};if(r.phase==='awaiting')return{icon:'check',label:t('run.approvePlan')};return r.paused?{icon:'play',label:t('run.resume')}:{icon:'pause',label:t('run.pause')};}
 export function roomOf(p=project()){ui.rooms??={};return ui.rooms[p.id]??=roomHydrate(p.id);}
-// A project's saved room (#squad-memory, read once): what was live when the page closed ends there (no pending plan, no open call).
+// A project's saved room (#squad-memory, read once): unless the bridge's autonomous server runner is still live for this project,
+// pending plans and open calls from before the reload become cancelled.
 export function roomHydrate(pid){
  const r={messages:[],seq:0,typing:null},saved=bootMemory?.rooms?.[pid];if(!saved)return r;delete bootMemory.rooms[pid];
- for(const m of Array.isArray(saved.messages)?saved.messages:[]){if(!m||typeof m.id!=='string'||!/^rm\d+$/.test(m.id))continue;if(m.kind==='plan'&&m.status==='awaiting')m.status='cancelled';if(m.kind==='call'&&m.status==='open')m.status='cancelled';if(m.live)m.live=false;roomOwner.set(m,pid);r.messages.push(m);}
+ const liveR=ui.serverRunners?.[pid]||null;
+ for(const m of Array.isArray(saved.messages)?saved.messages:[]){
+  if(!m||typeof m.id!=='string'||!/^rm\d+$/.test(m.id))continue;
+  if(m.kind==='plan'&&m.status==='awaiting'&&!(liveR&&liveR.phase==='awaiting'&&liveR.planMsgId===m.id))m.status='cancelled';
+  if(m.kind==='call'&&m.status==='open'&&!(liveR&&liveR.phase==='running'))m.status='cancelled';
+  if(m.live&&!(liveR&&liveR.phase==='planning'))m.live=false;
+  roomOwner.set(m,pid);r.messages.push(m);
+ }
  r.seq=Math.max(Number(saved.seq)||0,...r.messages.map(m=>Number(m.id.slice(2))||0));return r;
+}
+export function applyServerRoomEvent({projectId,seq,upserts=[],removes=[],typing=undefined}){
+ const p=state?.projects?.find(x=>x.id===projectId);if(!p)return;
+ const r=roomOf(p);
+ if(Number.isInteger(seq)&&seq>r.seq)r.seq=seq;
+ const feed=p===project()?roomFeedEl():null,near=feed?roomNear(feed):false;
+ let addedCount=0;
+ for(const rmId of Array.isArray(removes)?removes:[]){
+  const idx=r.messages.findIndex(x=>x.id===rmId);
+  if(idx>=0)r.messages.splice(idx,1);
+  feed?.querySelector(`[data-rid="${rmId}"]`)?.remove();
+ }
+ for(const m of Array.isArray(upserts)?upserts:[]){
+  if(!m||typeof m.id!=='string')continue;
+  const n=Number(m.id.slice(2))||0;if(n>r.seq)r.seq=n;
+  roomOwner.set(m,p.id);
+  const idx=r.messages.findIndex(x=>x.id===m.id);
+  if(idx>=0){
+   r.messages[idx]=m;
+   const el=feed?.querySelector(`[data-rid="${m.id}"]`);
+   if(el)el.outerHTML=roomMsgHTML(m);
+  }else{
+   r.messages.push(m);addedCount++;
+   if(r.messages.length>ROOM_MAX)r.messages.splice(0,r.messages.length-ROOM_MAX);
+   if(feed){
+    feed.querySelector('.room-empty')?.remove();
+    feed.querySelector('.room-typing')?.remove();
+    feed.insertAdjacentHTML('beforeend',roomMsgHTML(m));
+   }
+  }
+ }
+ if(typing!==undefined)r.typing=typing||null;
+ if(feed){
+  feed.querySelector('.room-typing')?.remove();
+  const tyHTML=roomTypingHTML(r);
+  if(tyHTML)feed.insertAdjacentHTML('beforeend',tyHTML);
+  if(near)feed.scrollTop=feed.scrollHeight;
+ }
+ if(addedCount&&ui.opsChat.open&&ui.opsChat.min&&p===project()){ui.opsChat.unread+=addedCount;opsChatMini();}
+ roomChrome();
 }
 export function roomAgentName(id){const a=agentById(id);return a?a.name:String(id||'').startsWith('sub:')?String(id).slice(4).toUpperCase():t('common.agentUpper');}
 export function roomFace(id,cls=''){const a=agentById(id);return a?`<img class="room-face ${cls}" src="${portrait(a)}" alt="">`:`<span class="room-face ${cls} none">${icon('robot')}</span>`;}
@@ -114,137 +162,184 @@ export function roomTyping(agentId,label=''){const r=roomOf();r.typing=agentId?{
 // Already passed the baton in feature f (route index up to the current step, not the one holding it): room crew and office ✓.
 export function deliveredIn(f,id){if(!f||f.currentAgentId===id)return false;const i=f.route.indexOf(id);return i>=0&&i<=f.step;}
 export function hasOpenCallFrom(agentId,p=project()){
- if(!runner||!agentId)return false;
- const from=runner.roomSeq??-1,msgs=roomOf(p).messages;
+ const r=runnerOf(p);if(!r||!agentId)return false;
+ const from=r.roomSeq??-1,msgs=roomOf(p).messages;
  for(let i=msgs.length-1;i>=0;i--){const m=msgs[i],seq=+String(m.id).slice(2)||0;if(seq<=from)break;if(m.kind==='call'&&m.status==='open'&&m.from===agentId)return true;}
  return false;
+}
+function isAgentCalled(agentId,r){
+ if(roomCalling.has(agentId))return true;
+ return Array.isArray(r?.active)&&r.active.some(s=>Array.isArray(s.calling)&&s.calling.includes(agentId));
+}
+function activeStepOfAgent(agentId,r){
+ return Array.isArray(r?.active)?r.active.find(s=>s.agentId===agentId)||null:null;
 }
 /* Canonical honest run states ('working' | 'waiting' | 'done' | 'error' | 'disconnected' | 'unknown', plus 'idle' when no run applies).
    Stream silence past silenceThresholdMs() yields 'unknown' and never transitions a run to 'error'. */
 export function runStateOf(p=project(),now=Date.now()){
- if(runner&&p?.id===state.projectId){
-  if(runner.streamState==='disconnected')return'disconnected';
-  if(runner.phase==='awaiting'||runner.paused)return'waiting';
-  if((runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now)))return'unknown';
+ const r=runnerOf(p);
+ if(r){
+  if(r.streamState==='disconnected')return'disconnected';
+  if(r.phase==='awaiting'||r.paused)return'waiting';
+  const hasLiveChild=!!(r.runId||r.planRunId||(Array.isArray(r.active)&&r.active.some(s=>s.runId)));
+  const stepSilent=Array.isArray(r.active)&&r.active.some(s=>s.runId&&(s.streamState==='unknown'||isStreamSilent(s.lastActivityAt,now)));
+  if(hasLiveChild&&(stepSilent||r.streamState==='unknown'||isStreamSilent(r.lastActivityAt,now)))return'unknown';
   return'working';
  }
  if(orphanOf(p))return'disconnected';
- if(ui.lastRun&&ui.lastRun.projectId===p?.id&&RUN_STATES.includes(ui.lastRun.state))return ui.lastRun.state;
+ const lr=lastRunOf(p);
+ if(lr&&RUN_STATES.includes(lr.state))return lr.state;
  if(p?.features?.some(f=>f.status==='review'))return'waiting';
  if(p?.features?.length&&p.features.every(f=>f.status==='done'))return'done';
  return'idle';
 }
-export function agentRunState(a,p=project(),f=activeFeature(),now=Date.now()){
+export function agentRunState(a,p=project(),f=undefined,now=Date.now()){
  if(!a)return'idle';
- if(runner&&p?.id===state.projectId){
-  const disc=runner.streamState==='disconnected';
-  const silent=!!(runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now));
-  if(a.id===p.commanderId&&runner.phase==='planning')return disc?'disconnected':silent?'unknown':'working';
-  if(a.id===p.commanderId&&runner.phase==='awaiting')return'waiting';
-  if(roomCalling.has(a.id))return disc?'disconnected':runner.paused?'waiting':silent?'unknown':'working';
-  if(f&&f.currentAgentId===a.id){
+ const r=runnerOf(p);
+ if(r){
+  const disc=r.streamState==='disconnected';
+  const fs=f!==undefined?(f?[f]:[]):activeFeatures(p);
+  const af=fs.find(x=>x.currentAgentId===a.id)||null;
+  const st=activeStepOfAgent(a.id,r);
+  const actAt=st?.lastActivityAt??r.lastActivityAt;
+  const hasProc=st?!!st.runId:!!(r.runId||r.planRunId);
+  const silent=hasProc&&((st?st.streamState==='unknown':r.streamState==='unknown')||isStreamSilent(actAt,now));
+  if(a.id===p.commanderId&&r.phase==='planning')return disc?'disconnected':silent?'unknown':'working';
+  if(a.id===p.commanderId&&r.phase==='awaiting')return'waiting';
+  if(isAgentCalled(a.id,r))return disc?'disconnected':r.paused?'waiting':silent?'unknown':'working';
+  if(af){
    if(disc)return'disconnected';
-   if(runner.paused)return'waiting';
+   if(r.paused)return'waiting';
    if(silent)return'unknown';
    if(hasOpenCallFrom(a.id,p))return'waiting';
    return'working';
   }
-  if(deliveredIn(f,a.id))return'done';
-  if(f&&f.route.indexOf(a.id)>f.step)return'waiting';
+  if(fs.some(x=>deliveredIn(x,a.id)))return'done';
+  if(fs.some(x=>x.route.indexOf(a.id)>x.step))return'waiting';
   return'idle';
  }
  if(orphanOf(p)?.agentId===a.id)return'disconnected';
- if(ui.lastRun&&ui.lastRun.projectId===p?.id&&ui.lastRun.agentId===a.id&&['done','error','disconnected'].includes(ui.lastRun.state))return ui.lastRun.state;
+ const lr=lastRunOf(p);
+ if(lr&&lr.agentId===a.id&&['done','error','disconnected'].includes(lr.state))return lr.state;
  return'idle';
 }
 // What a squad member is doing in the current run (room crew column and office popups).
-export function crewStatus(a,p=project(),f=activeFeature(),now=Date.now()){
- if(runner&&p?.id===state.projectId){
-  const disc=runner.streamState==='disconnected';
-  const silent=!!(runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now));
-  const secs=Math.max(1,Math.floor(silentDurationMs(runner.lastActivityAt,now)/1000));
-  if(a.id===p.commanderId&&['planning','awaiting'].includes(runner.phase)){
-   if(runner.phase==='awaiting')return['waiting',t('room.crew.awaiting')];
+export function crewStatus(a,p=project(),f=undefined,now=Date.now()){
+ const r=runnerOf(p);
+ if(r){
+  const disc=r.streamState==='disconnected';
+  const fs=f!==undefined?(f?[f]:[]):activeFeatures(p);
+  const af=fs.find(x=>x.currentAgentId===a.id)||null;
+  const st=activeStepOfAgent(a.id,r);
+  const actAt=st?.lastActivityAt??r.lastActivityAt;
+  const hasProc=st?!!st.runId:!!(r.runId||r.planRunId);
+  const silent=hasProc&&((st?st.streamState==='unknown':r.streamState==='unknown')||isStreamSilent(actAt,now));
+  const secs=Math.max(1,Math.floor(silentDurationMs(actAt,now)/1000));
+  if(a.id===p.commanderId&&['planning','awaiting'].includes(r.phase)){
+   if(r.phase==='awaiting')return['waiting',t('room.crew.awaiting')];
    if(disc)return['disconnected',t('room.crew.disconnected')];
    if(silent)return['unknown',t('room.crew.unknown',{secs})];
    return['plan',t('room.crew.planning')];
   }
-  if(roomCalling.has(a.id)){
+  if(isAgentCalled(a.id,r)){
    if(disc)return['disconnected',t('room.crew.disconnected')];
-   if(runner.paused)return['waiting',t('room.crew.paused')];
+   if(r.paused)return['waiting',t('room.crew.paused')];
    if(silent)return['unknown',t('room.crew.unknown',{secs})];
    return['call',t('room.crew.call')];
   }
-  if(f&&f.currentAgentId===a.id){
+  if(af){
    if(disc)return['disconnected',t('room.crew.disconnected')];
-   if(runner.paused)return['waiting',t('room.crew.paused')];
+   if(r.paused)return['waiting',t('room.crew.paused')];
    if(silent)return['unknown',t('room.crew.unknown',{secs})];
    if(hasOpenCallFrom(a.id,p))return['waiting',t('room.crew.waitingCall')];
-   return['baton',t('room.crew.baton')];
+   return['baton',fs.length>1?`${t('room.crew.baton')} · ${af.key}`:t('room.crew.baton')];
   }
-  if(f&&f.route.indexOf(a.id)>f.step)return['queue',t('room.crew.queue')];
-  if(deliveredIn(f,a.id))return['done',t('room.crew.done')];
+  if(fs.some(x=>x.route.indexOf(a.id)>x.step))return['queue',t('room.crew.queue')];
+  if(fs.some(x=>deliveredIn(x,a.id)))return['done',t('room.crew.done')];
   if(a.id===p.commanderId)return['plan',t('room.crew.coord')];
   return['idle',t('room.crew.idle')];
  }
  if(orphanOf(p)?.agentId===a.id)return['disconnected',t('room.crew.disconnected')];
- if(ui.lastRun&&ui.lastRun.projectId===p?.id&&ui.lastRun.agentId===a.id){
-  if(ui.lastRun.state==='error')return['error',t('room.crew.error')];
-  if(ui.lastRun.state==='disconnected')return['disconnected',t('room.crew.disconnected')];
-  if(ui.lastRun.state==='done')return['done',t('room.crew.done')];
+ const lr=lastRunOf(p);
+ if(lr&&lr.agentId===a.id){
+  if(lr.state==='error')return['error',t('room.crew.error')];
+  if(lr.state==='disconnected')return['disconnected',t('room.crew.disconnected')];
+  if(lr.state==='done')return['done',t('room.crew.done')];
  }
  return['idle',t('room.crew.idle')];
 }
 export function roomCrewHTML(p=project()){
- const team=p.agentIds.map(agentById).filter(Boolean).sort((a,b)=>(b.role==='commander')-(a.role==='commander')),f=activeFeature();
- return`<div class="room-crew-head">SQUAD / ${E(squadById(p.squadId)?.name||'')}</div>${team.map(a=>{const [k,label]=crewStatus(a,p,f);return`<div class="room-crew-row ${k}" data-state="${agentRunState(a,p,f)}">${roomFace(a.id,'sm')}<strong>${E(a.name)}</strong><span>${E(roleLabel(a))}</span><em>${E(label)}</em></div>`;}).join('')}`;
+ const team=p.agentIds.map(agentById).filter(Boolean).sort((a,b)=>(b.role==='commander')-(a.role==='commander'));
+ return`<div class="room-crew-head">SQUAD / ${E(squadById(p.squadId)?.name||'')}</div>${team.map(a=>{const [k,label]=crewStatus(a,p);return`<div class="room-crew-row ${k}" data-state="${agentRunState(a,p)}">${roomFace(a.id,'sm')}<strong>${E(a.name)}</strong><span>${E(roleLabel(a))}</span><em>${E(label)}</em></div>`;}).join('')}`;
 }
 export function roomStatus(p=project(),now=Date.now()){
- if(!runner){
+ const r=runnerOf(p);
+ if(!r){
   if(orphanOf(p))return t('room.status.disconnectedIdle');
-  if(ui.lastRun&&ui.lastRun.projectId===p?.id){
-   if(ui.lastRun.state==='error')return t('room.status.error',{key:ui.lastRun.featureKey||p?.code||''});
-   if(ui.lastRun.state==='disconnected')return t('room.status.disconnectedIdle');
-   if(ui.lastRun.state==='done')return t('room.status.done');
+  const lr=lastRunOf(p);
+  if(lr){
+   if(lr.state==='error')return t('room.status.error',{key:lr.featureKey||p?.code||''});
+   if(lr.state==='disconnected')return t('room.status.disconnectedIdle');
+   if(lr.state==='done')return t('room.status.done');
   }
   return t(roomOf(p).messages.length?'room.status.idle':'room.status.none');
  }
- if(runner.streamState==='disconnected')return t('room.status.disconnected');
- if(runner.phase==='awaiting')return t('room.status.awaiting');
- if(runner.paused)return t(runner.inFlight?'room.status.pausing':'room.status.paused');
- if((runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now))){
-  const secs=Math.max(1,Math.floor(silentDurationMs(runner.lastActivityAt,now)/1000));
+ if(r.streamState==='disconnected')return t('room.status.disconnected');
+ if(r.phase==='awaiting')return t('room.status.awaiting');
+ if(r.paused)return t(r.inFlight?'room.status.pausing':'room.status.paused');
+ const hasLiveChild=!!(r.runId||r.planRunId||(Array.isArray(r.active)&&r.active.some(s=>s.runId)));
+ const stepSilent=Array.isArray(r.active)&&r.active.some(s=>s.runId&&(s.streamState==='unknown'||isStreamSilent(s.lastActivityAt,now)));
+ if(hasLiveChild&&(stepSilent||r.streamState==='unknown'||isStreamSilent(r.lastActivityAt,now))){
+  const secs=Math.max(1,Math.floor(silentDurationMs(r.lastActivityAt,now)/1000));
   return t('room.status.unknown',{secs});
  }
- if(runner.phase==='planning')return t('room.status.planning');
- const f=activeFeature(),a=agentById(f?.currentAgentId);
+ if(r.phase==='planning')return t('room.status.planning');
+ const fs=activeFeatures(p);
+ if(fs.length>1)return t('room.status.parallel',{count:fs.length,items:fs.map(x=>`${x.key} · ${agentById(x.currentAgentId)?.name||'?'}`).join(', ')});
+ const f=fs[0],a=agentById(f?.currentAgentId);
  return f&&a?t('room.status.step',{key:f.key,step:f.step+1,total:f.route.length,agent:a.name}):t('room.status.selecting');
 }
-export function roomControlsHTML(){const rc=runControl(),orph=!runner?orphanOf():null;return`${ui.consoles.length?`<button class="btn ghost sm" data-action="console">${icon('terminal')}${E(t('home.consoleBtn'))}</button>`:''}${orph?`${orph.kind!=='plan'?`<button class="btn primary sm" data-action="run-reattach">${icon('radio')}${E(t('orphan.reattachBtn'))}</button>`:''}<button class="btn danger sm" data-action="run-cancel-orphan">${icon('stop')}${E(t('orphan.cancelBtn'))}</button>`:''}${rc?`<button class="btn sm${runner.phase==='awaiting'?' primary':''}" data-action="run" ${rc.busy?'disabled':''}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon('stop')}${E(t('home.stopBtn'))}</button>`:''}`;}
-export function roomChrome(){officeFeed();if(!ui.opsChat.open)return;if(ui.opsChat.min)opsChatMini();const close=$('#opsChatClose');if(close)close.hidden=!!runner;const st=$('#roomStatus');if(st){const rs=runStateOf();st.textContent=roomStatus();st.parentElement.dataset.state=rs;st.parentElement.classList.toggle('idle',!runner&&rs==='idle');}const crew=$('#roomCrew');if(crew)crew.innerHTML=roomCrewHTML();const ctl=$('#roomControls'),html=roomControlsHTML();if(ctl&&ctl.dataset.html!==html){ctl.innerHTML=html;ctl.dataset.html=html;}}
+export function roomControlsHTML(){const r=runnerOf(),rc=runControl(r),orph=!r?orphanOf():null;return`${ui.consoles.length?`<button class="btn ghost sm" data-action="console">${icon('terminal')}${E(t('home.consoleBtn'))}</button>`:''}${orph?`${orph.kind!=='plan'?`<button class="btn primary sm" data-action="run-reattach">${icon('radio')}${E(t('orphan.reattachBtn'))}</button>`:''}<button class="btn danger sm" data-action="run-cancel-orphan">${icon('stop')}${E(t('orphan.cancelBtn'))}</button>`:''}${rc?`<button class="btn sm${r.phase==='awaiting'?' primary':''}" data-action="run" ${rc.busy?'disabled':''}>${icon(rc.icon)}${E(rc.label)}</button><button class="btn danger sm" data-action="stop">${icon('stop')}${E(t('home.stopBtn'))}</button>`:''}`;}
+export function roomChrome(){officeFeed();if(!ui.opsChat.open)return;const r=runnerOf();if(ui.opsChat.min)opsChatMini();const close=$('#opsChatClose');if(close)close.hidden=!!r;const st=$('#roomStatus');if(st){const rs=runStateOf();st.textContent=roomStatus();st.parentElement.dataset.state=rs;st.parentElement.classList.toggle('idle',!r&&rs==='idle');}const crew=$('#roomCrew');if(crew)crew.innerHTML=roomCrewHTML();const ctl=$('#roomControls'),html=roomControlsHTML();if(ctl&&ctl.dataset.html!==html){ctl.innerHTML=html;ctl.dataset.html=html;}}
 /* Office view of the run (MapNetwork.ops): a popup over each agent at work (who it is, what it is doing now) and the errands the
    office walks (the commander's briefing, the baton carried to the next desk, the delivery to the commander for review). Errands are
    room messages numbered by their seq, so the last delivery still plays after the run ends. Sent by render() and on room changes. */
 export let officeFrame=0,officeSig='';
 export function officeText(str,n=120){return roomClip(String(str||'').replace(/```[\s\S]*$/,'').replace(/[`*_#>|]/g,'').replace(/\s+/g,' ').trim(),n);}
 export function officeOps(now=Date.now()){
- const p=project(),r=roomOf(p),f=activeFeature(),tag=liveMode()?'CLAUDE':'DEMO',from=runner?.roomSeq??-1,msgs=r.messages.slice(-60),seqOf=m=>+String(m.id).slice(2)||0,crew=[];
+ const p=project(),r=roomOf(p),run=runnerOf(p),fs=activeFeatures(p),tag=liveMode()?'CLAUDE':'DEMO',from=run?.roomSeq??-1,msgs=r.messages.slice(-60),seqOf=m=>+String(m.id).slice(2)||0,crew=[],seenCrew=new Set();
  const pop=(a,x)=>({id:a.id,name:a.name,role:roleLabel(a),img:portrait(a),say:speech(a.id),...x,ico:icon(x.icon||'radio')});
  const speech=id=>{const m=said(id,m=>!!String(m.text||'').trim());return m?officeText(m.text,160):'';};
  const said=(id,ok)=>{for(let i=msgs.length-1;i>=0;i--){const m=msgs[i];if(seqOf(m)<=from)break;if(m.kind==='say'&&!m.human&&m.agentId===id&&ok(m))return m;}return null;};
  const doing=(m,fb)=>{const act=m?.activity?.at(-1);return act?{icon:act.icon,doing:act.text}:fb;};
  const openCall=ok=>{for(let i=msgs.length-1;i>=0;i--){const m=msgs[i];if(seqOf(m)<=from)break;if(m.kind==='call'&&m.status==='open'&&ok(m))return m;}return null;};
- const disc=!!runner&&runner.streamState==='disconnected';
- const silent=!!runner&&!disc&&!!(runner.runId||runner.planRunId)&&(runner.streamState==='unknown'||isStreamSilent(runner.lastActivityAt,now));
- const secs=runner?Math.max(1,Math.floor(silentDurationMs(runner.lastActivityAt,now)/1000)):0;
- if(runner&&['planning','awaiting'].includes(runner.phase)){const c=agentById(p.commanderId),plan=runner.phase==='planning';
-  if(c)crew.push(pop(c,{tone:!plan?'wait':disc?'disconnected':silent?'unknown':'plan',chip:!plan?t('office.chipAwaiting'):disc?t('office.chipDisconnected'):silent?t('office.chipUnknown',{secs}):t('office.chipPlanning'),...(!plan?{icon:'check',doing:t('office.doingAwait')}:disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:doing(said(c.id,m=>!m.featureKey),{icon:'flow',doing:t('office.doingPlan',{label:runner.label})})),foot:`${String(runner.label||'').toUpperCase()} · ${tag}`,hold:'war'}));}
- if(runner?.phase==='running'&&f){const a=agentById(f.currentAgentId);
-  if(a){const call=openCall(m=>m.from===a.id),callee=call&&roomAgentName(call.to||'sub:'+(call.toLabel||t('room.subagentUpper'))),waiting=call&&!runner.paused;
-   crew.push(pop(a,{tone:disc?'disconnected':runner.paused?'wait':silent?'unknown':waiting?'call':'work',chip:disc?t('office.chipDisconnected'):runner.paused?t(runner.inFlight?'office.chipPausing':'office.chipPaused'):silent?t('office.chipUnknown',{secs}):waiting?t('office.chipCalled',{name:callee}):t('office.chipWorking'),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:waiting?{icon:'phone',doing:t('office.doingWaitCall',{name:callee})}:doing(said(a.id,m=>m.featureKey===f.key&&!m.thread),{icon:'radio',doing:officeText(defaultBrief(a,f))})),foot:t('office.footStep',{key:f.key,step:f.step+1,total:f.route.length,tag})}));
-   for(const id of roomCalling){const b=agentById(id);if(!b||b.id===a.id)continue;const card=openCall(m=>m.to===id),caller=agentById(card?.from)||a;
-    crew.push(pop(b,{tone:disc?'disconnected':silent?'unknown':'call',chip:disc?t('office.chipDisconnected'):silent?t('office.chipUnknown',{secs}):t('office.chipAnswering',{name:caller.name}),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:doing(card&&said(b.id,m=>m.thread===card.id),{icon:'phone',doing:officeText(card?.text||t('office.doingCalledBy',{name:caller.name}))})),foot:t('office.footCall',{key:f.key,tag}),hold:'call',peer:caller.id}));}}}
- const postRun=!runner?(orphanOf(p)||(ui.lastRun?.projectId===p.id&&['error','disconnected'].includes(ui.lastRun.state)?ui.lastRun:null)):null;
+ const disc=!!run&&run.streamState==='disconnected';
+ const planSilent=!!run&&!disc&&!!(run.runId||run.planRunId)&&(run.streamState==='unknown'||isStreamSilent(run.lastActivityAt,now));
+ const planSecs=run?Math.max(1,Math.floor(silentDurationMs(run.lastActivityAt,now)/1000)):0;
+ if(run&&['planning','awaiting'].includes(run.phase)){const c=agentById(p.commanderId),plan=run.phase==='planning';
+  if(c){seenCrew.add(c.id);crew.push(pop(c,{tone:!plan?'wait':disc?'disconnected':planSilent?'unknown':'plan',chip:!plan?t('office.chipAwaiting'):disc?t('office.chipDisconnected'):planSilent?t('office.chipUnknown',{secs:planSecs}):t('office.chipPlanning'),...(!plan?{icon:'check',doing:t('office.doingAwait')}:disc?{icon:'radio',doing:t('office.doingDisconnected')}:planSilent?{icon:'clock',doing:t('office.doingUnknown')}:doing(said(c.id,m=>!m.featureKey),{icon:'flow',doing:t('office.doingPlan',{label:run.label})})),foot:`${String(run.label||'').toUpperCase()} · ${tag}`,hold:'war'}));}}
+ if(run?.phase==='running'){
+  for(const f of fs){
+   const a=agentById(f.currentAgentId);if(!a||seenCrew.has(a.id))continue;
+   seenCrew.add(a.id);
+   const st=activeStepOfAgent(a.id,run),actAt=st?.lastActivityAt??run.lastActivityAt;
+   const hasProc=st?!!st.runId:!!(run.runId||run.planRunId);
+   const silent=!disc&&hasProc&&((st?st.streamState==='unknown':run.streamState==='unknown')||isStreamSilent(actAt,now));
+   const secs=Math.max(1,Math.floor(silentDurationMs(actAt,now)/1000));
+   const call=openCall(m=>m.from===a.id),callee=call&&roomAgentName(call.to||'sub:'+(call.toLabel||t('room.subagentUpper'))),waiting=call&&!run.paused;
+   crew.push(pop(a,{tone:disc?'disconnected':run.paused?'wait':silent?'unknown':waiting?'call':'work',chip:disc?t('office.chipDisconnected'):run.paused?t(run.inFlight?'office.chipPausing':'office.chipPaused'):silent?t('office.chipUnknown',{secs}):waiting?t('office.chipCalled',{name:callee}):t('office.chipWorking'),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:waiting?{icon:'phone',doing:t('office.doingWaitCall',{name:callee})}:doing(said(a.id,m=>m.featureKey===f.key&&!m.thread),{icon:'radio',doing:officeText(defaultBrief(a,f))})),foot:t('office.footStep',{key:f.key,step:f.step+1,total:f.route.length,tag})}));
+   const calledIds=new Set([...roomCalling,...(Array.isArray(st?.calling)?st.calling:[])]);
+   for(const cid of calledIds){
+    const b=agentById(cid);if(!b||seenCrew.has(b.id))continue;
+    const card=openCall(m=>m.to===cid),caller=agentById(card?.from)||a;
+    if(caller.id!==a.id)continue;
+    seenCrew.add(b.id);
+    crew.push(pop(b,{tone:disc?'disconnected':silent?'unknown':'call',chip:disc?t('office.chipDisconnected'):silent?t('office.chipUnknown',{secs}):t('office.chipAnswering',{name:caller.name}),...(disc?{icon:'radio',doing:t('office.doingDisconnected')}:silent?{icon:'clock',doing:t('office.doingUnknown')}:doing(card&&said(b.id,m=>m.thread===card.id),{icon:'phone',doing:officeText(card?.text||t('office.doingCalledBy',{name:caller.name}))})),foot:t('office.footCall',{key:f.key,tag}),hold:'call',peer:caller.id}));
+   }
+  }
+ }
+ const lr=lastRunOf(p);
+ const postRun=!run?(orphanOf(p)||(lr&&['error','disconnected'].includes(lr.state)?lr:null)):null;
  if(postRun){
   const a=agentById(postRun.agentId);
   if(a&&p.agentIds.includes(a.id)){
@@ -259,7 +354,7 @@ export function officeOps(now=Date.now()){
   else if(m.kind==='baton'&&m.to)x={peer:m.to,tone:'baton',chip:t('office.chipBaton',{name:roomAgentName(m.to)}),icon:'arrow',doing:t('office.doingBaton',{key:m.featureKey})};
   else if(m.kind==='baton'&&!m.spawn&&p.commanderId&&p.commanderId!==m.from&&agentById(p.commanderId))x={peer:p.commanderId,tone:'done',chip:t('office.chipReview'),icon:'check',doing:t('office.doingReview',{key:m.featureKey})};
   if(x)events.push({seq,mover,peer:x.peer,pop:pop(a,{...x,peer:undefined,foot:`${m.featureKey} · ${m.simulated===false?'CLAUDE':'DEMO'}`})});}
- return{room:p.id,seq:r.seq,run:runner?{phase:runner.phase,paused:!!runner.paused,state:runStateOf(p,now)}:null,crew,events};
+ return{room:p.id,seq:r.seq,run:run?{phase:run.phase,paused:!!run.paused,state:runStateOf(p,now)}:null,crew,events};
 }
 export function officeSigOf(d){return JSON.stringify(d,(k,v)=>k==='img'||k==='ico'?undefined:v);}
 export function officeMark(d){officeSig=officeSigOf(d);return d;}
@@ -450,37 +545,59 @@ export function beginPlan(r,what,pending){
  openOpsChat();planWithCommander(runner,pending);
 }
 export function roomApprove(){
- const r=runner;if(!r||r.phase!=='awaiting'||!r.plan)return;const p=project();
+ const p=project(),r=runnerOf(p);if(!r||r.phase!=='awaiting'||!r.plan)return;
+ if(r.server){
+  bridgeFetch(`/api/runner/${encodeURIComponent(p.id)}/approve`,{method:'POST',body:'{}'})
+   .then(d=>{setServerRunner(p.id,d.runner||null);if(d.runner)syncServerRunnerConsoles(d.runner);render();})
+   .catch(err=>toast(err.message,'error'));
+  return;
+ }
  roomPush({kind:'say',human:true,text:t('room.approvedSay')});
  let count=0;for(const it of r.plan){const f=featureById(it.featureId);if(!f||!it.route.length||['done','review','running'].includes(f.status))continue;assignPlannedRoute(f,it.route,it.briefs);count++;}
  const card=roomOf(p).messages.find(m=>m.id===r.planMsgId);if(card){card.status='approved';roomUpdate(card);}
  log(t('log.planApproved',{count}),'plan',p.commanderId);
  r.phase='running';save();render();launchNext(r.single?r.onlyId:null);
 }
-window.addEventListener('beforeunload',event=>{if(runner&&liveMode()){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(runner&&!runner.server&&liveMode()){event.preventDefault();event.returnValue='';}});
 
-/* Sequential simulator. Human review is a separate state transition. */
+/* Sequential simulator (demo/offline) & server-runner client delegation (live). Human review is a separate state transition. */
 // In the demo, while the office is watched, the next beat also waits (at most 9 s more) until nobody is still walking to an errand.
 export function scheduleStep(callback,ms=state.settings.stepMs){clearTimeout(timer);const t0=Date.now(),go=()=>{if(!runner||runner.paused||runner.phase!=='running')return;if(!liveMode()&&Date.now()-t0<ms+9000&&!officeSettled()){setTimer(setTimeout(go,200));return;}callback();};setTimer(setTimeout(go,ms));}
+function startServerRunner(p,payload){
+ closeModal();openOpsChat();
+ bridgeFetch('/api/runner/start',{method:'POST',body:JSON.stringify({projectId:p.id,...payload})})
+  .then(d=>{setServerLastRun(p.id,null);setServerRunner(p.id,d.runner||null);if(d.runner)syncServerRunnerConsoles(d.runner);render();})
+  .catch(err=>toast(err.message,'error'));
+}
 // Runs are scoped: a whole sprint (default: the current sprint) or a single feature with its full route.
 // Every run starts with the commander planning it in the operation room; nothing executes before the person approves the plan.
 export function startRun(scope=null){
- if(runner){
-  if(runner.phase==='awaiting')return roomApprove();if(runner.phase==='planning'){if(!opsChatOn()||ui.opsChat.min)openOpsChat();return toast(t('room.stillPlanningToast'));}
+ const p=project(),r=runnerOf(p);
+ if(r){
+  if(r.phase==='awaiting')return roomApprove();
+  if(r.phase==='planning'){if(!opsChatOn()||ui.opsChat.min)openOpsChat();return toast(t('room.stillPlanningToast'));}
+  if(r.server){
+   bridgeFetch(`/api/runner/${encodeURIComponent(p.id)}/pause`,{method:'POST',body:'{}'})
+    .then(d=>{setServerRunner(p.id,d.runner||null);if(d.runner?.paused&&d.runner.inFlight)toast(t('room.pauseInFlightToast'));render();if(ui.modal==='features')openFeatures();})
+    .catch(err=>toast(err.message,'error'));
+   return;
+  }
   runner.paused=!runner.paused;clearTimeout(timer);log(t(runner.paused?'log.runPaused':'log.runResumed'),'system');roomPush({kind:'system',text:runner.paused?(runner.inFlight?t('room.pauseInFlightNote'):t('room.pausedNote')):t('room.resumedNote')});if(!runner.paused&&!runner.runId&&!runner.inFlight)scheduleStep(runner.featureId?simulationStep:launchNext);if(runner.paused&&runner.inFlight)toast(t('room.pauseInFlightToast'));save();render();if(ui.modal==='features')openFeatures();return;
  }
- if(!runGate())return;refreshBlocked();const p=project();
+ if(!runGate())return;refreshBlocked();
  if((liveMode()||(BRIDGE_TOKEN&&runtime().mode==='claude'))&&orphanOf(p)){probeOrphanBeforeStart(p,()=>startRun(scope));return;}
  if(scope?.featureId)return startFeatureRun(featureById(scope.featureId));
  const s=sprintById(scope?.sprintId,p)||currentSprint(p);if(!s)return toast(t('room.needSprintToast'),'error');
  const fs=sprintFeatures(s,p);if(!fs.length)return toast(t('room.sprintEmptyToast',{name:s.name}),'error');if(fs.every(f=>f.status==='done'))return toast(t('room.sprintDoneToast',{name:s.name}));
  const pending=fs.filter(f=>['backlog','ready','blocked'].includes(f.status)),review=fs.filter(f=>f.status==='review');
  if(!pending.some(f=>depsReady(f)))return toast(pending.length?`${s.name}: ${blockedWhy(pending[0],p)}`:review.length?t('room.sprintReviewToast',{name:s.name,keys:review.map(f=>f.key).join(', ')}):t('room.sprintNoPendingToast',{name:s.name}),'error');
+ if(serverRunnerMode())return startServerRunner(p,{kind:'sprint',sprintId:s.id});
  beginPlan({featureId:null,paused:false,single:false,sprintId:s.id,kind:'sprint',label:s.name},t('room.sprintStarted',{name:s.name}),pending);
 }
 export function startFeatureRun(f){
  if(!f)return;if(f.status==='done')return toast(t('room.featureDoneToast',{key:f.key}));if(f.status==='review')return openReview(f.id);if(!depsReady(f))return toast(blockedWhy(f),'error');
  const p=project();if((liveMode()||(BRIDGE_TOKEN&&runtime().mode==='claude'))&&orphanOf(p)){probeOrphanBeforeStart(p,()=>startFeatureRun(f));return;}
+ if(serverRunnerMode())return startServerRunner(p,{kind:'feature',featureId:f.id});
  beginPlan({featureId:null,paused:false,single:true,sprintId:sprintOf(f)?.id||'',kind:'feature',label:f.key,onlyId:f.id},t('room.featureStarted',{key:f.key}),[f]);
 }
 export function beginRun(r,what){setLastRun(null);setRunner(r);r.roomSeq=roomOf().seq;if(liveMode()){log(t('log.runStartedLive',{what,version:ui.bridge.version}),'system');project().logs.at(-1).simulated=false;}else log(t('log.runStartedDemo',{what}),'system');closeModal();}
@@ -558,7 +675,7 @@ export async function liveStep(f,a){
  finishLiveStep(f,a,p,owner,stepAtStart,exit);
 }
 export async function reattachRun(){
- if(runner)return;
+ if(runnerOf())return;
  const p=project(),orphan=orphanOf(p);if(!orphan?.runId)return;
  let detail;
  try{detail=await bridgeFetch(`/api/runs/${encodeURIComponent(orphan.runId)}`);}
@@ -569,7 +686,7 @@ export async function reattachRun(){
   }
   return toast(error?.message||t('bridge.err.streamDisconnected'),'error');
  }
- if(runner)return;
+ if(runnerOf())return;
  if(orphan.kind==='plan')return cancelOrphanedRun(false);
  const f=featureById(orphan.featureId),a=agentById(orphan.agentId);
  if(!f||!a||['done','review'].includes(f.status)){
@@ -652,7 +769,15 @@ export async function probeOrphanBeforeStart(p,proceed){
  return proceed?.();
 }
 export function stopRun(){
- if(!runner)return;clearTimeout(timer);stopSilenceWatch();setLastRun(null);const planning=['planning','awaiting'].includes(runner.phase);
+ const p=project(),r=runnerOf(p);if(!r)return;
+ const planning=['planning','awaiting'].includes(r.phase);
+ if(r.server){
+  bridgeFetch(`/api/runner/${encodeURIComponent(p.id)}/stop`,{method:'POST',body:'{}'})
+   .then(()=>{setServerRunner(p.id,null);setServerLastRun(p.id,null);render();if(ui.modal==='features')openFeatures();refreshConsole();toast(planning?t('room.planCancelledToast'):t('room.stoppedToast'));})
+   .catch(err=>toast(err.message,'error'));
+  return;
+ }
+ clearTimeout(timer);stopSilenceWatch();setLastRun(null);
  for(const id of [runner.runId,runner.planRunId])if(id)bridgeFetch(`/api/runs/${id}/cancel`,{method:'POST'}).catch(error=>toast(error.message,'error'));
  const card=planning&&roomOf().messages.find(m=>m.id===runner.planMsgId);if(card){card.status='cancelled';roomUpdate(card);}
  const f=activeFeature();if(f){f.status='ready';f.currentAgentId=null;f.step=0;}setRunner(null);roomCalling.clear();
@@ -670,6 +795,7 @@ export function openSpawn(agentId){
 function runSpawn(fid,aid){
  const p=project(),f=featureById(fid),a=agentById(aid);
  if(!f||!a||!p.agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');
+ if(serverRunnerMode())return startServerRunner(p,{kind:'spawn',featureId:fid,agentId:aid});
  f.route=[a.id];f.briefs=[];f.resumeStep=0;f.resumeSessionId=null;f.status='ready';setLastRun(null);setRunner({featureId:null,paused:false,single:true,phase:'running',kind:'spawn',label:f.key,sprintId:'',roomSeq:roomOf().seq});closeModal();log(t('log.spawnRequested',{agent:a.name,key:f.key}),'agent',a.id);roomPush({kind:'system',text:t('spawn.sysNote',{name:a.name,key:f.key})});openOpsChat();launchNext(f.id);
 }
 export function spawnAgent(form){if(!guardMutation()||!runGate())return;const d=new FormData(form),fid=d.get('featureId'),aid=d.get('agentId'),p=project(),f=featureById(fid),a=agentById(aid);if(!f||!a||!p.agentIds.includes(a.id)||!depsReady(f)||['done','review'].includes(f.status))return toast(t('spawn.unavailable'),'error');if(liveMode()&&orphanOf(p)){probeOrphanBeforeStart(p,()=>runSpawn(fid,aid));return;}runSpawn(fid,aid);}
@@ -684,7 +810,10 @@ export function hasRealDeliverable(f){
 export function reviewHTML(f){
  const real=hasRealDeliverable(f);
  const outputs=f.outputs.map(o=>`<article class="review-output"><h3>${E(agentById(o.agentId)?.name||t('review.removedAgent'))} / ${o.simulated?E(t('review.kindSim')):o.error?E(t('review.kindErr')):'CLAUDE CODE'}</h3><time>${clock(o.at)}${o.costUsd!=null?` / US$ ${Number(o.costUsd).toFixed(4)}`:''}${o.durationMs?` / ${Math.round(o.durationMs/1000)}s`:''}${o.sessionId?` / ${E(t('review.session',{id:o.sessionId.slice(0,8)}))}`:''}</time><p>${E(o.text)}</p></article>`).join('');
- const body=`<div class="between" style="margin-bottom:20px"><span class="tag">${E(f.key)} / ${E(scopeLabel(f.scope))}</span><span class="status-label ${f.status}">${E(statusLabel(f.status).toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3><div class="eyebrow" style="margin-bottom:8px">${E(t('review.criteria'))}</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">${E(t('review.deliverables'))}</div>${outputs||`<p class="prose">${E(t('review.noDeliverables'))}</p>`}<div class="notice warning">${icon('info')}${E(real?t('review.noticeReal'):t('review.noticeDemo'))}</div>`;
+ const conflict=f.mergeConflict;
+ const conflictHTML=conflict?`<div class="notice warning" style="margin-bottom:18px">${icon('lock')}<div><strong>${E(t('review.mergeConflictTitle',{branch:conflict.branch||f.branch||'worktree',base:conflict.baseBranch||'main'}))}</strong><p style="margin-top:6px">${E(t('review.mergeConflictBody',{files:(conflict.files||[]).join(', ')||conflict.error||'',base:conflict.baseBranch||'main'}))}</p></div></div>`:'';
+ const branchTag=f.branch?`<span class="tag accent">${E(t('review.branchTag',{branch:f.branch}))}</span>`:'';
+ const body=`<div class="between" style="margin-bottom:20px"><div class="flex wrap"><span class="tag">${E(f.key)} / ${E(scopeLabel(f.scope))}</span>${branchTag}</div><span class="status-label ${f.status}">${E(statusLabel(f.status).toUpperCase())}</span></div><h3 style="font-size:20px;font-weight:450;margin-bottom:18px">${E(f.title)}</h3>${conflictHTML}<div class="eyebrow" style="margin-bottom:8px">${E(t('review.criteria'))}</div><p class="prose" style="margin-bottom:25px">${E(f.criteria)}</p><div class="eyebrow" style="margin-bottom:18px">${E(t('review.deliverables'))}</div>${outputs||`<p class="prose">${E(t('review.noDeliverables'))}</p>`}<div class="notice warning">${icon('info')}${E(real?t('review.noticeReal'):t('review.noticeDemo'))}</div>`;
  const footer=f.status==='review'?`<button class="btn ghost" data-action="feature-rework" data-id="${E(f.id)}">${icon('edit')}${E(t('review.rework'))}</button><button class="btn primary" data-action="feature-approve" data-id="${E(f.id)}">${icon('check')}${E(real?t('review.approve'):t('review.approveDemo'))}</button>`:'';
  return body+(footer?`<div class="ops-detail-actions">${footer}</div>`:'');
 }
@@ -696,26 +825,54 @@ export function openReworkModal(featureId){
  const route=f.route||[],defStep=Math.max(0,route.length-1);
  const stepsHTML=route.length?route.map((id,i)=>{const a=agentById(id),sid=latestSessionFor(f,id);return`<option value="${i}" ${i===defStep?'selected':''}>${E(t('rework.stepOption',{num:i+1,name:a?.name||t('rework.agentFallback'),role:a?roleLabel(a):t('rework.specialistFallback'),session:sid?` · ${t('review.session',{id:sid.slice(0,8)})}`:''}))}</option>`;}).join(''):`<option value="0">${E(t('rework.stepFallback'))}</option>`;
  const hasSession=route.some(id=>!!latestSessionFor(f,id));
+ const prefill=f.reworkNotes||(f.mergeConflict?t('review.reworkConflictDefault',{base:f.mergeConflict.baseBranch||'main',branch:f.mergeConflict.branch||f.branch||'worktree',files:(f.mergeConflict.files||[]).join(', ')||f.key}):'');
  showModal(t('rework.title'),`${E(f.key)} / ${E(f.title)}`,
-  `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">${E(t('rework.notesLabel'))}</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="${E(t('rework.notesPlaceholder'))}" autofocus>${E(f.reworkNotes||'')}</textarea></div><div class="field full"><label for="reworkStep">${E(t('rework.stepLabel'))}</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> ${E(t('rework.keepContext'))}</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession?'checked':'disabled'}> ${E(t('rework.useResume'))}</label></div></div></form>`,
+  `<form id="reworkForm" novalidate><input type="hidden" name="featureId" value="${E(f.id)}"><div class="form-grid"><div class="field full"><label for="reworkNotes">${E(t('rework.notesLabel'))}</label><textarea id="reworkNotes" name="notes" maxlength="4000" style="min-height:110px" placeholder="${E(t('rework.notesPlaceholder'))}" autofocus>${E(prefill)}</textarea></div><div class="field full"><label for="reworkStep">${E(t('rework.stepLabel'))}</label><select id="reworkStep" name="step">${stepsHTML}</select></div><div class="field full"><label><input type="checkbox" id="reworkKeepContext" name="keepContext" checked> ${E(t('rework.keepContext'))}</label></div><div class="field full"><label><input type="checkbox" id="reworkUseResume" name="useResume" ${hasSession?'checked':'disabled'}> ${E(t('rework.useResume'))}</label></div></div></form>`,
   `<button class="btn ghost" data-action="modal-close">${E(t('common.cancel'))}</button><button class="btn primary" type="submit" form="reworkForm">${icon('edit')}${E(t('rework.submit'))}</button>`,'narrow','rework');
 }
 export function submitRework(form){
  const d=new FormData(form),step=Number(d.get('step')||0);
  approveFeature(d.get('featureId'),false,{notes:d.get('notes'),step:Number.isInteger(step)?step:0,keepContext:d.has('keepContext'),useResume:d.has('useResume')});
 }
+async function reviewFeatureViaBridge(p,f,approve,opts,real){
+ const endpoint=`/api/projects/${encodeURIComponent(p.id)}/features/${encodeURIComponent(f.id)}/${approve?'approve':'rework'}`;
+ const payload=approve?{}:{notes:String(opts.notes||'').trim().slice(0,4000),step:Number.isInteger(opts.step)?opts.step:0,keepContext:opts.keepContext!==false,useResume:!!opts.useResume};
+ try{
+  const res=await bridgeFetch(endpoint,{method:'POST',body:JSON.stringify(payload)});
+  if(res.project)adoptServerProject(p.id,res.project,res.rev,res.savedAt);
+  else if(approve){f.status='done';f.step=0;f.currentAgentId=null;f.reworkNotes='';f.resumeStep=0;f.resumeSessionId=null;f.branch='';f.mergeConflict=null;refreshBlocked();save();}
+  else{const maxStep=Math.max(0,(f.route||[]).length-1),targetStep=Number.isInteger(opts.step)&&opts.step>=0&&opts.step<=maxStep?opts.step:0;f.status='ready';f.step=targetStep;f.resumeStep=targetStep;f.currentAgentId=null;f.reworkNotes=payload.notes;f.mergeConflict=null;refreshBlocked();save();}
+  closeModal();render();refreshFeatureModal();
+  toast(approve?(real?t('review.toastApproved'):t('review.toastApprovedDemo')):t('review.toastRework'));
+  return res;
+ }catch(err){
+  if(err?.status===409&&err.body?.conflict){
+   const mc=err.body.mergeConflict||err.body;
+   if(err.body.project)adoptServerProject(p.id,err.body.project,err.body.rev,err.body.savedAt);
+   else f.mergeConflict={branch:mc.branch||f.branch,baseBranch:mc.baseBranch||'main',files:mc.files||[],error:mc.error||err.body.error||''};
+   render();refreshFeatureModal();
+   toast(t('review.mergeConflictToast',{files:(mc.files||[]).join(', ')||mc.branch||f.key}),'error');
+   return err.body;
+  }
+  toast(err.message||t('bridge.err.streamDisconnected'),'error');
+  return null;
+ }
+}
 export function approveFeature(featureId,approve,opts={}){
  const f=featureById(featureId);if(!f||f.status!=='review')return toast(t('review.onlyInReview'),'error');
  const real=hasRealDeliverable(f),p=project();
+ if(BRIDGE_TOKEN&&(f.branch||ui.bridge.runner||runnerOf(p)?.server)){
+  return reviewFeatureViaBridge(p,f,approve,opts,real);
+ }
  if(approve){
-  f.status='done';f.step=0;f.currentAgentId=null;f.reworkNotes='';f.resumeStep=0;f.resumeSessionId=null;
+  f.status='done';f.step=0;f.currentAgentId=null;f.reworkNotes='';f.resumeStep=0;f.resumeSessionId=null;f.branch='';f.mergeConflict=null;
   setLastRun({state:'done',projectId:p.id,featureId:f.id,featureKey:f.key,agentId:f.outputs.at(-1)?.agentId||p.commanderId,at:nowISO(),simulated:!real});
  }else{
   const maxStep=Math.max(0,(f.route||[]).length-1);
   const step=Number.isInteger(opts.step)&&opts.step>=0&&opts.step<=maxStep?opts.step:0;
   const notes=String(opts.notes||'').trim().slice(0,4000);
   const keepContext=opts.keepContext!==false;
-  f.status='ready';f.step=step;f.resumeStep=step;f.currentAgentId=null;f.reworkNotes=notes;
+  f.status='ready';f.step=step;f.resumeStep=step;f.currentAgentId=null;f.reworkNotes=notes;f.mergeConflict=null;
   if(!keepContext){f.context='';f.runStart=f.outputs.length;}
   const stepAgentId=f.route?.[step];
   f.resumeSessionId=opts.useResume&&stepAgentId?latestSessionFor(f,stepAgentId):null;

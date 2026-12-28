@@ -2124,4 +2124,15 @@ export default {
   'import.err.cycle': 'Backup dependencies form a cycle.',
   'import.untitled': 'Untitled',
   'import.newProject': 'New project',
+
+  // Server runner & parallel git worktrees (T4-2)
+  'room.status.parallel': '{count} features in parallel ({items})',
+  'home.parallelMeta': '{count} features running in parallel worktrees ({items})',
+  'review.branchTag': 'BRANCH {branch}',
+  'review.mergeConflictTitle': 'Merge conflict on {branch} into {base}',
+  'review.mergeConflictBody': 'Conflicting files: {files}. Request changes so an agent merges {base} and resolves the conflicts in this worktree.',
+  'review.mergeConflictToast': 'Merge conflict ({files}). Resolve via Request changes.',
+  'review.reworkConflictDefault': 'Merge branch {base} into {branch} and resolve conflicts in: {files}.',
+  'room.mergeConflictSys': 'Merge conflict while approving {key} ({files}). The main branch was kept clean; request changes to resolve in {branch}.',
+  'log.featureApprovedMerged': 'Feature {key} approved and merged ({commit}).',
 };

@@ -836,3 +836,335 @@ test('a run that fails to start leaves no temp files behind', async () => {
   assert.equal(res.status, 400);
   assert.deepEqual(tempFiles().filter(f => !before.includes(f)), []);
 });
+
+function buildRunnerWorkspace({ projectId = 'p1', code = 'OP-001', name = 'Parallel Ops', folder = 'op-001-parallel', briefing = 'Ship parallel features.', concurrency = 2, features = [] } = {}) {
+  const agents = [
+    { id: 'cmd-1', name: 'COMMANDER', role: 'commander', model: 'sonnet', prompt: 'Lead the squad.' },
+    { id: 'arch-1', name: 'ARCHITECT', role: 'architect', model: 'sonnet', prompt: 'Guard architecture.' },
+    { id: 'po-1', name: 'PRODUCT', role: 'po', model: 'sonnet', prompt: 'Define scope.' },
+    { id: 'fe-1', name: 'FRONTEND', role: 'frontend', model: 'sonnet', prompt: 'Build UI.' },
+    { id: 'be-1', name: 'BACKEND', role: 'backend', model: 'sonnet', prompt: 'Build API.' },
+    { id: 'qa-1', name: 'QA', role: 'qa', model: 'sonnet', prompt: 'Verify quality.' },
+  ];
+  const squad = { id: 'sq-1', name: 'Alpha Squad', commanderId: 'cmd-1', adrId: 'arch-1', prdId: 'po-1', operatorIds: ['fe-1', 'be-1', 'qa-1'] };
+  const project = {
+    id: projectId,
+    code,
+    name,
+    folder,
+    squadId: 'sq-1',
+    commanderId: 'cmd-1',
+    agentIds: agents.map(a => a.id),
+    briefing,
+    vision: 'Unified commerce platform.',
+    scopeIn: 'Frontend UI and Backend API.',
+    scopeOut: 'Mobile native app.',
+    glossary: 'Worktree: isolated feature checkout.',
+    architecture: 'Modular Node + ES modules.',
+    adrs: [{ id: 'adr-1', title: 'Isolated worktrees', status: 'Accepted', date: '2026-12-28', content: 'Run each parallel feature in its own git worktree.' }],
+    sprints: [{ id: 'sp-1', name: 'Sprint 01', goal: 'Parallel delivery' }],
+    features: [
+      { id: 'f-setup', key: 'F00', title: 'Initial setup', setup: true, scope: 'setup', priority: 'P0', sprintId: 'sp-1', status: 'done', step: 0, route: ['arch-1'], dependencies: [], outputs: [] },
+      ...features,
+    ],
+    logs: [],
+    handoffs: [],
+  };
+  return {
+    version: 2,
+    activeProjectId: projectId,
+    settings: { lang: 'en', runtime: { concurrency, permissionMode: 'acceptEdits', maxBudgetUsd: 5, timeoutSec: 60 } },
+    agents,
+    squads: [squad],
+    projects: [project],
+  };
+}
+
+async function waitFor(predicate, timeoutMs = 15000, intervalMs = 35) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    last = await predicate();
+    if (last) return last;
+    await new Promise(r => setTimeout(r, intervalMs));
+  }
+  throw new Error('Timed out waiting for condition');
+}
+
+test('server runner plans via Commander, runs parallel features in isolated git worktrees (1 baton per agent), and merges on human approval', async () => {
+  const dir = tmp('squad-runner-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const health = await (await b.api('/api/health')).json();
+    assert.equal(health.runner, true);
+
+    const planJson = JSON.stringify({
+      plan: [
+        { feature: 'F01', route: ['FRONTEND', 'QA'], briefs: ['Implement UI', 'Verify UI'] },
+        { feature: 'F02', route: ['BACKEND', 'QA'], briefs: ['Implement API', 'Verify API'] },
+      ],
+    });
+    const ws = buildRunnerWorkspace({
+      folder: 'op-101-parallel-merge',
+      briefing: `Deliver UI and API in parallel.\nFAKE_PLAN:${planJson}`,
+      concurrency: 2,
+      features: [
+        { id: 'f1', key: 'F01', title: 'Checkout UI', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'backlog', step: 0, route: [], dependencies: ['f-setup'], description: 'Build checkout view.\nWORKTREE_WRITE:src/ui.txt=checkout-ui-v1\nWORKTREE_DELAY:220', criteria: 'Renders checkout.', outputs: [] },
+        { id: 'f2', key: 'F02', title: 'Orders API', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'backlog', step: 0, route: [], dependencies: ['f-setup'], description: 'Build orders endpoint.\nWORKTREE_WRITE:src/api.txt=orders-api-v1\nWORKTREE_DELAY:220', criteria: 'Handles POST /orders.', outputs: [] },
+        { id: 'f3', key: 'F03', title: 'End-to-end integration', scope: 'qa', priority: 'P2', sprintId: 'sp-1', status: 'blocked', step: 0, route: ['qa-1'], dependencies: ['f1', 'f2'], description: 'Verify integrated checkout.', criteria: 'All green.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 2 }) })).status, 200);
+
+    // Subscribe to live /api/runner/events SSE stream
+    const sseAbort = new AbortController();
+    const sseEvents = [];
+    const sseDone = (async () => {
+      try {
+        const res = await fetch(`${b.base}/api/runner/events?token=${b.token}`, { signal: sseAbort.signal });
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            const dataLine = frame.split('\n').find(l => l.startsWith('data: '));
+            if (dataLine) sseEvents.push(JSON.parse(dataLine.slice(6)));
+          }
+        }
+      } catch {}
+    })();
+    await waitFor(() => sseEvents.some(e => e.type === 'snapshot'));
+
+    // 1) Start sprint runner -> Commander plans routes and pauses in 'awaiting'
+    const startRes = await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p1', kind: 'sprint', sprintId: 'sp-1' }) });
+    assert.equal(startRes.status, 201, await startRes.clone().text());
+
+    const findRunner = (snap, pid) => (Array.isArray(snap?.runners) ? snap.runners.find(r => r.projectId === pid) : null);
+
+    const awaitingSnap = await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      const r = findRunner(snap, 'p1');
+      return r?.phase === 'awaiting' ? r : null;
+    });
+    assert.equal(awaitingSnap.plan.length, 3, 'Commander plans all pending sprint features (backlog/ready/blocked)');
+    assert.deepEqual(awaitingSnap.plan.find(x => x.featureId === 'f1').route, ['fe-1', 'qa-1']);
+    assert.deepEqual(awaitingSnap.plan.find(x => x.featureId === 'f2').route, ['be-1', 'qa-1']);
+
+    // Verify #squad-runner boot tag carries live awaiting runner on page reload
+    const bootRunner = pageTag(await page(b.base), 'squad-runner');
+    assert.equal(findRunner(bootRunner, 'p1')?.phase, 'awaiting');
+
+    // 2) Approve Commander plan -> FRONTEND (F01) and BACKEND (F02) execute concurrently in separate git worktrees,
+    // while QA never holds two feature batons simultaneously
+    let sawParallelSpecialists = false;
+    let sawDuplicateAgentBaton = false;
+    const appRes = await b.api('/api/runner/p1/approve', { method: 'POST', body: '{}' });
+    assert.equal(appRes.status, 200);
+
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      const r = findRunner(snap, 'p1');
+      if (Array.isArray(r?.active)) {
+        if (r.active.length >= 2) sawParallelSpecialists = true;
+        const agents = r.active.map(e => e.agentId);
+        if (new Set(agents).size !== agents.length) sawDuplicateAgentBaton = true;
+      }
+      return !r ? snap : null;
+    });
+    assert.equal(sawParallelSpecialists, true, 'FRONTEND and BACKEND should run concurrently in separate worktrees');
+    assert.equal(sawDuplicateAgentBaton, false, 'a single agent (QA) must never hold two active feature batons simultaneously');
+
+    // 3) Inspect workspace & filesystem before human approval (Decision 1A):
+    // main project folder has neither file yet; each feature's worktree has its own committed changes on squad/*
+    const mainDir = path.join(projectsRoot, 'op-101-parallel-merge');
+    const wtRoot = path.join(projectsRoot, '.worktrees', 'op-101-parallel-merge');
+    const afterRunWs = (await (await b.api('/api/workspace')).json()).workspace;
+    const pAfter = afterRunWs.projects[0];
+    const f1Review = pAfter.features.find(f => f.id === 'f1');
+    const f2Review = pAfter.features.find(f => f.id === 'f2');
+    const f3Blocked = pAfter.features.find(f => f.id === 'f3');
+
+    assert.equal(f1Review.status, 'review');
+    assert.equal(f2Review.status, 'review');
+    assert.equal(f3Blocked.status, 'blocked');
+    assert.match(f1Review.branch, /^squad\/f01-/);
+    assert.match(f2Review.branch, /^squad\/f02-/);
+    assert.equal(existsSync(path.join(mainDir, 'src', 'ui.txt')), false, 'unapproved F01 files stay isolated from main project repo');
+    assert.equal(existsSync(path.join(mainDir, 'src', 'api.txt')), false, 'unapproved F02 files stay isolated from main project repo');
+
+    const wt1Dir = path.join(wtRoot, f1Review.branch.replace(/^squad\//, ''));
+    const wt2Dir = path.join(wtRoot, f2Review.branch.replace(/^squad\//, ''));
+    assert.equal(readFileSync(path.join(wt1Dir, 'src', 'ui.txt'), 'utf8').trim(), 'checkout-ui-v1');
+    assert.equal(readFileSync(path.join(wt2Dir, 'src', 'api.txt'), 'utf8').trim(), 'orders-api-v1');
+    assert.equal(existsSync(path.join(wt1Dir, 'src', 'api.txt')), false, 'F01 worktree is isolated from F02 worktree');
+
+    // 4) Approve F01 -> merges F01 into main repo and cleans up F01 worktree + branch; F02 remains isolated
+    const m1 = await b.api('/api/projects/p1/features/f1/approve', { method: 'POST', body: '{}' });
+    assert.equal(m1.status, 200);
+    const m1Body = await m1.json();
+    assert.equal(m1Body.feature.status, 'done');
+    assert.equal(m1Body.feature.branch, '');
+    assert.equal(readFileSync(path.join(mainDir, 'src', 'ui.txt'), 'utf8').trim(), 'checkout-ui-v1');
+    assert.equal(existsSync(path.join(mainDir, 'src', 'api.txt')), false);
+    assert.equal(existsSync(wt1Dir), false, 'merged worktree directory is removed');
+
+    // 5) Approve F02 -> merges F02 cleanly alongside F01, removes F02 worktree, and unlocks dependent F03 -> ready!
+    const m2 = await b.api('/api/projects/p1/features/f2/approve', { method: 'POST', body: '{}' });
+    assert.equal(m2.status, 200);
+    assert.equal(readFileSync(path.join(mainDir, 'src', 'ui.txt'), 'utf8').trim(), 'checkout-ui-v1');
+    assert.equal(readFileSync(path.join(mainDir, 'src', 'api.txt'), 'utf8').trim(), 'orders-api-v1');
+    assert.equal(existsSync(wt2Dir), false);
+
+    const branches = execFileSync('git', ['branch', '--list', 'squad/*'], { cwd: mainDir, encoding: 'utf8' }).trim();
+    assert.equal(branches, '', 'merged squad/* branches are deleted');
+
+    const finalWs = (await (await b.api('/api/workspace')).json()).workspace;
+    assert.equal(finalWs.projects[0].features.find(f => f.id === 'f3').status, 'ready', 'dependent F03 unlocks once both dependencies merge');
+
+    // Verify SSE broadcasts and persisted SQLite operation room history
+    sseAbort.abort();
+    await sseDone;
+    assert.ok(sseEvents.some(e => e.type === 'runner'));
+    assert.ok(sseEvents.some(e => e.type === 'room' && e.projectId === 'p1'));
+    assert.ok(sseEvents.some(e => e.type === 'workspace'));
+    const mem = pageTag(await page(b.base), 'squad-memory');
+    assert.ok((mem.rooms?.p1?.messages || []).length >= 4, 'server runner persists operation room messages to SQLite');
+  } finally {
+    await b.stop();
+  }
+});
+
+test('merge conflict on human approval aborts git merge cleanly, leaves main branch untouched, and preserves worktree for rework', async () => {
+  const dir = tmp('squad-conflict-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const planJson = JSON.stringify({ plan: [{ feature: 'F01', route: ['FRONTEND'] }, { feature: 'F02', route: ['BACKEND'] }] });
+    const ws = buildRunnerWorkspace({
+      projectId: 'p2',
+      code: 'OP-002',
+      folder: 'op-102-conflict',
+      briefing: `Conflicting parallel edits.\nFAKE_PLAN:${planJson}`,
+      concurrency: 2,
+      features: [
+        { id: 'c1', key: 'F01', title: 'Config A', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Write config A.\nWORKTREE_WRITE:shared/config.txt=from-feature-A\nWORKTREE_DELAY:100', criteria: 'Writes config.', outputs: [] },
+        { id: 'c2', key: 'F02', title: 'Config B', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Write config B.\nWORKTREE_WRITE:shared/config.txt=from-feature-B\nWORKTREE_DELAY:100', criteria: 'Writes config.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 2 }) })).status, 200);
+    const s2 = await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p2', kind: 'sprint', sprintId: 'sp-1' }) });
+    assert.equal(s2.status, 201, await s2.clone().text());
+
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return (snap.runners || []).find(r => r.projectId === 'p2')?.phase === 'awaiting';
+    });
+    assert.equal((await b.api('/api/runner/p2/approve', { method: 'POST', body: '{}' })).status, 200);
+
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return !(snap.runners || []).some(r => r.projectId === 'p2');
+    });
+
+    const mainDir = path.join(projectsRoot, 'op-102-conflict');
+    // Approve first feature -> merges cleanly into main branch
+    const okRes = await b.api('/api/projects/p2/features/c1/approve', { method: 'POST', body: '{}' });
+    assert.equal(okRes.status, 200);
+    assert.equal(readFileSync(path.join(mainDir, 'shared', 'config.txt'), 'utf8').trim(), 'from-feature-A');
+
+    // Approve second feature -> detects conflict, aborts merge, returns 409 with conflicting file list
+    const cfRes = await b.api('/api/projects/p2/features/c2/approve', { method: 'POST', body: '{}' });
+    assert.equal(cfRes.status, 409);
+    const cfBody = await cfRes.json();
+    assert.equal(cfBody.conflict, true);
+    assert.ok(cfBody.mergeConflict.files.includes('shared/config.txt'));
+
+    // Main repo must remain 100% clean with zero conflict markers or MERGE_HEAD
+    assert.equal(readFileSync(path.join(mainDir, 'shared', 'config.txt'), 'utf8').trim(), 'from-feature-A');
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: mainDir, encoding: 'utf8' }).trim(), '');
+    assert.equal(existsSync(path.join(mainDir, '.git', 'MERGE_HEAD')), false);
+
+    // Feature stays in review with mergeConflict persisted, and its worktree remains intact for rework
+    const wsAfter = (await (await b.api('/api/workspace')).json()).workspace;
+    const c2 = wsAfter.projects[0].features.find(f => f.id === 'c2');
+    assert.equal(c2.status, 'review');
+    assert.ok(c2.mergeConflict?.files.includes('shared/config.txt'));
+    const wt2Dir = path.join(projectsRoot, '.worktrees', 'op-102-conflict', c2.branch.replace(/^squad\//, ''));
+    assert.equal(readFileSync(path.join(wt2Dir, 'shared', 'config.txt'), 'utf8').trim(), 'from-feature-B');
+
+    // Request changes (rework) clears mergeConflict, records reworkNotes, and keeps the worktree ready for resolution
+    const rwRes = await b.api('/api/projects/p2/features/c2/rework', {
+      method: 'POST',
+      body: JSON.stringify({ notes: 'Rebase onto main and merge both config entries.', step: 0, keepContext: true }),
+    });
+    assert.equal(rwRes.status, 200);
+    const rwFeature = (await rwRes.json()).feature;
+    assert.equal(rwFeature.status, 'ready');
+    assert.equal(rwFeature.mergeConflict, null);
+    assert.match(rwFeature.reworkNotes, /Rebase onto main/);
+    assert.equal(existsSync(wt2Dir), true);
+  } finally {
+    await b.stop();
+  }
+});
+
+test('parallel feature step failure isolates the failing feature without interrupting healthy parallel features', async () => {
+  const dir = tmp('squad-fail-iso-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const planJson = JSON.stringify({ plan: [{ feature: 'F01', route: ['FRONTEND'] }, { feature: 'F02', route: ['BACKEND'] }] });
+    const ws = buildRunnerWorkspace({
+      projectId: 'p3',
+      code: 'OP-003',
+      folder: 'op-103-isolation',
+      briefing: `Failure isolation.\nFAKE_PLAN:${planJson}`,
+      concurrency: 2,
+      features: [
+        { id: 'e1', key: 'F01', title: 'Failing UI', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Trigger failure.\nWORKTREE_ERROR', criteria: 'Fails.', outputs: [] },
+        { id: 'e2', key: 'F02', title: 'Healthy API', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Continue cleanly.\nWORKTREE_DELAY:180\nWORKTREE_WRITE:api/health.txt=healthy-ok', criteria: 'Succeeds.', outputs: [] },
+      ],
+    });
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 2 }) })).status, 200);
+    const s3 = await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p3', kind: 'sprint', sprintId: 'sp-1' }) });
+    assert.equal(s3.status, 201, await s3.clone().text());
+
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return (snap.runners || []).find(r => r.projectId === 'p3')?.phase === 'awaiting';
+    });
+    assert.equal((await b.api('/api/runner/p3/approve', { method: 'POST', body: '{}' })).status, 200);
+
+    const endSnap = await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return !(snap.runners || []).some(r => r.projectId === 'p3') ? snap : null;
+    });
+
+    // Failing feature surfaces in lastRuns error attention without stopping healthy parallel feature
+    assert.equal(endSnap.lastRuns?.p3?.state, 'error');
+    assert.equal(endSnap.lastRuns?.p3?.featureId, 'e1');
+
+    const wsAfter = (await (await b.api('/api/workspace')).json()).workspace;
+    const e1 = wsAfter.projects[0].features.find(f => f.id === 'e1');
+    const e2 = wsAfter.projects[0].features.find(f => f.id === 'e2');
+    assert.equal(e1.status, 'ready', 'failing feature returns to ready without endless auto-retry');
+    assert.equal(e1.outputs.at(-1)?.error, true);
+    assert.equal(e2.status, 'review', 'healthy parallel feature completes uninterrupted to review');
+    const wt2Dir = path.join(projectsRoot, '.worktrees', 'op-103-isolation', e2.branch.replace(/^squad\//, ''));
+    assert.equal(readFileSync(path.join(wt2Dir, 'api', 'health.txt'), 'utf8').trim(), 'healthy-ok');
+
+    // Dismiss clears lastRuns[p3]
+    assert.equal((await b.api('/api/runner/p3/dismiss', { method: 'POST', body: '{}' })).status, 200);
+    const cleared = await (await b.api('/api/runner')).json();
+    assert.equal(cleared.lastRuns?.p3, undefined);
+  } finally {
+    await b.stop();
+  }
+});

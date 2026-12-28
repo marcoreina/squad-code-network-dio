@@ -16,7 +16,7 @@ export const STORE='squad-code.network.v2';
 // mapQuality: graphics of the hex city ('high': shadows, ambient occlusion and bloom; 'low': plain render).
 export const DEFAULT_SETTINGS={lang:'en',motion:true,stepMs:1800,squadView:'city',cityShape:'flat',mapQuality:'high',catalogVersion:3,teamsChat:0,opsChat:0,runtime:{...DEFAULT_RUNTIME}};
 export function normalizeRuntime(r={}){const str=(v,max)=>typeof v==='string'?v.slice(0,max).trim():'';const n=Number(r.timeoutSec),c=Number(r.concurrency),b=Number(r.maxBudgetUsd);return{mode:r.mode==='demo'?'demo':'claude',claudePath:str(r.claudePath,400),permissionMode:Object.hasOwn(PERMISSION_MODES,r.permissionMode)?r.permissionMode:'acceptEdits',model:/^[A-Za-z0-9._\-\[\]]{0,80}$/.test(r.model||'')?(r.model||''):'',effort:EFFORTS.includes(r.effort)?r.effort:'',maxBudgetUsd:Number.isFinite(b)&&b>0&&b<=1000?String(b):'',timeoutSec:Number.isFinite(n)&&n>=10&&n<=7200?Math.round(n):900,concurrency:Number.isInteger(c)&&c>=1&&c<=8?c:2,addDirs:str(r.addDirs,2000),restrictTools:r.restrictTools!==false,extraAllowedTools:str(r.extraAllowedTools,2000)};}
-export function createFeature(title,index,extra={},l=lang()){return{id:id('feature'),key:'F'+pad(index),title,description:'',criteria:l==='pt-BR'?'Critérios de aceitação definidos no briefing.':'Acceptance criteria defined in the briefing.',scope:'fullstack',priority:'P1',status:'backlog',dependencies:[],route:[],currentAgentId:null,step:0,outputs:[],context:'',tasks:'',sprintId:'',briefs:[],setup:false,...extra};}
+export function createFeature(title,index,extra={},l=lang()){return{id:id('feature'),key:'F'+pad(index),title,description:'',criteria:l==='pt-BR'?'Critérios de aceitação definidos no briefing.':'Acceptance criteria defined in the briefing.',scope:'fullstack',priority:'P1',status:'backlog',dependencies:[],route:[],currentAgentId:null,step:0,outputs:[],context:'',tasks:'',sprintId:'',briefs:[],branch:'',mergeConflict:null,setup:false,...extra};}
 export function setupOf(p=project()){return p?.features?.find(f=>f.setup)||null;}
 export function ensureSetup(p,l=lang()){
  const first=p?.sprints?.[0];if(!first||!Array.isArray(p.features))return null;
@@ -79,8 +79,9 @@ export function seedWorkspace(l=lang()){
 }
 export function hasCycle(features){const map=new Map(features.map(f=>[f.id,f.dependencies])),active=new Set(),visited=new Set();const visit=id=>{if(active.has(id))return true;if(visited.has(id))return false;active.add(id);for(const next of map.get(id)||[])if(visit(next))return true;active.delete(id);visited.add(id);return false;};return features.some(f=>visit(f.id));}
 // Backup normalization: explicit fields, bounded sizes, safe identifiers, and image data URLs only.
-export function normalizeWorkspace(raw){
+export function normalizeWorkspace(raw,opts={}){
  if(!raw||raw.version!==2||!Array.isArray(raw.agents)||!Array.isArray(raw.projects)||raw.agents.length>80||!raw.projects.length||raw.projects.length>30)throw Error(t('import.err.format'));
+ const keepRunning=opts?.keepRunning===true?true:typeof opts?.keepRunning?.has==='function'?opts.keepRunning:Array.isArray(opts?.keepRunning)?new Set(opts.keepRunning):null;
  const wsLang=normalizeLang(raw.settings?.lang);
  const catalogVersion=Number.isInteger(raw.settings?.catalogVersion)&&raw.settings.catalogVersion>0?raw.settings.catalogVersion:3;
  const seen=new Set(),str=(v,max=20000)=>typeof v==='string'?v.slice(0,max):'';
@@ -92,6 +93,8 @@ export function normalizeWorkspace(raw){
  const image=v=>typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)&&v.length<800000?v:'';
  const conv=c=>c&&typeof c==='object'?{family:Object.hasOwn(CONVENTION_FAMILIES,c.family)?c.family:'',template:str(c.template,80),base:str(c.base,20000),subsets:arr(c.subsets,20).filter(x=>x&&typeof x==='object').map(x=>({id:ref(x.id)||id('conv'),name:str(x.name,60).trim()||'Subset',content:str(x.content,8000),source:str(x.source,80)||'custom'})).filter(x=>x.content.trim())}:null;
  const date=v=>Number.isFinite(Date.parse(v))?new Date(v).toISOString():nowISO();
+ const cleanBranch=v=>typeof v==='string'&&/^squad\/[a-z0-9][a-z0-9-]{0,63}$/.test(v)?v:'';
+ const cleanConflict=c=>c&&typeof c==='object'&&!Array.isArray(c)&&(c.branch||c.error)?{branch:str(c.branch,80),baseBranch:str(c.baseBranch,80)||'main',files:arr(c.files,50).map(x=>str(x,260).trim()).filter(Boolean),error:str(c.error,800)}:null;
  const cleanHellos=(a,l)=>Array.isArray(a.hellos)?a.hellos.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,300)).filter(Boolean).slice(0,8):typeof a.hello==='string'?(a.hello.trim()?[a.hello.trim().slice(0,300)]:[]):defaultSoul(a,l).hellos;
  const agents=raw.agents.map(a=>{
   if(!a||!Object.hasOwn(ROLES,a.role))throw Error(t('import.err.role'));
@@ -102,12 +105,14 @@ export function normalizeWorkspace(raw){
  const agentIds=new Set(agents.map(a=>a.id));agents.forEach(a=>{if(!agentIds.has(a.nextId)||a.nextId===a.id)a.nextId='';});placeAgents(agents);agents.forEach(a=>{if(!validDesk(a.desk))a.desk='';});sanitizeLinks(agents);
  const projects=raw.projects.map(p=>{
   if(!p||!Array.isArray(p.features)||p.features.length>150)throw Error(t('import.err.project'));
+  const pid=validId(p.id);
+  const liveRun=keepRunning===true||!!keepRunning?.has(pid);
   const ids=arr(p.agentIds,80).filter(a=>agentIds.has(a));
   const sprints=arr(p.sprints,50).filter(s=>s&&typeof s==='object').map(s=>({id:validId(s.id),name:str(s.name,60)||'Sprint',goal:str(s.goal,2000)}));if(!sprints.length)sprints.push(createSprint(1));const sprintIds=new Set(sprints.map(s=>s.id));
-  const features=p.features.map(f=>{if(!f)throw Error(t('import.err.feature'));return{id:validId(f.id),key:str(f.key,15),title:str(f.title,120)||t('import.untitled'),description:str(f.description,8000),criteria:str(f.criteria,8000),scope:Object.hasOwn(SCOPES,f.scope)?f.scope:'fullstack',priority:['P0','P1','P2'].includes(f.priority)?f.priority:'P1',status:Object.hasOwn(STATUS,f.status)?(f.status==='running'?'ready':f.status):'backlog',dependencies:arr(f.dependencies,150).map(ref),route:arr(f.route,80).filter(a=>ids.includes(a)),currentAgentId:null,step:0,resumeStep:Number.isInteger(f.resumeStep)&&f.resumeStep>=0?f.resumeStep:0,resumeSessionId:ref(f.resumeSessionId)||null,runStart:Number.isInteger(f.runStart)&&f.runStart>=0?f.runStart:null,reworkNotes:str(f.reworkNotes,4000),outputs:arr(f.outputs,300).filter(o=>o&&typeof o==='object').map(o=>({agentId:ref(o.agentId),at:date(o.at),text:str(o.text,40000),simulated:o.simulated!==false,error:o.error===true,costUsd:Number.isFinite(o.costUsd)?o.costUsd:null,durationMs:Number.isFinite(o.durationMs)?o.durationMs:null,sessionId:ref(o.sessionId)||null})),context:str(f.context,10000),tasks:str(f.tasks,8000),sprintId:sprintIds.has(f.sprintId)?f.sprintId:sprints[0].id,briefs:arr(f.briefs,80).map(b=>str(b,2000)),setup:f.setup===true};});
+  const features=p.features.map(f=>{if(!f)throw Error(t('import.err.feature'));const route=arr(f.route,80).filter(a=>ids.includes(a)),keepFeatRun=liveRun&&f.status==='running'&&route.length>0;return{id:validId(f.id),key:str(f.key,15),title:str(f.title,120)||t('import.untitled'),description:str(f.description,8000),criteria:str(f.criteria,8000),scope:Object.hasOwn(SCOPES,f.scope)?f.scope:'fullstack',priority:['P0','P1','P2'].includes(f.priority)?f.priority:'P1',status:Object.hasOwn(STATUS,f.status)?(f.status==='running'?(keepFeatRun?'running':'ready'):f.status):'backlog',dependencies:arr(f.dependencies,150).map(ref),route,currentAgentId:keepFeatRun&&ids.includes(f.currentAgentId)?f.currentAgentId:null,step:keepFeatRun&&Number.isInteger(f.step)&&f.step>=0&&f.step<route.length?f.step:0,resumeStep:Number.isInteger(f.resumeStep)&&f.resumeStep>=0?f.resumeStep:0,resumeSessionId:ref(f.resumeSessionId)||null,runStart:Number.isInteger(f.runStart)&&f.runStart>=0?f.runStart:null,reworkNotes:str(f.reworkNotes,4000),outputs:arr(f.outputs,300).filter(o=>o&&typeof o==='object').map(o=>({agentId:ref(o.agentId),at:date(o.at),text:str(o.text,40000),simulated:o.simulated!==false,error:o.error===true,costUsd:Number.isFinite(o.costUsd)?o.costUsd:null,durationMs:Number.isFinite(o.durationMs)?o.durationMs:null,sessionId:ref(o.sessionId)||null})),context:str(f.context,10000),tasks:str(f.tasks,8000),sprintId:sprintIds.has(f.sprintId)?f.sprintId:sprints[0].id,briefs:arr(f.briefs,80).map(b=>str(b,2000)),branch:cleanBranch(f.branch),mergeConflict:cleanConflict(f.mergeConflict),setup:f.setup===true};});
   const featureIds=new Set(features.map(f=>f.id));features.forEach(f=>{f.dependencies=[...new Set(f.dependencies.filter(d=>featureIds.has(d)&&d!==f.id))];if(f.briefs.length!==f.route.length)f.briefs=[];if(f.resumeStep>=f.route.length)f.resumeStep=0;if(!f.route.length&&['ready','blocked'].includes(f.status))f.status='backlog';});
   if(hasCycle(features))throw Error(t('import.err.cycle'));
-  return{id:validId(p.id),code:str(p.code,20),name:str(p.name,70)||t('import.newProject'),folder:str(p.folder,80),briefing:str(p.briefing,20000),vision:str(p.vision,8000),scopeIn:str(p.scopeIn,8000),scopeOut:str(p.scopeOut,8000),glossary:str(p.glossary,8000),architecture:str(p.architecture,12000),adrs:arr(p.adrs,50).filter(x=>x&&typeof x==='object').map(x=>({id:ref(x.id)||id('adr'),title:str(x.title,120),status:normalizeAdrStatus(x.status,'Proposed'),date:/^\d{4}-\d{2}-\d{2}$/.test(x.date||'')?x.date:'',content:str(x.content,12000)})).filter(x=>x.title),squadId:ref(p.squadId),commanderId:ids.includes(p.commanderId)&&agents.find(a=>a.id===p.commanderId)?.role==='commander'?p.commanderId:'',agentIds:[...new Set(ids)],sprints,features,logs:arr(p.logs,500).filter(l=>l&&typeof l==='object').map(l=>({id:keepId(l.id,'event'),at:date(l.at),agentId:ref(l.agentId)||null,type:['system','plan','agent','handoff','review'].includes(l.type)?l.type:'system',message:str(l.message,3000),simulated:l.simulated!==false})),handoffs:arr(p.handoffs,500).filter(h=>h&&agentIds.has(h.from)&&agentIds.has(h.to)).map(h=>({id:keepId(h.id,'handoff'),at:date(h.at),from:h.from,to:h.to,featureId:ref(h.featureId),context:str(h.context,10000),manual:!!h.manual,simulated:h.simulated!==false})),createdAt:date(p.createdAt)};
+  return{id:pid,code:str(p.code,20),name:str(p.name,70)||t('import.newProject'),folder:str(p.folder,80),briefing:str(p.briefing,20000),vision:str(p.vision,8000),scopeIn:str(p.scopeIn,8000),scopeOut:str(p.scopeOut,8000),glossary:str(p.glossary,8000),architecture:str(p.architecture,12000),adrs:arr(p.adrs,50).filter(x=>x&&typeof x==='object').map(x=>({id:ref(x.id)||id('adr'),title:str(x.title,120),status:normalizeAdrStatus(x.status,'Proposed'),date:/^\d{4}-\d{2}-\d{2}$/.test(x.date||'')?x.date:'',content:str(x.content,12000)})).filter(x=>x.title),squadId:ref(p.squadId),commanderId:ids.includes(p.commanderId)&&agents.find(a=>a.id===p.commanderId)?.role==='commander'?p.commanderId:'',agentIds:[...new Set(ids)],sprints,features,logs:arr(p.logs,500).filter(l=>l&&typeof l==='object').map(l=>({id:keepId(l.id,'event'),at:date(l.at),agentId:ref(l.agentId)||null,type:['system','plan','agent','handoff','review'].includes(l.type)?l.type:'system',message:str(l.message,3000),simulated:l.simulated!==false})),handoffs:arr(p.handoffs,500).filter(h=>h&&agentIds.has(h.from)&&agentIds.has(h.to)).map(h=>({id:keepId(h.id,'handoff'),at:date(h.at),from:h.from,to:h.to,featureId:ref(h.featureId),context:str(h.context,10000),manual:!!h.manual,simulated:h.simulated!==false})),createdAt:date(p.createdAt)};
  });
  projects.forEach(p=>ensureSetup(p,wsLang));
  // Project folders stay as saved when valid and unique; older backups get one derived from code and name.
@@ -155,16 +160,42 @@ export function silenceThresholdMs(){const n=Number(ui?.silenceThresholdMs);retu
 export function silentDurationMs(ts,now=Date.now()){return Number.isFinite(ts)&&ts>0?Math.max(0,now-ts):0;}
 export function isStreamSilent(ts,now=Date.now()){return Number.isFinite(ts)&&ts>0&&now-ts>=silenceThresholdMs();}
 export function setLastRun(next){ui.lastRun=next?{...next}:null;}
+export function lastRunOf(p=project()){if(!p)return null;if(ui?.lastRun&&ui.lastRun.projectId===p.id)return ui.lastRun;return ui?.serverLastRuns?.[p.id]||null;}
+export function setServerLastRun(projectId,next){
+ if(!ui||!projectId)return;ui.serverLastRuns??={};
+ if(next){ui.serverLastRuns[projectId]={...next};if(projectId===state?.projectId)ui.lastRun={...next};}
+ else{delete ui.serverLastRuns[projectId];if(ui.lastRun?.projectId===projectId)ui.lastRun=null;}
+}
+export function runnerOf(p=project()){
+ if(!p)return null;
+ if(runner&&(!runner.projectId||runner.projectId===p.id)&&p.id===state?.projectId)return runner;
+ return ui?.serverRunners?.[p.id]||null;
+}
+export function hasAnyRunner(){return!!runner||Object.keys(ui?.serverRunners||{}).length>0;}
+export function syncActiveProjectRunner(){
+ if(!ui)return runner;
+ if(runner&&!runner.server)return runner;
+ runner=ui.serverRunners?.[state?.projectId]||null;
+ return runner;
+}
+export function setServerRunner(projectId,next){
+ if(!ui||!projectId)return;ui.serverRunners??={};
+ if(next)ui.serverRunners[projectId]={...next,server:true,projectId};
+ else delete ui.serverRunners[projectId];
+ if(projectId===state?.projectId&&(!runner||runner.server))runner=ui.serverRunners[projectId]||null;
+}
 export function orphanOf(p=project()){return(p&&ui?.orphanedRuns?.[p.id])||null;}
 export function setOrphanRun(projectId,next){if(!ui||!projectId)return;if(!ui.orphanedRuns)ui.orphanedRuns={};if(next)ui.orphanedRuns[projectId]={...next};else delete ui.orphanedRuns[projectId];}
-export function setState(next){const prev=lang();state=next;if(ui){ui.lastRun=null;ui.orphanedRuns={};ui.orphanProceed=null;}setLang(state?.settings?.lang);if(lang()!==prev)invalidateUiShells();applyShellI18n();}
+export function setState(next){const prev=lang();state=next;if(ui){ui.lastRun=null;ui.orphanedRuns={};ui.orphanProceed=null;}setLang(state?.settings?.lang);if(lang()!==prev)invalidateUiShells();applyShellI18n();syncActiveProjectRunner();}
 export function setStorageAvailable(v){storageAvailable=v;}
 export function setLoadNotice(v){loadNotice=v;}
-export function setRunner(next){runner=next;}
+export function setRunner(next){runner=next;if(ui&&state?.projectId&&runner?.server)ui.serverRunners[state.projectId]=runner;}
 export function setTimer(next){timer=next;}
-export let bootMemory=null;
+export let bootMemory=null,bootRunner=null;
 export function initState(){
 let bootNotice=null,syncNoticeKey='';
+{const el=document.getElementById('squad-runner');try{bootRunner=el?JSON.parse(el.textContent):null;}catch{}el?.remove();}
+const livePids=new Set((Array.isArray(bootRunner?.runners)?bootRunner.runners:[]).map(r=>r?.projectId).filter(Boolean));
 {
  const el=document.getElementById('squad-disk');let tag=null;try{tag=el?JSON.parse(el.textContent):null;}catch{}el?.remove();
  let saved=null,meta=null,local=null;try{saved=localStorage.getItem(STORE);meta=JSON.parse(localStorage.getItem(STORE_DISK)||'null');}catch{}if(saved)try{local=JSON.parse(saved);}catch{}
@@ -176,18 +207,18 @@ let bootNotice=null,syncNoticeKey='';
   Object.assign(diskSync,{on:true,rev:String(tag.rev||''),path:String(tag.path||''),savedAt:String(tag.savedAt||'')});
   if(tag.error)bootNotice=['disk.loadReadErr',{error:tag.error}];
   if(!disk||!local)raw=disk||local;
-  else if(JSON.stringify(disk)===saved||meta&&!meta.pending)raw=disk;
+  else if(livePids.size>0||JSON.stringify(disk)===saved||meta&&!meta.pending)raw=disk;
   else if(!(meta?.pending&&meta.rev===diskSync.rev)){
    if(wsActivity(local)>wsActivity(disk)){diskSync.force=true;syncNoticeKey='disk.localNewer';}
    else{raw=disk;diskSync.backup=saved;syncNoticeKey='disk.diskNewer';}
   }
  }
- for(const w of diskSync.setup?[]:[raw,raw===local?disk:local])if(w&&!state)try{state=normalizeWorkspace(w);raw=w;}catch(error){if(w===disk)Object.assign(diskSync,{force:true,backup:null,notice:''});else if(!tag)storageAvailable=false;syncNoticeKey='';bootNotice=['disk.restoreErr',{whereKey:w===disk?'disk.whereDb':'disk.whereBrowser',error:error.message}];}
+ for(const w of diskSync.setup?[]:[raw,raw===local?disk:local])if(w&&!state)try{state=normalizeWorkspace(w,{keepRunning:w===disk?livePids:null});raw=w;}catch(error){if(w===disk)Object.assign(diskSync,{force:true,backup:null,notice:''});else if(!tag)storageAvailable=false;syncNoticeKey='';bootNotice=['disk.restoreErr',{whereKey:w===disk?'disk.whereDb':'disk.whereBrowser',error:error.message}];}
  if(!state){state=seedWorkspace();raw=null;}
  diskSync.fromDisk=!!raw&&raw===disk;
  // A saved workspace from before the setup rule gets its F00 on this load: written at once, so its id stays the same.
  diskSync.migrated=diskSync.fromDisk&&!disk.projects.every(p=>Array.isArray(p?.features)&&p.features.some(f=>f?.setup===true));
- if(raw?.projects?.some?.(p=>p?.features?.some?.(f=>f?.status==='running'))&&!bootNotice)bootNotice=['disk.interrupted'];
+ if(raw?.projects?.some?.(p=>!livePids.has(p?.id)&&p?.features?.some?.(f=>f?.status==='running'))&&!bootNotice)bootNotice=['disk.interrupted'];
 }
 // Operation rooms and chats saved by the bridge (#squad-memory): rooms hydrate lazily in roomOf, chats fill ui right below.
 {const el=document.getElementById('squad-memory');try{bootMemory=el?JSON.parse(el.textContent):null;}catch{}el?.remove();}
@@ -195,13 +226,20 @@ let bootNotice=null,syncNoticeKey='';
 state.agents.forEach(a=>{const k=templateAvatarKey(a);if(k&&a.image&&PORTRAITS[TEMPLATE_AVATARS[k]]===a.image)a.image='';});
  ui.selectedId=state.projects.find(p=>p.id===state.projectId)?.commanderId||state.agents[0]?.id;
  setLang(state.settings?.lang);
+ if(bootRunner){
+  ui.serverRunners={};ui.serverLastRuns={};
+  for(const r of Array.isArray(bootRunner.runners)?bootRunner.runners:[])if(r?.projectId)ui.serverRunners[r.projectId]={...r,server:true};
+  for(const [pid,lr] of Object.entries(bootRunner.lastRuns||{}))if(lr)ui.serverLastRuns[pid]={...lr};
+  runner=ui.serverRunners[state.projectId]||null;
+  if(ui.serverLastRuns[state.projectId])ui.lastRun={...ui.serverLastRuns[state.projectId]};
+ }
  if(syncNoticeKey)diskSync.notice=t(syncNoticeKey);
  if(bootNotice){
   const [key,vars]=bootNotice;
   loadNotice=vars?.whereKey?t(key,{where:t(vars.whereKey),error:vars.error}):t(key,vars);
  }
 }
-export const ui={dismissedId:null,squadSel:null,squadDraft:null,squadPick:null,squadSlotPending:null,squadFlash:null,opsNew:null,opsFeature:null,opsFeatureDraft:null,opsPlan:null,opsFeatView:'list',opsLast:{scope:'fullstack',priority:'P1',sprintId:''},sprintOpen:{},selectedId:null,view:'home',lastView:'home',focus:false,modal:null,returnFocus:null,draft:null,pendingPlan:null,confirm:null,featureQuery:'',logFilter:'all',bridge:{online:false,checked:false,version:null,error:null,models:null,account:null,modelsAt:0},opsChat:{open:false,min:false,unread:0,pid:''},consoles:[],consoleId:null,lastRun:null,follow:false,attnFilter:'all',orphanedRuns:{},orphanProceed:null,silenceThresholdMs:0,reconnectRetries:3,reconnectDelayMs:350,settingsTab:'workspace',settingsScope:'user',settingsFile:null};
+export const ui={dismissedId:null,squadSel:null,squadDraft:null,squadPick:null,squadSlotPending:null,squadFlash:null,opsNew:null,opsFeature:null,opsFeatureDraft:null,opsPlan:null,opsFeatView:'list',opsLast:{scope:'fullstack',priority:'P1',sprintId:''},sprintOpen:{},selectedId:null,view:'home',lastView:'home',focus:false,modal:null,returnFocus:null,draft:null,pendingPlan:null,confirm:null,featureQuery:'',logFilter:'all',bridge:{online:false,checked:false,version:null,error:null,models:null,account:null,modelsAt:0,runner:false},opsChat:{open:false,min:false,unread:0,pid:''},consoles:[],consoleId:null,lastRun:null,serverRunners:{},serverLastRuns:{},follow:false,attnFilter:'all',orphanedRuns:{},orphanProceed:null,silenceThresholdMs:0,reconnectRetries:3,reconnectDelayMs:350,settingsTab:'workspace',settingsScope:'user',settingsFile:null};
 if(bootMemory?.chats){ui.featureChats=bootMemory.chats.feature||{};ui.agentChats=bootMemory.chats.agent||{};ui.docChats=bootMemory.chats.doc||{};}
 export let runner=null,timer=null;
 export const project=()=>state.projects.find(p=>p.id===state.projectId)||state.projects[0];
@@ -210,9 +248,28 @@ export const featureById=id=>project().features.find(f=>f.id===id);
 export const squad=()=>project().agentIds.map(agentById).filter(Boolean);
 export const autoPortrait=a=>templatePortrait(a)||rolePortrait(a.role);
 export const portrait=a=>a.image||autoPortrait(a);
-export const activeFeature=()=>runner?project().features.find(f=>f.id===runner.featureId):null;
-export const activeAgent=()=>activeFeature()?.currentAgentId;
+export function activeFeatures(p=project()){
+ const r=runnerOf(p);if(!r||!p)return[];
+ if(Array.isArray(r.active)&&r.active.length)return r.active.map(s=>p.features.find(f=>f.id===s.featureId)).filter(Boolean);
+ if(r.featureId){const f=p.features.find(x=>x.id===r.featureId);return f?[f]:[];}
+ return p.features.filter(f=>f.status==='running'&&f.currentAgentId);
+}
+export const activeFeature=()=>activeFeatures()[0]||null;
+export const activeAgents=(p=project())=>activeFeatures(p).map(f=>f.currentAgentId).filter(Boolean);
+export const activeAgent=()=>activeAgents()[0]||null;
 export const stageMeta=stage=>AGENT_STAGES[stage]||AGENT_STAGES.discovery;
+export function adoptServerProject(projectId,projData,rev='',savedAt=''){
+ if(!state||!projData)return;
+ const idx=state.projects.findIndex(p=>p.id===projectId);
+ if(idx<0)return;
+ state.projects[idx]=projData;
+ const json=JSON.stringify(state);
+ if(rev)diskSync.rev=String(rev);
+ if(savedAt)diskSync.savedAt=String(savedAt);
+ diskSync.last=json;diskSync.json=null;clearTimeout(diskSync.timer);diskSync.timer=null;
+ try{localStorage.setItem(STORE,json);}catch{}
+ diskMeta(false);
+}
 export function save(){if(diskSync.setup)return;const json=JSON.stringify(state);try{localStorage.setItem(STORE,json);storageAvailable=true;}catch(error){if(storageAvailable&&!diskSync.on)toast(t('storage.fullToast'),'error');storageAvailable=false;}diskQueue(json);updateStorage();}
 export function updateStorage(){const el=$('#storageState');if(!el)return;const off=diskSync.on&&diskSync.status==='error';el.innerHTML=!storageAvailable&&(!diskSync.on||off)?t('storage.none'):off?t('storage.browserOnly',{reason:t(diskSync.error==='token'?'storage.reloadPage':'storage.diskUnavailable')}):'';}
 // Disk writes (see diskSync): the latest JSON goes out 250 ms after the last save, one request at a time, built on diskSync.rev.
@@ -241,13 +298,28 @@ export async function diskFlush(leaving=false){
  if(conflict){diskSync.again=false;return diskConflict(json);}
  if(diskSync.again){diskSync.again=false;diskFlush();}
 }
-// Another tab or window (or the bridge under another address) saved newer data. During a run this page keeps its data (the disk
-// version becomes a saved version); otherwise it takes the saved version and its own last state becomes a saved version.
+// Another tab or window (or the server runner) saved newer data. A browser-local run forces its data; when the server runner is active,
+// adopt the server's live project progress while preserving local UI settings.
 export async function diskConflict(json){
- if(runner){diskSync.force=true;diskSync.notice=t('disk.conflictLive');return diskFlush();}
+ const serverActive=runner?.server||Object.keys(ui.serverRunners||{}).length>0;
+ if(runner&&!serverActive){diskSync.force=true;diskSync.notice=t('disk.conflictLive');return diskFlush();}
  diskSync.busy=true;
  try{
   const d=await bridgeFetch('/api/workspace');if(!d.workspace)throw Error(d.error||t('disk.missing'));
+  if(serverActive){
+   const keepSettings=state?.settings?JSON.parse(JSON.stringify(state.settings)):null;
+   const keepPid=state?.projectId;
+   const liveSet=new Set(Object.keys(ui.serverRunners||{}));
+   const next=normalizeWorkspace(d.workspace,{keepRunning:liveSet});
+   if(keepSettings)next.settings=keepSettings;
+   if(keepPid&&next.projects.some(p=>p.id===keepPid))next.projectId=keepPid;
+   state=next;syncActiveProjectRunner();
+   Object.assign(diskSync,{rev:d.rev,savedAt:d.savedAt,status:'ok',error:'',json:null,last:JSON.stringify(d.workspace)});
+   const mergedJson=JSON.stringify(state);
+   try{localStorage.setItem(STORE,mergedJson);}catch{}
+   if(mergedJson!==diskSync.last)diskQueue(mergedJson);else diskMeta(false);
+   render();return;
+  }
   await bridgeFetch('/api/workspace/backups',{method:'POST',body:json}).catch(()=>{});
   adoptDisk(d);toast(t('disk.conflictAdopted'),'error');
  }catch(error){diskSync.status='error';diskSync.error=error.message;toast(t('disk.saveFail',{error:error.message}),'error');}
@@ -255,15 +327,16 @@ export async function diskConflict(json){
 }
 // Takes the disk version as is: it counts as already saved (last), so it is not written back and other tabs stay current.
 export function adoptDisk(d){
- const next=normalizeWorkspace(d.workspace);setState(next);
+ const liveSet=new Set(Object.keys(ui?.serverRunners||{}));
+ const next=normalizeWorkspace(d.workspace,{keepRunning:liveSet});setState(next);
  Object.assign(diskSync,{rev:d.rev,savedAt:d.savedAt,status:'ok',error:'',json:null,last:JSON.stringify(state)});
  try{localStorage.setItem(STORE,diskSync.last);}catch{}diskMeta(false);
  if(!agentById(ui.selectedId))ui.selectedId=project().commanderId;if(ui.squadSel&&!squadById(ui.squadSel))ui.squadSel=null;render();
 }
 // A tab coming back (visible or focused) catches up with what other tabs or windows saved meanwhile, before the person edits there.
 export async function diskRefresh(){
- if(ui.bridge.online&&!runner&&!document.hidden&&Date.now()-(ui.bridge.modelsAt||0)>60000)loadClaudeModels(false);
- const idle=()=>diskSync.on&&diskSync.status!=='error'&&!diskSync.busy&&!diskSync.timer&&(diskSync.json==null||diskSync.json===diskSync.last)&&!runner&&!document.hidden;
+ if(ui.bridge.online&&!hasAnyRunner()&&!document.hidden&&Date.now()-(ui.bridge.modelsAt||0)>60000)loadClaudeModels(false);
+ const idle=()=>diskSync.on&&diskSync.status!=='error'&&!diskSync.busy&&!diskSync.timer&&(diskSync.json==null||diskSync.json===diskSync.last)&&!hasAnyRunner()&&!document.hidden;
  if(!idle())return;
  try{const m=await bridgeFetch('/api/workspace?meta=1');if(!m.exists||m.rev===diskSync.rev||!idle())return;
   const d=await bridgeFetch('/api/workspace');if(!d.workspace||!idle())return;adoptDisk(d);toast(t('disk.refreshed'));}
@@ -271,7 +344,7 @@ export async function diskRefresh(){
 }
 export function log(message,type='system',agentId=null,p=project(),simulated=true){const entry={id:id('event'),at:nowISO(),agentId,type,message,simulated};p.logs.push(entry);if(p.logs.length>500)p.logs.splice(0,p.logs.length-500);return entry;}
 export function recordHandoff(from,to,feature,context,manual=false){project().handoffs.push({id:id('handoff'),at:nowISO(),from,to,featureId:feature.id,context,manual,simulated:true});if(project().handoffs.length>500)project().handoffs.shift();log(t(manual?'log.handoffManual':liveMode()?'log.handoffLive':'log.handoffDemo',{from:agentById(from)?.name||t('log.sourceFallback'),to:agentById(to)?.name||t('log.targetFallback'),key:feature.key}),'handoff',from);}
-export function guardMutation(){if(runner){toast(t('disk.guardRunning'),'error');return false;}return true;}
+export function guardMutation(){if(runnerOf()||hasAnyRunner()){toast(t('disk.guardRunning'),'error');return false;}return true;}
 // Each project works in its own folder under the bridge's projects/ root. The name is set once, at creation: renaming keeps it.
 export function validFolder(v){return typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(v)&&!/^(con|prn|aux|nul|com\d|lpt\d)$/.test(v);}
 export function projectFolderName(p,taken=[]){const slug=[slugOf(p.code),slugOf(p.name)].filter(Boolean).join('-').slice(0,72).replace(/-+$/,''),base=validFolder(slug)?slug:'project';let name=base,n=2;while(taken.includes(name))name=`${base}-${n++}`;return name;}

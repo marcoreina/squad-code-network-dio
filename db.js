@@ -163,6 +163,7 @@ function openStore(dataDir) {
     roomSeq: db.prepare('INSERT INTO room_state (project_id, seq) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET seq = max(seq, excluded.seq)'),
     roomTrim: db.prepare('DELETE FROM room_messages WHERE project_id = ? AND seq NOT IN (SELECT seq FROM room_messages WHERE project_id = ? ORDER BY seq DESC LIMIT ?)'),
     roomStates: db.prepare('SELECT project_id AS projectId, seq FROM room_state'),
+    roomStateGet: db.prepare('SELECT seq FROM room_state WHERE project_id = ?').pluck(),
     roomLast: db.prepare('SELECT seq, data FROM room_messages WHERE project_id = ? ORDER BY seq DESC LIMIT ?'),
     chatUpsert: db.prepare('INSERT INTO chats (kind, key, project_id, ref_id, updated_at, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (kind, key) DO UPDATE SET project_id = excluded.project_id, ref_id = excluded.ref_id, updated_at = excluded.updated_at, data = excluded.data'),
     chatDelete: db.prepare('DELETE FROM chats WHERE kind = ? AND key = ?'),
@@ -300,6 +301,12 @@ function openStore(dataDir) {
     }
     return out;
   }
+  function loadRoom(projectId, limit = ROOM_MAX) {
+    if (!REF_RE.test(projectId || '')) return { seq: 0, messages: [] };
+    const seq = q.roomStateGet.get(projectId) || 0;
+    const rows = q.roomLast.all(projectId, limit).reverse();
+    return { seq: Math.max(seq, ...rows.map(r => r.seq)), messages: rows.map(r => JSON.parse(r.data)) };
+  }
 
   /* ---------- chats (feature co-writing, agent chat, Agent Teams) ---------- */
   function saveChat(kind, key, body) {
@@ -365,7 +372,7 @@ function openStore(dataDir) {
   return {
     file, interrupted, runMeta,
     syncWorkspace, readWorkspace, backupWorkspace, listSnapshots, getSnapshot,
-    saveRoom, loadRooms, saveChat, deleteChat, loadChats, sweep,
+    saveRoom, loadRooms, loadRoom, saveChat, deleteChat, loadChats, sweep,
     insertRun, appendRunEvents, finishRun, listRuns, getRun, runEvents, runEventEntries,
     close: () => db.close(),
   };

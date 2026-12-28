@@ -65,7 +65,7 @@ const MapNetwork = (() => {
 
   /* ---------- state ---------- */
   let width = 1600, height = 900, scene = [], links = [], selected = '', motion = true, linkMode = false, paused = false, mode = 'city';
-  let occupied = new Map(), occupiedDesks = new Map(), running = { id: '', lastAgentId: '', paused: false, phase: '', state: 'idle' };
+  let occupied = new Map(), occupiedDesks = new Map(), running = { id: '', ids: [], states: null, lastAgentId: '', paused: false, phase: '', state: 'idle' };
   let moving = null, moveHint = null, moveTip = null, occupiedNames = new Map(); // move mode (startMove)
   let pickedHex = null; // city: the free slot the person clicked; its buildings go down until another click
   const life = { acts: [], actors: new Map(), nextAt: 0, last: 0, layer: null, els: new Map() }; // office life (lifeTick)
@@ -913,7 +913,10 @@ vFcT = position.y + 0.5;
       const byDesk = new Map(scene.filter(a => SLOT_BY_ID.has(deskOf(a))).map(a => [deskOf(a), a]));
       for (const [id, m] of office.slotMarks) {
         const a = byDesk.get(id), other = occupiedDesks.get(id);
-        const status = !a ? null : running.id === a.id
+        const agentSt = a && running.states?.[a.id];
+        const status = !a ? null : agentSt
+          ? (agentSt === 'idle' ? 'ready' : agentSt)
+          : running.id === a.id
           ? (running.state === 'disconnected' ? 'disconnected' : running.state === 'unknown' ? 'unknown' : running.paused || running.state === 'waiting' ? 'waiting' : 'working')
           : (!running.id && running.lastAgentId === a.id && ['error', 'disconnected', 'done'].includes(running.state) ? running.state : 'ready');
         // Rings only where someone sits (and on the free desks in move mode): empty desks stay quiet.
@@ -1586,7 +1589,7 @@ vFcT = position.y + 0.5;
   }
   // Who can wander: not the agent running the operation (nor the ones in its active arcs), not dragged, moved or already busy.
   function lifeEligible() {
-    const busy = new Set([running.id, moving?.id, dragging?.nodeId, ...links.filter(l => l.active).flatMap(l => [l.from, l.to])]);
+    const busy = new Set([running.id, ...(running.ids || []), moving?.id, dragging?.nodeId, ...links.filter(l => l.active).flatMap(l => [l.from, l.to])]);
     return lifeShuffle(scene.filter(a => SLOT_BY_ID.has(a.desk) && !busy.has(a.id) && !life.actors.get(a.id)?.act));
   }
   function lifeFreeSlots(room) {
@@ -1959,7 +1962,7 @@ vFcT = position.y + 0.5;
   return {
     set(data) {
       scene = data.agents; links = data.links || []; selected = data.selected; if (data.follow !== undefined) followOn = !!data.follow; linkMode = !!data.handoffMode; motion = !!data.motion;
-      running = { id: data.running?.id || '', lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
+      running = { id: data.running?.id || '', ids: Array.isArray(data.running?.ids) ? data.running.ids : [], states: data.running?.states && typeof data.running.states === 'object' ? data.running.states : null, lastAgentId: data.running?.lastAgentId || '', paused: !!data.running?.paused, phase: data.running?.phase || '', state: data.running?.state || 'idle' };
       const wasPaused = paused; paused = !!data.paused;
       // The frame loop stops behind the Dashboard: a transmorph in progress (and the buildings' wave) ends at once instead of freezing.
       if (paused || reducedMotion()) { finishMorph(); finishCurl(); gl?.finishRise(); }

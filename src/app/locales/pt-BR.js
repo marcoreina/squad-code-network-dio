@@ -2124,4 +2124,15 @@ export default {
   'import.err.cycle': 'As dependências do backup formam um ciclo.',
   'import.untitled': 'Sem título',
   'import.newProject': 'Novo projeto',
+
+  // Server runner & parallel git worktrees (T4-2)
+  'room.status.parallel': '{count} features em paralelo ({items})',
+  'home.parallelMeta': '{count} features rodando em worktrees paralelos ({items})',
+  'review.branchTag': 'BRANCH {branch}',
+  'review.mergeConflictTitle': 'Conflito de merge de {branch} em {base}',
+  'review.mergeConflictBody': 'Arquivos em conflito: {files}. Solicite alterações para que um agente faça o merge de {base} e resolva os conflitos neste worktree.',
+  'review.mergeConflictToast': 'Conflito de merge ({files}). Resolva via Solicitar alterações.',
+  'review.reworkConflictDefault': 'Fazer merge da branch {base} em {branch} e resolver os conflitos em: {files}.',
+  'room.mergeConflictSys': 'Conflito de merge ao aprovar {key} ({files}). A branch principal foi mantida limpa; solicite alterações para resolver em {branch}.',
+  'log.featureApprovedMerged': 'Feature {key} aprovada e integrada via merge ({commit}).',
 };

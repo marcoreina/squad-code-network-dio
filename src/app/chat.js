@@ -7,7 +7,7 @@ import { adrStatusLabel, feFieldLabel, joinList, lang, priorityLabel, scopeLabel
 import { coWriterModel, effortChipHTML } from './models.js';
 import { openDistribution, openSpawn, routeFor, startRun } from './runner.js';
 import { squadById } from './squads.js';
-import { activeAgent, activeFeature, agentById, createFeature, currentSprint, diskSync, ensureSetup, featureById, guardMutation, hasCycle, log, portrait, project, runner, save, setupOf, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, ui } from './state.js';
+import { activeAgent, activeFeature, activeFeatures, agentById, createFeature, currentSprint, diskSync, ensureSetup, featureById, guardMutation, hasCycle, log, portrait, project, runner, runnerOf, save, setupOf, sprintById, sprintCode, sprintFeatures, sprintOf, squad, state, ui } from './state.js';
 import { DOC_MD, DOC_ROWS, PRIORITIES, PROJECT_DOCS, TEAMS_AGENDA, adrBlockHTML, adrSkeleton, adrValues, cancelButton, closeModal, confirmAction, depsReady, docBadges, openOpsFeature, openOpsSection, projectGaps, refreshBlocked, render, renumberAdrs, saveProject, setSprintOpen, showModal } from './views.js';
 
 /* Feature editor (modal) with co-writing by the squad's PRD scout: the person talks in natural language, the agent
@@ -628,14 +628,16 @@ export async function agentChatChoose(mid,opt,arg=''){
  await agentChatAct(c,a,opt,arg);
 }
 export function operationStatusMD(p){
- const n=s=>p.features.filter(f=>f.status===s).length,total=p.features.length,pct=total?Math.round(n('done')/total*100):0,who=agentById(activeAgent()),cur=activeFeature();
+ const n=s=>p.features.filter(f=>f.status===s).length,total=p.features.length,pct=total?Math.round(n('done')/total*100):0,r=runnerOf(p),afs=activeFeatures(p),who=agentById(activeAgent(p)),cur=activeFeature(p);
  if(!total)return t('ac.statusEmpty',{name:p.name});
  const counts=['done','review','running','ready','blocked','backlog'].filter(k=>n(k)).map(k=>t(`ac.statusCount.${k}.${n(k)===1?'one':'many'}`,{n:n(k)}));
  const cs=currentSprint(p),csf=cs?sprintFeatures(cs,p):[],next=csf.filter(f=>f.status==='ready'&&f.route.length&&depsReady(f)).slice(0,3).map(f=>`${f.key} (${f.title})`);
+ const whoNames=afs.length>1?afs.map(f=>agentById(f.route[f.step])?.name).filter(Boolean).join(', '):who?.name;
+ const whatKeys=afs.length>1?afs.map(f=>f.key).join(', '):(cur?cur.key:t('ac.statusCurrentStep'));
  return[
   t('ac.statusBody',{name:p.name,pct,totalText:total===1?t('ac.statusTotalOne'):t('ac.statusTotalMany',{n:total}),counts:joinList(counts)}),
   cs?t('ac.statusSprint',{name:cs.name,done:csf.filter(f=>f.status==='done').length,total:csf.length}):'',
-  who?t('ac.statusWorking',{who:who.name,what:cur?cur.key:t('ac.statusCurrentStep'),paused:runner?.paused?t('ac.statusPausedSuffix'):''}):runner?t('ac.statusRunning'):t('ac.statusIdle'),
+  whoNames?t('ac.statusWorking',{who:whoNames,what:whatKeys,paused:r?.paused?t('ac.statusPausedSuffix'):''}):r?t('ac.statusRunning'):t('ac.statusIdle'),
   next.length?(next.length===1?t('ac.statusNextOne',{next:next[0]}):t('ac.statusNextMany',{next:joinList(next)})):''
  ].filter(Boolean).join(' ');
 }
@@ -671,7 +673,7 @@ export async function agentChatAct(c,a,opt,arg){
   // Commander
   case 'status':return say(operationStatusMD(p),{options:[{id:'distribute',label:t('ac.menu.distribute')},{id:'run',label:t('ac.statusRunSprint')},p.features.some(x=>x.status==='review')&&{id:'reviews',label:t('ac.menu.reviews')}]});
   case 'distribute':if(!p.briefing.trim())return say(t('ac.distNeedBrief'),{options:[{id:'open-briefing',label:t('ac.openBriefingOpt')}]});return go(t('ac.distOpening'),()=>openDistribution());
-  case 'run':{if(runner)return say(t('ac.runAlready'));{const miss=projectGaps(p);if(miss.length)return say(t('ac.runIncomplete',{list:miss.join(', ')}),{options:[{id:'open-briefing',label:t('ac.openBriefingOpt')}]});}refreshBlocked();const s=currentSprint(p),fs=s?sprintFeatures(s,p):[];
+  case 'run':{if(runnerOf(p))return say(t('ac.runAlready'));{const miss=projectGaps(p);if(miss.length)return say(t('ac.runIncomplete',{list:miss.join(', ')}),{options:[{id:'open-briefing',label:t('ac.openBriefingOpt')}]});}refreshBlocked();const s=currentSprint(p),fs=s?sprintFeatures(s,p):[];
    if(fs.some(x=>x.status==='backlog'&&!routeFor(x).missing.length))return go(t('ac.runNeedsPlan',{name:s.name}),()=>{closeModal();startRun();});
    if(fs.some(x=>x.status==='ready'&&x.route.length&&depsReady(x)))return go(t(live?'ac.runStartingLive':'ac.runStartingDemo',{name:s.name}),()=>{closeModal();startRun();});
    return say(t('ac.runNoneReady',{name:s?.name||t('ac.currentSprintFallback')}),{options:[fs.some(x=>x.status==='review')&&{id:'reviews',label:t('ac.menu.reviews')},p.features.some(x=>x.status==='backlog')&&{id:'distribute',label:t('ac.menu.distribute')}]});}

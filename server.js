@@ -23,6 +23,8 @@ const { execFile } = require('node:child_process');
 const { IS_WIN, longPath, resolveBin, cmdQuote, spawnBin, killTree, removeFiles } = require('./providers/process.js');
 const { createProviders } = require('./providers/index.js');
 const { memoryExcludesFor } = require('./providers/claude.js');
+const { createRunnerManager } = require('./runner/index.js');
+const { gitCeiling: buildGitCeiling, projectDir: resolveProjectDir, ensureProjectRepo: ensureRepo } = require('./runner/worktree.js');
 
 const ROOT = __dirname;
 const argPort = process.argv.indexOf('--port');
@@ -45,8 +47,6 @@ const getProvider = createProviders({ root: ROOT, home: HOME, getTmpDir });
 const claude = getProvider('claude');
 // Every project runs in its own folder under PROJECTS_DIR (created on the first run).
 const PROJECTS_DIR = path.resolve(process.env.SQUAD_PROJECTS_DIR || path.join(ROOT, 'projects'));
-const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
-const RESERVED_RE = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 try { fs.mkdirSync(PROJECTS_DIR, { recursive: true }); } catch {} // otherwise the first project run creates it
 // The app's data (workspace, versions, operation rooms, chats, run history) lives in DATA_DIR/squad.db (db.js).
 // It is opened at start only when it exists; otherwise the page asks the person to create it (POST /api/setup) and nothing is written to disk before that.
@@ -114,31 +114,22 @@ function tokenOk(req, url) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/* Each project folder is its own git repository (git init before its first run, when git is installed). Otherwise Claude Code, which
- * takes the enclosing repository as the project (git status, .claude/settings.json outside Windows), and the agents' git commands
- * would work on whatever repository holds PROJECTS_DIR, such as this app's clone. GIT_CEILING_DIRECTORIES (startRun) covers the rest. */
-const gitCeiling = () => [longPath(PROJECTS_DIR), process.env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
-let gitMissing = false;
-function ensureProjectRepo(dir) {
-  if (gitMissing || fs.existsSync(path.join(dir, '.git'))) return Promise.resolve();
-  return new Promise(resolve => {
-    execFile('git', ['init', '-q'], { cwd: dir, windowsHide: true, timeout: 15000, env: { ...process.env, GIT_CEILING_DIRECTORIES: gitCeiling() } }, err => {
-      if (err?.code === 'ENOENT') { gitMissing = true; console.warn('git not found: project folders will not have their own git repository. Install Git to isolate them.'); }
-      else if (err) console.warn(`git init in ${dir} failed: ${err.message}`);
-      resolve();
-    });
-  });
-}
-
-/** Folder of a project under PROJECTS_DIR; the name is a plain slug, so it cannot leave the root. */
-function projectDir(name) {
-  const folder = String(name || '').trim();
-  if (!FOLDER_RE.test(folder) || RESERVED_RE.test(folder)) throw new Error(`Invalid project folder: ${folder.slice(0, 80)}`);
-  return path.join(longPath(PROJECTS_DIR), folder);
-}
+const gitCeiling = () => buildGitCeiling(PROJECTS_DIR);
+const ensureProjectRepo = dir => ensureRepo(dir, PROJECTS_DIR);
+const projectDir = name => resolveProjectDir(PROJECTS_DIR, name);
 
 /* ---------- runs ---------- */
 function activeCount() { return [...runs.values()].filter(r => r.status === 'running').length; }
+
+function cancelRunById(runId) {
+  const run = runs.get(runId);
+  if (run && run.status === 'running') {
+    run.cancelled = true;
+    pushEvent(run, { type: 'bridge', subtype: 'cancel' });
+    killTree(run.child);
+  }
+  return run;
+}
 
 function pushEvent(run, event) {
   const seq = (run.eventSeq = (run.eventSeq || 0) + 1);
@@ -192,17 +183,21 @@ function validateRunOptions(provider, o = {}) {
   return out;
 }
 
-async function startRun(body) {
+async function startRun(body, hooks = {}) {
   const prompt = typeof body.prompt === 'string' ? body.prompt : '';
   if (!prompt.trim()) throw new Error('Empty prompt.');
   if (prompt.length > 400000) throw new Error('Prompt too large.');
   const systemPrompt = typeof body.systemPrompt === 'string' ? body.systemPrompt.slice(0, 100000) : '';
   const provider = getProvider();
   const opts = validateRunOptions(provider, body.options);
+  if (hooks.cwdOverride) {
+    opts.cwd = longPath(hooks.cwdOverride);
+    if (hooks.projectRunOverride) opts.projectRun = true;
+  }
   if (activeCount() >= maxConcurrent) throw Object.assign(new Error(`Limit of ${maxConcurrent} concurrent runs reached.`), { status: 429 });
   const resolved = await resolveBin(opts.claudePath);
   if (!resolved) throw new Error(`${provider.label} not found ("${opts.claudePath}"). Update the path in settings.`);
-  if (opts.projectRun) await ensureProjectRepo(opts.cwd);
+  if (opts.projectRun && !hooks.cwdOverride) await ensureProjectRepo(opts.cwd);
 
   const id = crypto.randomUUID();
   const plan = await provider.prepareRun({ id, prompt, systemPrompt, opts });
@@ -220,7 +215,7 @@ async function startRun(body) {
   const run = {
     id, status: 'running', startedAt, lastActivityAt: startedAt, endedAt: null, label: String(body.label || '').slice(0, 200),
     cwd: opts.cwd, args: plan.displayArgs, child, events: [], eventSeq: 0, clients: new Set(),
-    result: null, files: plan.files, timer: null, cancelled: false, interrupted: false,
+    result: null, files: plan.files, timer: null, cancelled: false, interrupted: false, managed: !!hooks.onClose,
     // History: who ran it and where (body.meta, whitelisted in db.js), saved events count and the batch waiting to be written.
     // Without a database yet (direct API use before the setup), the run still works but stays out of the history.
     meta: dbModule.runMeta(body.meta), project: typeof body.options?.project === 'string' ? body.options.project.slice(0, 80) : '', persist: !!store, saved: 0, pending: [], flushTimer: null,
@@ -228,10 +223,11 @@ async function startRun(body) {
   runs.set(id, run);
   if (run.persist) try { store.insertRun(run); } catch (e) { run.persist = false; console.warn(`Run history ${id} not saved: ${e.message}`); }
   pushEvent(run, { type: 'bridge', subtype: 'spawned', pid: child.pid, cwd: opts.cwd, args: run.args, at: run.startedAt });
+  hooks.onSpawn?.(run);
 
   run.timer = setTimeout(() => { run.timedOut = true; pushEvent(run, { type: 'bridge', subtype: 'timeout', timeoutSec: opts.timeoutSec }); killTree(child); }, opts.timeoutSec * 1000);
 
-  const onEvent = evt => { if (provider.isResult(evt)) run.result = evt; pushEvent(run, evt); };
+  const onEvent = evt => { if (provider.isResult(evt)) run.result = evt; pushEvent(run, evt); hooks.onEvent?.(evt, run); };
   let buffer = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', chunk => {
@@ -265,6 +261,8 @@ async function startRun(body) {
     run.clients.clear();
     removeFiles(run.files);
     run.child = null;
+    if (hooks.onClose) hooks.onClose(exit, run);
+    else runnerManager.pumpAll().catch(() => {});
     // Keep finished runs for 30 minutes so late subscribers can replay.
     setTimeout(() => runs.delete(id), 30 * 60 * 1000).unref();
   });
@@ -280,9 +278,19 @@ function runSummary(r) {
     id: r.id, status: r.status, label: r.label, ...r.meta, project: r.project,
     startedAt: r.startedAt, lastActivityAt: r.lastActivityAt || r.endedAt || r.startedAt, endedAt: r.endedAt,
     cwd: r.cwd, pid: r.child?.pid ?? null, alive: runAlive(r), clients: r.clients.size,
-    events: r.events.length, eventSeq: r.eventSeq || r.events.length,
+    events: r.events.length, eventSeq: r.eventSeq || r.events.length, managed: !!r.managed,
   };
 }
+
+const runnerManager = createRunnerManager({
+  getStore: () => store,
+  projectsDir: PROJECTS_DIR,
+  getMaxConcurrent: () => maxConcurrent,
+  activeProcessCount: activeCount,
+  getClaudeVersion: async bin => (await claude.version(bin || claude.defaultBin)).version || '',
+  startChildRun: (body, hooks) => startRun(body, hooks),
+  cancelChildRun: cancelRunById,
+});
 
 /* ---------- settings.json ---------- */
 // A project folder (`project`) may not exist yet: it is created by its first run or by the first save here.
@@ -340,6 +348,9 @@ function memoryTag() {
   try { store.sweep(); return jsonTag('squad-memory', { rooms: store.loadRooms(200), chats: store.loadChats() }); }
   catch (e) { console.warn(`Room and chats not loaded: ${e.message}`); return jsonTag('squad-memory', { rooms: {}, chats: {} }); }
 }
+function runnerTag() {
+  return jsonTag('squad-runner', runnerManager.snapshot());
+}
 
 /* ---------- http ---------- */
 async function serveIndex(res) {
@@ -353,7 +364,7 @@ async function serveIndex(res) {
     return res.end('<!doctype html><meta charset="utf-8"><title>SQUAD/CODE</title><body style="font:15px/1.7 system-ui,sans-serif;background:#05080a;color:#d8e1e5;padding:48px;max-width:640px">'
       + '<h1 style="font-weight:500">index.html not found</h1><p>The UI is generated from <code>src/</code>. Inside the SQUAD/CODE directory, run <code>npm run dev</code> (builds and starts the bridge) or <code>npm run build</code> and reload this page.</p></body>');
   }
-  const tags = workspaceTag() + '\n' + memoryTag(); // a function replacement: the data may contain `$&` and similar patterns
+  const tags = workspaceTag() + '\n' + memoryTag() + '\n' + runnerTag(); // a function replacement: the data may contain `$&` and similar patterns
   html = html.replace('<head>', () => `<head>\n<meta name="squad-bridge-token" content="${TOKEN}">\n${tags}`);
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
   res.end(html);
@@ -373,7 +384,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && url.pathname === '/api/health') {
       const bin = url.searchParams.get('claudePath') || claude.defaultBin;
       const info = await claude.version(bin);
-      return json(res, 200, { ok: true, bridge: 'squad-code', claudeVersion: info.version, claudePath: info.resolved, claudeError: info.error, defaultCwd: process.cwd(), projectsDir: longPath(PROJECTS_DIR), home: HOME, platform: process.platform, activeRuns: activeCount(), maxConcurrent, dbReady: !setupNeeded(), dbPath: store?.file || DB_FILE });
+      return json(res, 200, { ok: true, bridge: 'squad-code', runner: true, claudeVersion: info.version, claudePath: info.resolved, claudeError: info.error, defaultCwd: process.cwd(), projectsDir: longPath(PROJECTS_DIR), home: HOME, platform: process.platform, activeRuns: activeCount(), maxConcurrent, dbReady: !setupNeeded(), dbPath: store?.file || DB_FILE });
     }
     if (req.method === 'GET' && url.pathname === '/api/claude/models') {
       const rawBin = url.searchParams.get('claudePath') || '';
@@ -395,8 +406,53 @@ async function handle(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/config') {
       const body = await readBody(req);
       const n = Number(body.concurrency);
-      if (Number.isInteger(n) && n >= 1 && n <= 8) maxConcurrent = n;
+      if (Number.isInteger(n) && n >= 1 && n <= 8) {
+        maxConcurrent = n;
+        runnerManager.pumpAll().catch(() => {});
+      }
       return json(res, 200, { ok: true, maxConcurrent });
+    }
+    // Autonomous server-side runner & git worktree pipeline endpoints.
+    if (url.pathname === '/api/runner' && req.method === 'GET') {
+      return json(res, 200, { ok: true, ...runnerManager.snapshot() });
+    }
+    if (url.pathname === '/api/runner/events' && req.method === 'GET') {
+      runnerManager.attachClient(req, res);
+      return;
+    }
+    if (url.pathname === '/api/runner/start' && req.method === 'POST') {
+      const started = await runnerManager.start(await readBody(req));
+      return json(res, 201, { ok: true, runner: started });
+    }
+    if (parts[1] === 'runner' && parts[2] && parts[3] && !parts[4] && req.method === 'POST') {
+      const pid = decodeURIComponent(parts[2]);
+      if (parts[3] === 'approve') return json(res, 200, { ok: true, runner: await runnerManager.approvePlan(pid) });
+      if (parts[3] === 'pause') {
+        const body = await readBody(req);
+        const paused = typeof body?.paused === 'boolean' ? body.paused : null;
+        return json(res, 200, { ok: true, runner: await runnerManager.setPaused(pid, paused) });
+      }
+      if (parts[3] === 'stop') return json(res, 200, runnerManager.stop(pid));
+      if (parts[3] === 'dismiss') { runnerManager.clearLastRun(pid); return json(res, 200, { ok: true }); }
+    }
+    if (parts[1] === 'projects' && parts[2] && parts[3] === 'features' && parts[4] && parts[5] && !parts[6] && req.method === 'POST') {
+      const pid = decodeURIComponent(parts[2]);
+      const fid = decodeURIComponent(parts[4]);
+      if (parts[5] === 'approve') {
+        const out = await runnerManager.reviewFeature(pid, fid, { approve: true });
+        return json(res, out.conflict ? 409 : 200, out);
+      }
+      if (parts[5] === 'rework') {
+        const body = await readBody(req);
+        const out = await runnerManager.reviewFeature(pid, fid, {
+          approve: false,
+          notes: body.notes,
+          step: body.step,
+          keepContext: body.keepContext,
+          useResume: body.useResume,
+        });
+        return json(res, 200, out);
+      }
     }
     if (url.pathname === '/api/runs' && req.method === 'GET') {
       // The history comes from the database; runs still in memory report their live status, pid, clients, and eventSeq (even without a DB).
@@ -404,11 +460,12 @@ async function handle(req, res) {
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 300);
       const list = store ? store.listRuns({ projectId: pid, limit }) : [];
       const seen = new Set(list.map(r => r.id));
+      const managedIds = runnerManager.managedRunIds();
       const merged = list.map(r => {
         const live = runs.get(r.id);
         return live
-          ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live), pid: live.child?.pid ?? null, clients: live.clients.size, eventSeq: live.eventSeq || 0 }
-          : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false, pid: null, clients: 0 };
+          ? { ...r, status: live.status, lastActivityAt: live.lastActivityAt, alive: runAlive(live), pid: live.child?.pid ?? null, clients: live.clients.size, eventSeq: live.eventSeq || 0, managed: !!live.managed || managedIds.has(r.id) }
+          : { ...r, lastActivityAt: r.endedAt || r.startedAt, alive: false, pid: null, clients: 0, managed: false };
       });
       for (const live of [...runs.values()].reverse()) {
         if (seen.has(live.id) || (pid && live.meta?.projectId !== pid)) continue;
@@ -469,7 +526,7 @@ async function handle(req, res) {
         return;
       }
       if (req.method === 'POST' && parts[3] === 'cancel') {
-        if (run.status === 'running') { run.cancelled = true; pushEvent(run, { type: 'bridge', subtype: 'cancel' }); killTree(run.child); }
+        cancelRunById(run.id);
         return json(res, 200, { ok: true, status: run.status });
       }
       if (req.method === 'GET' && !parts[3]) return json(res, 200, { ok: true, run: runSummary(run), result: run.result });
@@ -484,7 +541,10 @@ async function handle(req, res) {
       if (req.method === 'PUT') {
         // The first workspace only comes through /api/setup, chosen by the person.
         if (setupNeeded()) return fail(res, 503, 'No database yet. Create one on the SQUAD/CODE start screen.');
-        const saved = store.syncWorkspace(await readBody(req, MAX_WORKSPACE), url.searchParams.get('base') || '', url.searchParams.get('force') === '1');
+        const force = url.searchParams.get('force') === '1';
+        const rawWs = await readBody(req, MAX_WORKSPACE);
+        const ws = force ? runnerManager.mergeIncomingWorkspace(rawWs) : rawWs;
+        const saved = store.syncWorkspace(ws, url.searchParams.get('base') || '', force);
         return json(res, saved.conflict ? 409 : 200, saved);
       }
     }
@@ -496,7 +556,13 @@ async function handle(req, res) {
       return workspace ? json(res, 200, { ok: true, workspace }) : fail(res, 404, 'Version not found.');
     }
     // Operation room: incremental {seq, upserts, removes}; also sent with sendBeacon (?token=) when the page closes.
-    if (parts[1] === 'rooms' && parts[2] && !parts[3] && req.method === 'POST') return json(res, 200, needStore().saveRoom(decodeURIComponent(parts[2]), await readBody(req, MAX_WORKSPACE)));
+    if (parts[1] === 'rooms' && parts[2] && !parts[3] && req.method === 'POST') {
+      const pid = decodeURIComponent(parts[2]);
+      const body = await readBody(req, MAX_WORKSPACE);
+      const out = needStore().saveRoom(pid, body);
+      runnerManager.noteExternalRoomSave(pid, body);
+      return json(res, 200, out);
+    }
     if (parts[1] === 'chats' && parts[2] && parts[3] && !parts[4]) {
       const key = decodeURIComponent(parts[3]);
       if (req.method === 'PUT' || req.method === 'POST') return json(res, 200, needStore().saveChat(parts[2], key, await readBody(req, MAX_WORKSPACE)));
@@ -520,6 +586,7 @@ let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) { try { store?.close(); } catch {} process.exit(1); }
   shuttingDown = true;
+  runnerManager.shutdown();
   const pending = [];
   for (const run of runs.values()) {
     if (run.child) {

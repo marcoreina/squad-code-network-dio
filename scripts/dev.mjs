@@ -48,8 +48,8 @@ watch(SRC, { recursive: true }, (_event, file) => { if (file && /\.(js|mjs|css|h
 watch(path.join(ROOT, 'catalog'), { recursive: true }, (_event, file) => { if (file && /\.md$/.test(file)) rebuild(); });
 const restartSoon = debounce(restart, 200);
 for (const file of ['server.js', 'db.js']) watch(path.join(ROOT, file), restartSoon);
-watch(path.join(ROOT, 'providers'), (_event, file) => { if (file && /\.js$/.test(file)) restartSoon(); });
-say('watching src/, catalog/, server.js, db.js, and providers/. Press Ctrl+C to exit.');
+for (const dir of ['providers', 'runner']) watch(path.join(ROOT, dir), (_event, file) => { if (file && /\.js$/.test(file)) restartSoon(); });
+say('watching src/, catalog/, server.js, db.js, providers/, and runner/. Press Ctrl+C to exit.');
 
 const stop = () => { if (server) server.kill(); process.exit(0); };
 process.on('SIGINT', stop);
