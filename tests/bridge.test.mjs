@@ -1367,3 +1367,135 @@ test('regression: worktree creation failure marks feature failed without crashin
     await b.stop();
   }
 });
+
+test('regression: over 30 server runner workspace writes preserve earlier saved disk and browser versions', async () => {
+  const dir = tmp('squad-snaps-'); extraDirs.push(dir);
+  let b = await startBridge(dir);
+  try {
+    // Build 14 features so one sprint + approvals executes >40 server `mutateProject` writes (3 + 14 * 3 = 45 writes).
+    const count = 14;
+    const planItems = [];
+    const features = [];
+    for (let i = 1; i <= count; i++) {
+      const key = `F${String(i).padStart(2, '0')}`;
+      const role = i % 3 === 1 ? 'FRONTEND' : i % 3 === 2 ? 'BACKEND' : 'QA';
+      planItems.push({ feature: key, route: [role] });
+      features.push({
+        id: `sv-${i}`,
+        key,
+        title: `Snapshot survival ${i}`,
+        scope: 'frontend',
+        priority: 'P1',
+        sprintId: 'sp-1',
+        status: 'backlog',
+        step: 0,
+        route: [],
+        dependencies: ['f-setup'],
+        description: `Deliver ${key}.\nWORKTREE_WRITE:src/f${i}.txt=ok-${i}`,
+        criteria: 'Done.',
+        outputs: [],
+      });
+    }
+    const wsV1 = buildRunnerWorkspace({
+      projectId: 'p7',
+      code: 'OP-007',
+      name: 'Original Pre-Edit Operation',
+      folder: 'op-107-snapshots',
+      briefing: `Preserve versions across 40+ server writes.\nFAKE_PLAN:${JSON.stringify({ plan: planItems })}`,
+      concurrency: 3,
+      features,
+    });
+
+    // 1) Create DB with v1 (`Original Pre-Edit Operation`)
+    const setupRes = await (await b.api('/api/setup', { method: 'POST', body: JSON.stringify(wsV1) })).json();
+    assert.equal(setupRes.ok, true);
+
+    // 2) Normal browser edit -> creates an earlier `disk` snapshot of `Original Pre-Edit Operation`
+    const wsV2 = structuredClone(wsV1);
+    wsV2.projects[0].name = 'Ready Before Server Run';
+    const putRes = await (await b.api(`/api/workspace?base=${encodeURIComponent(setupRes.rev)}`, { method: 'PUT', body: JSON.stringify(wsV2) })).json();
+    assert.equal(putRes.ok, true);
+
+    // 3) Browser conflict backup -> creates an earlier `browser` snapshot
+    const wsBrowserCopy = structuredClone(wsV1);
+    wsBrowserCopy.projects[0].name = 'Browser Conflict Backup Copy';
+    const bkpRes = await (await b.api('/api/workspace/backups', { method: 'POST', body: JSON.stringify(wsBrowserCopy) })).json();
+    assert.equal(bkpRes.ok, true);
+
+    const beforeSnaps = (await (await b.api('/api/workspace/snapshots')).json()).snapshots;
+    assert.equal(beforeSnaps.length, 2);
+    const earlyDiskId = beforeSnaps.find(s => s.origin === 'disk')?.id;
+    const earlyBrowserId = beforeSnaps.find(s => s.origin === 'browser')?.id;
+    assert.ok(earlyDiskId && earlyBrowserId);
+
+    // 4) Restart bridge so `snapshotTaken` resets: the 1st server write of this start must take the usual once-per-start snapshot,
+    //    while the remaining 40+ server writes must NOT flood the 30-snapshot cap or evict the earlier versions.
+    await b.stop();
+    b = await startBridge(dir);
+
+    const sseAbort = new AbortController();
+    let sawSnapshot = false;
+    let serverWriteEvents = 0;
+    const sseDone = (async () => {
+      try {
+        const res = await fetch(`${b.base}/api/runner/events?token=${b.token}`, { signal: sseAbort.signal });
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            const dataLine = frame.split('\n').find(l => l.startsWith('data: '));
+            if (dataLine) {
+              const evt = JSON.parse(dataLine.slice(6));
+              if (evt.type === 'snapshot') sawSnapshot = true;
+              if (evt.type === 'workspace') serverWriteEvents++;
+            }
+          }
+        }
+      } catch {}
+    })();
+    await waitFor(() => sawSnapshot);
+
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 3 }) })).status, 200);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p7', kind: 'sprint', sprintId: 'sp-1' }) })).status, 201);
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return (snap.runners || []).find(r => r.projectId === 'p7')?.phase === 'awaiting';
+    });
+    assert.equal((await b.api('/api/runner/p7/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => {
+      const snap = await (await b.api('/api/runner')).json();
+      return !(snap.runners || []).some(r => r.projectId === 'p7');
+    }, 30000);
+
+    for (let i = 1; i <= count; i++) {
+      const app = await b.api(`/api/projects/p7/features/sv-${i}/approve`, { method: 'POST', body: '{}' });
+      assert.equal(app.status, 200);
+    }
+
+    await waitFor(() => serverWriteEvents >= 40, 5000);
+    sseAbort.abort();
+    await sseDone;
+    assert.ok(serverWriteEvents >= 40, `expected >30 server workspace writes, observed ${serverWriteEvents}`);
+
+    // Verify all earlier versions survived (2 pre-existing + 1 once-per-bridge-start snapshot = 3, never 30)
+    const afterSnaps = (await (await b.api('/api/workspace/snapshots')).json()).snapshots;
+    assert.equal(afterSnaps.length, 3, '40+ server writes should add only the single once-per-bridge-start snapshot');
+    assert.equal(afterSnaps.some(s => s.id === earlyDiskId && s.origin === 'disk'), true, 'earlier disk version survives');
+    assert.equal(afterSnaps.some(s => s.id === earlyBrowserId && s.origin === 'browser'), true, 'earlier browser version survives');
+
+    const restoredDisk = (await (await b.api(`/api/workspace/snapshots/${earlyDiskId}`)).json()).workspace;
+    const restoredBrowser = (await (await b.api(`/api/workspace/snapshots/${earlyBrowserId}`)).json()).workspace;
+    assert.equal(restoredDisk.projects[0].name, 'Original Pre-Edit Operation');
+    assert.equal(restoredBrowser.projects[0].name, 'Browser Conflict Backup Copy');
+  } finally {
+    await b.stop();
+  }
+});
+

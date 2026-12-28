@@ -104,7 +104,7 @@ Contract kept from the file version: `serveIndex` injects `<script type="applica
 workspace, error, setup}`, every `<` escaped, function replacement because the text may hold `$&`); `GET /api/workspace` (`?meta=1` without
 the workspace), `PUT /api/workspace?base=<rev>` (64 MB; a stale `base` gets 409 unless `force=1`; returns `changes`/`unchanged`; `rev`
 is 16 random hex per changing write), `POST /api/workspace/backups`. **Versions** (`snapshots`, deflated JSON, newest 30): the previous
-workspace on the first changing write of each bridge start and on `force`, browser copies (`browser`); `GET
+workspace on the first changing write of each bridge start and on browser `force` writes (server runner writes pass `{ force: true, snapshot: false }` so they keep the once-per-start snapshot without flooding the 30 versions), browser copies (`browser`); `GET
 /api/workspace/snapshots[/:id]`. A second tag `#squad-memory` carries `{rooms, chats}` (last
 200 room messages per project; `sweep` first drops chats/rooms of features, agents or projects that no longer exist). `POST
 /api/rooms/:projectId` `{seq, upserts, removes}` (ids `rm<n>`, texts cut to the room's limits, 800 kept); `PUT|DELETE

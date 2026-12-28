@@ -239,7 +239,7 @@ function createRunnerManager({
     if (!p) throw bad('Project not found.', 404);
     const lang = normalizeLang(ws.settings?.lang);
     const result = mutator({ ws, p, lang, agents: ws.agents || [], squads: ws.squads || [] });
-    const saved = store.syncWorkspace(ws, prevRev, true);
+    const saved = store.syncWorkspace(ws, prevRev, { force: true, snapshot: false });
     broadcast({
       type: 'workspace',
       projectId,
@@ -1826,7 +1826,7 @@ function createRunnerManager({
               }
             }
           }
-          if (dirty) store.syncWorkspace(info.workspace, info.rev, true);
+          if (dirty) store.syncWorkspace(info.workspace, info.rev, { force: true, snapshot: false });
         }
       } catch {}
     }

@@ -237,13 +237,17 @@ function openStore(dataDir) {
     return id;
   }
 
-  /** Writes the workspace the page sent: 409-style conflict when `base` is not the current rev (unless forced). */
-  function syncWorkspace(ws, base = '', force = false) {
+  /** Writes the workspace (`409` conflict when `base` is not the current `rev`, unless `force` is set).
+   *  `opts` may be a boolean (`force`) or `{ force, snapshot }`; server runner writes pass `{ force: true, snapshot: false }`
+   *  so they keep the single first-write-per-start snapshot without flooding the 30-version history. */
+  function syncWorkspace(ws, base = '', opts = false) {
+    const force = typeof opts === 'object' && opts !== null ? !!opts.force : !!opts;
+    const forceSnapshot = typeof opts === 'object' && opts !== null ? opts.snapshot === true : force;
     checkWorkspace(ws);
     return db.transaction(() => {
       const exists = !!q.root.get(), rev = q.metaGet.get('rev') || '';
       if (exists && !force && base !== rev) return { ok: false, conflict: true, rev, path: file, error: 'The saved workspace was modified by another tab or window.' };
-      const before = exists && (!snapshotTaken || force) ? JSON.stringify(assemble()) : null;
+      const before = exists && (!snapshotTaken || forceSnapshot) ? JSON.stringify(assemble()) : null;
       const stats = { changes: 0 };
       syncRoot(ws, stats);
       if (!stats.changes) return { ok: true, rev, savedAt: q.metaGet.get('savedAt') || '', path: file, changes: 0, unchanged: true };
