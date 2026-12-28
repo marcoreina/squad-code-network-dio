@@ -98,10 +98,24 @@ process.stdin.on('end', () => {
         resolved.add(m[1]);
         written.push(m[1]);
       }
+      for (const m of input.matchAll(/WORKTREE_STRIP_BOTH:([^\s|]+)/g)) {
+        const fp = path.join(process.cwd(), m[1]);
+        const cur = readFileSync(fp, 'utf8');
+        const stripped = cur
+          .split('\n')
+          .filter(l => {
+            const clean = l.replace(/\r$/, '');
+            return !clean.startsWith('<<<<<<<') && !clean.startsWith('>>>>>>>');
+          })
+          .join('\n');
+        writeFileSync(fp, stripped, 'utf8');
+        resolved.add(m[1]);
+        written.push(m[1]);
+      }
       for (const m of input.matchAll(/WORKTREE_RESOLVE:([^\s=|]+)=([^\n\r|]+)/g)) {
         const fp = path.join(process.cwd(), m[1]);
         const cur = readFileSync(fp, 'utf8');
-        if (!cur.includes('<<<<<<<') && !cur.includes('>>>>>>>')) {
+        if (!cur.includes('<<<<<<<') && !cur.includes('>>>>>>>') && !cur.includes('=======')) {
           process.stderr.write(`expected conflict markers in ${m[1]}\n`);
           emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: `expected conflict markers in ${m[1]}`, session_id: 'fake-session' });
           process.exit(1);

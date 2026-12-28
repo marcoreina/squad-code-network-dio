@@ -192,8 +192,21 @@ function hasConflictMarkers(text) {
   return false;
 }
 
-/** Stricter check for files that were unmerged: rejects any remaining `<<<<<<<`, `|||||||`, or `>>>>>>>` marker line even if partially deleted. */
-function hasUnmergedMarkerLine(text) {
+function countSeparatorLines(text) {
+  let count = 0;
+  for (let raw of String(text || '').split('\n')) {
+    if (raw.endsWith('\r')) raw = raw.slice(0, -1);
+    if (raw === '=======') count++;
+  }
+  return count;
+}
+
+/**
+ * Stricter check for files that were unmerged: rejects any remaining `<<<<<<<`, `|||||||`, or `>>>>>>>` line,
+ * plus any `=======` separator line beyond what already existed in either merge parent (`allowedSeparators`).
+ */
+function hasUnmergedMarkerLine(text, allowedSeparators = 0) {
+  let separators = 0;
   const lines = String(text || '').split('\n');
   for (let raw of lines) {
     if (raw.endsWith('\r')) raw = raw.slice(0, -1);
@@ -207,8 +220,9 @@ function hasUnmergedMarkerLine(text) {
     ) {
       return true;
     }
+    if (raw === '=======') separators++;
   }
-  return false;
+  return separators > allowedSeparators;
 }
 
 function execGitBuffer(args, { cwd, projectsDir, timeout = 15000 } = {}) {
@@ -301,10 +315,24 @@ async function isNonTextMergePath(rel, stages, cwd, projectsDir) {
   return false;
 }
 
+async function maxParentSeparators(rel, stages, inMerge, cwd, projectsDir) {
+  let maxSep = 0;
+  const specs = stages?.['2'] || stages?.['3']
+    ? [stages['2']?.hash, stages['3']?.hash].filter(Boolean).map(h => ['cat-file', 'blob', h])
+    : inMerge
+    ? [['show', `HEAD:${rel}`], ['show', `MERGE_HEAD:${rel}`]]
+    : [];
+  for (const args of specs) {
+    const res = await execGit(args, { cwd, projectsDir, timeout: 5000 });
+    if (res.ok) maxSep = Math.max(maxSep, countSeparatorLines(res.stdout));
+  }
+  return maxSep;
+}
+
 /**
  * Inspects `cwd` for unresolved merge issues before `git add -A`:
  *  - `nonMarkerConflicts`: unmerged index entries without text markers (binary conflicts, modify/delete conflicts, symlinks/submodules).
- *  - `markerFiles`: unmerged/recorded-conflict files with any remaining `<<<<<<<`, `|||||||`, or `>>>>>>>` line, plus any dirty file with a full conflict block.
+ *  - `markerFiles`: unmerged/recorded-conflict files with any remaining `<<<<<<<`, `|||||||`, `=======`, or `>>>>>>>` line, plus any dirty file with a full conflict block.
  */
 async function inspectWorktreeConflicts(cwd, projectsDir) {
   const st = await execGit(['status', '--porcelain', '-z'], { cwd, projectsDir });
@@ -333,9 +361,15 @@ async function inspectWorktreeConflicts(cwd, projectsDir) {
     try { buf = fs.readFileSync(fp); } catch { continue; }
     if (buf.subarray(0, 8192).includes(0)) continue;
     const text = buf.toString('utf8');
-    const hasMarker = wasUnmerged.has(rel)
-      ? hasUnmergedMarkerLine(text) || hasConflictMarkers(text)
-      : hasConflictMarkers(text);
+    let hasMarker = false;
+    if (wasUnmerged.has(rel)) {
+      const allowedSep = countSeparatorLines(text) > 0
+        ? await maxParentSeparators(rel, unmergedMap.get(rel), inMerge, cwd, projectsDir)
+        : 0;
+      hasMarker = hasUnmergedMarkerLine(text, allowedSep) || hasConflictMarkers(text);
+    } else {
+      hasMarker = hasConflictMarkers(text);
+    }
     if (hasMarker) markerFiles.push(rel);
   }
 

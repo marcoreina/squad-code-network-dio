@@ -678,14 +678,18 @@ test('cmdQuote escapes % for Windows .cmd/.bat without expanding environment var
 test('silent child process keeps status running with alive=true and stable lastActivityAt, never erroring, and SSE resumes via ?after=', async () => {
   const res = await api('/api/runs', {
     method: 'POST',
-    body: JSON.stringify({ prompt: 'deep thought SILENT:360', label: 'FORGE / F02', meta: { projectId: 'project-atlas', agentId: 'agent-backend', featureId: 'f2', kind: 'step' }, options: { cwd: workdir } }),
+    body: JSON.stringify({ prompt: 'deep thought SILENT:450', label: 'FORGE / F02', meta: { projectId: 'project-atlas', agentId: 'agent-backend', featureId: 'f2', kind: 'step' }, options: { cwd: workdir } }),
   });
   assert.equal(res.status, 201);
   const { runId } = await res.json();
 
-  // Wait briefly for initial spawned + system:init events, then inspect telemetry during silence
-  await new Promise(r => setTimeout(r, 80));
-  const mid1 = await (await api(`/api/runs/${runId}`)).json();
+  // Poll until initial spawned + system:init events arrive (spawning Node can take >100ms on Windows)
+  let mid1;
+  for (let i = 0; i < 100; i++) {
+    mid1 = await (await api(`/api/runs/${runId}`)).json();
+    if (mid1.run?.eventSeq >= 2) break;
+    await new Promise(r => setTimeout(r, 20));
+  }
   assert.equal(mid1.ok, true);
   assert.equal(mid1.run.status, 'running');
   assert.equal(mid1.run.alive, true);
@@ -1830,10 +1834,31 @@ test('regression: partially removed conflict markers (deleting only <<<<<<< or >
     assert.equal(m2After2.status, 'ready', 'leftover <<<<<<< marker must fail the rework step');
     assert.equal(m2After2.outputs.at(-1)?.error, true);
 
-    // 3) Cleanly remove all conflict markers -> commits merge and approves (200)
-    const forced2 = structuredClone(wsInfo2.workspace);
-    forced2.projects[0].features.find(f => f.id === 'm2').status = 'review';
-    assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo2.rev)}`, { method: 'PUT', body: JSON.stringify(forced2) })).json()).ok, true);
+    // 3) Restore full conflict block then delete BOTH `<<<<<<<` and `>>>>>>>` (leaving lone `=======`): must also fail and block approval!
+    writeFileSync(path.join(wt2Dir, 'shared', 'doc.txt'), '<<<<<<< HEAD\nfrom-feature\n=======\nfrom-main\n>>>>>>> main\n', 'utf8');
+    const forcedMid = structuredClone(wsInfo2.workspace);
+    forcedMid.projects[0].features.find(f => f.id === 'm2').status = 'review';
+    assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo2.rev)}`, { method: 'PUT', body: JSON.stringify(forcedMid) })).json()).ok, true);
+    assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Strip outer markers leaving separator.\nWORKTREE_STRIP_BOTH:shared/doc.txt', step: 0 }) })).status, 200);
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'feature', featureId: 'm2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p11/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p11'));
+
+    const wsInfo3 = await (await b.api('/api/workspace')).json();
+    const m2After3 = wsInfo3.workspace.projects[0].features.find(f => f.id === 'm2');
+    assert.equal(m2After3.status, 'ready', 'lone ======= separator must fail the rework step');
+    assert.equal(m2After3.outputs.at(-1)?.error, true);
+    const loneSepDisk = readFileSync(path.join(wt2Dir, 'shared', 'doc.txt'), 'utf8');
+    assert.equal(loneSepDisk.includes('<<<<<<<') || loneSepDisk.includes('>>>>>>>'), false);
+    assert.equal(loneSepDisk.includes('======='), true);
+
+    const forced3 = structuredClone(wsInfo3.workspace);
+    forced3.projects[0].features.find(f => f.id === 'm2').status = 'review';
+    assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo3.rev)}`, { method: 'PUT', body: JSON.stringify(forced3) })).json()).ok, true);
+    assert.equal((await b.api('/api/projects/p11/features/m2/approve', { method: 'POST', body: '{}' })).status, 409);
+
+    // 4) Cleanly remove all conflict markers -> commits merge and approves (200)
     assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Clean resolution.\nWORKTREE_RESOLVE:shared/doc.txt=from-main+from-feature', step: 0 }) })).status, 200);
     assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'feature', featureId: 'm2' }) })).status, 201);
     await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
