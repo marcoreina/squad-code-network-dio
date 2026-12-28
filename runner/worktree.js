@@ -130,16 +130,150 @@ async function ensureInitialCommit(repoDir, projectsDir) {
   return { ok: true, baseBranch };
 }
 
+/** Resolves the real gitdir for either a main repository (`.git` folder) or a linked worktree (`.git` pointer file). */
+function resolveGitDir(cwd) {
+  if (!cwd) return null;
+  const dotGit = path.join(cwd, '.git');
+  let st;
+  try { st = fs.statSync(dotGit); } catch { return null; }
+  if (st.isDirectory()) return dotGit;
+  if (st.isFile()) {
+    try {
+      const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+      if (m) return path.resolve(cwd, m[1].trim());
+    } catch {}
+  }
+  return null;
+}
+
+function hasMergeHeadIn(cwd) {
+  const gd = resolveGitDir(cwd);
+  return !!gd && fs.existsSync(path.join(gd, 'MERGE_HEAD'));
+}
+
+/** Linear scan for ordered Git conflict marker blocks (`<<<<<<<` ... `=======` ... `>>>>>>>`), supporting LF/CRLF and diff3. */
+function hasConflictMarkers(text) {
+  const lines = String(text || '').split('\n');
+  let state = 0;
+  for (let raw of lines) {
+    if (raw.endsWith('\r')) raw = raw.slice(0, -1);
+    if (raw.startsWith('<<<<<<< ') || raw === '<<<<<<<') {
+      state = 1;
+    } else if (state === 1 && (raw === '=======' || raw.startsWith('======= '))) {
+      state = 2;
+    } else if (state === 2 && (raw.startsWith('>>>>>>> ') || raw === '>>>>>>>')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parsePorcelainZ(stdout) {
+  const paths = new Set();
+  const parts = String(stdout || '').split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i];
+    if (entry.length < 4) continue;
+    const xy = entry.slice(0, 2);
+    const p = entry.slice(3);
+    if (p) paths.add(p);
+    if (xy[0] === 'R' || xy[0] === 'C') i++;
+  }
+  return [...paths];
+}
+
+async function listUnmergedFiles(cwd, projectsDir) {
+  const unmerged = await execGit(['diff', '--name-only', '-z', '--diff-filter=U'], { cwd, projectsDir });
+  if (!unmerged.ok) return [];
+  return unmerged.stdout.split('\0').map(s => s.trim()).filter(Boolean);
+}
+
+/** Scans dirty and unmerged files in `cwd` for leftover Git merge conflict markers before staging/committing. */
+async function findConflictMarkerFiles(cwd, projectsDir) {
+  const st = await execGit(['status', '--porcelain', '-z'], { cwd, projectsDir });
+  const unmerged = await listUnmergedFiles(cwd, projectsDir);
+  const candidates = new Set([...(st.ok ? parsePorcelainZ(st.stdout) : []), ...unmerged]);
+  const found = [];
+  for (const rel of candidates) {
+    const fp = path.join(cwd, rel);
+    let stat;
+    try { stat = fs.statSync(fp); } catch { continue; }
+    if (!stat.isFile() || stat.size > 16 * 1024 * 1024) continue;
+    let buf;
+    try { buf = fs.readFileSync(fp); } catch { continue; }
+    if (buf.subarray(0, 8192).includes(0)) continue;
+    if (hasConflictMarkers(buf.toString('utf8'))) found.push(rel);
+  }
+  return found;
+}
+
+/**
+ * Merges `baseBranch` into an existing feature worktree before a rework step so agents without `Bash`
+ * receive standard conflict markers directly in the working tree and can resolve them using file tools alone.
+ */
+async function syncWorktreeWithBase({ wtDir, branch, baseBranch, feature, projectsDir }) {
+  if (!baseBranch || baseBranch === 'HEAD') return { mergedBase: false, conflicts: [] };
+
+  if (hasMergeHeadIn(wtDir)) {
+    const unmerged = await listUnmergedFiles(wtDir, projectsDir);
+    const markers = await findConflictMarkerFiles(wtDir, projectsDir);
+    const conflicts = [...new Set([...unmerged, ...markers])];
+    if (conflicts.length > 0) return { mergedBase: false, conflicts };
+    const finishPrev = await commitWorktreeStep({
+      cwd: wtDir,
+      projectsDir,
+      message: `${feature?.key || 'Feature'}: finalize resolved merge`,
+    });
+    if (!finishPrev.ok) {
+      if (finishPrev.unresolvedConflicts?.length) return { mergedBase: false, conflicts: finishPrev.unresolvedConflicts };
+      throw new Error(`Could not finalize pending merge in ${branch}: ${finishPrev.error || 'commit failed.'}`);
+    }
+  } else {
+    const pre = await commitWorktreeStep({
+      cwd: wtDir,
+      projectsDir,
+      message: `${feature?.key || 'Feature'}: pre-rework checkpoint`,
+    });
+    if (!pre.ok || pre.dirty) {
+      if (pre.unresolvedConflicts?.length) return { mergedBase: false, conflicts: pre.unresolvedConflicts };
+      throw new Error(`Could not checkpoint worktree before merging ${baseBranch}: ${pre.error || 'worktree is dirty.'}`);
+    }
+  }
+
+  const anc = await execGit(['merge-base', '--is-ancestor', baseBranch, 'HEAD'], { cwd: wtDir, projectsDir });
+  if (anc.ok) return { mergedBase: false, conflicts: [] };
+
+  const idArgs = await gitCommitArgs(wtDir, projectsDir);
+  const mergeRes = await execGit(
+    [...idArgs, 'merge', '--no-edit', '-m', `Merge ${baseBranch} into ${branch}`.slice(0, 200), baseBranch],
+    { cwd: wtDir, projectsDir }
+  );
+  if (mergeRes.ok) return { mergedBase: true, conflicts: [] };
+
+  const inMerge = hasMergeHeadIn(wtDir);
+  const unmerged = await listUnmergedFiles(wtDir, projectsDir);
+  const markers = await findConflictMarkerFiles(wtDir, projectsDir);
+  const conflicts = [...new Set([...unmerged, ...markers])];
+  if (inMerge || conflicts.length > 0) {
+    return { mergedBase: false, conflicts };
+  }
+  throw new Error(`Could not merge ${baseBranch} into ${branch}: ${(mergeRes.stderr || mergeRes.stdout || 'git merge failed').trim()}`);
+}
+
 /** Creates or reuses an isolated git worktree + branch for `feature`. Falls back to `repoDir` if git is unavailable. */
-async function ensureFeatureWorktree({ projectsDir, folder, feature }) {
+async function ensureFeatureWorktree({ projectsDir, folder, feature, syncBase = false }) {
   const repoDir = projectDir(projectsDir, folder);
   fs.mkdirSync(repoDir, { recursive: true });
   const init = await ensureInitialCommit(repoDir, projectsDir);
-  if (!init.ok) return { cwd: longPath(repoDir), repoDir: longPath(repoDir), branch: '', baseBranch: '', worktree: false };
+  if (!init.ok) return { cwd: longPath(repoDir), repoDir: longPath(repoDir), branch: '', baseBranch: '', worktree: false, mergedBase: false, conflicts: [] };
 
   const { branch, dir } = featureWorktreeSpec(projectsDir, folder, feature);
   if (fs.existsSync(path.join(dir, '.git'))) {
-    return { cwd: longPath(dir), repoDir: longPath(repoDir), branch, baseBranch: init.baseBranch, worktree: true };
+    const wtDir = longPath(dir);
+    const sync = syncBase
+      ? await syncWorktreeWithBase({ wtDir, branch, baseBranch: init.baseBranch, feature, projectsDir })
+      : { mergedBase: false, conflicts: [] };
+    return { cwd: wtDir, repoDir: longPath(repoDir), branch, baseBranch: init.baseBranch, worktree: true, ...sync };
   }
 
   await execGit(['worktree', 'prune'], { cwd: repoDir, projectsDir });
@@ -157,55 +291,79 @@ async function ensureFeatureWorktree({ projectsDir, folder, feature }) {
   if (!added.ok) {
     throw new Error(`Could not create git worktree for ${feature?.key || branch}: ${added.stderr.trim()}`);
   }
-  return { cwd: longPath(dir), repoDir: longPath(repoDir), branch, baseBranch: init.baseBranch, worktree: true };
+  const wtDir = longPath(dir);
+  const sync = syncBase && branchExists
+    ? await syncWorktreeWithBase({ wtDir, branch, baseBranch: init.baseBranch, feature, projectsDir })
+    : { mergedBase: false, conflicts: [] };
+  return { cwd: wtDir, repoDir: longPath(repoDir), branch, baseBranch: init.baseBranch, worktree: true, ...sync };
 }
 
 /** Auto-commits uncommitted changes in a worktree at the end of a step so work survives across steps, rework, and restarts. */
 async function commitWorktreeStep({ cwd, projectsDir, message }) {
-  if (gitMissing || !cwd) return { ok: true, committed: false, dirty: false, head: null, error: null };
+  if (gitMissing || !cwd) return { ok: true, committed: false, dirty: false, unresolvedConflicts: [], head: null, error: null };
   if (!fs.existsSync(path.join(cwd, '.git'))) {
-    return { ok: false, committed: false, dirty: true, head: null, error: 'Worktree .git metadata is missing.' };
+    return { ok: false, committed: false, dirty: true, unresolvedConflicts: [], head: null, error: 'Worktree .git metadata is missing.' };
   }
   const st = await execGit(['status', '--porcelain'], { cwd, projectsDir });
   if (!st.ok) {
-    return { ok: false, committed: false, dirty: true, head: null, error: (st.stderr || st.stdout || 'git status failed.').trim() };
+    return { ok: false, committed: false, dirty: true, unresolvedConflicts: [], head: null, error: (st.stderr || st.stdout || 'git status failed.').trim() };
   }
-  if (!st.stdout.trim()) {
+  const inMerge = hasMergeHeadIn(cwd);
+  if (!st.stdout.trim() && !inMerge) {
     const rev = await execGit(['rev-parse', '--short', 'HEAD'], { cwd, projectsDir });
     if (!rev.ok) {
-      return { ok: false, committed: false, dirty: true, head: null, error: (rev.stderr || 'git rev-parse failed.').trim() };
+      return { ok: false, committed: false, dirty: true, unresolvedConflicts: [], head: null, error: (rev.stderr || 'git rev-parse failed.').trim() };
     }
-    return { ok: true, committed: false, dirty: false, head: rev.stdout.trim(), error: null };
+    return { ok: true, committed: false, dirty: false, unresolvedConflicts: [], head: rev.stdout.trim(), error: null };
   }
-  const idArgs = await gitCommitArgs(cwd, projectsDir);
-  const addRes = await execGit(['add', '-A'], { cwd, projectsDir });
-  if (!addRes.ok) {
-    return { ok: false, committed: false, dirty: true, head: null, error: (addRes.stderr || addRes.stdout || 'git add failed.').trim() };
-  }
-  const staged = await execGit(['status', '--porcelain'], { cwd, projectsDir });
-  if (!staged.ok) {
-    return { ok: false, committed: false, dirty: true, head: null, error: (staged.stderr || staged.stdout || 'git status failed.').trim() };
-  }
-  if (!staged.stdout.trim()) {
-    const rev = await execGit(['rev-parse', '--short', 'HEAD'], { cwd, projectsDir });
-    return { ok: true, committed: false, dirty: false, head: rev.ok ? rev.stdout.trim() : null, error: null };
-  }
-  const c = await execGit([...idArgs, 'commit', '-q', '-m', String(message || 'Squad step checkpoint').slice(0, 200)], { cwd, projectsDir });
-  if (!c.ok) {
-    return { ok: false, committed: false, dirty: true, head: null, error: (c.stderr || c.stdout || 'git commit failed.').trim() };
-  }
-  const afterSt = await execGit(['status', '--porcelain'], { cwd, projectsDir });
-  if (!afterSt.ok || afterSt.stdout.trim()) {
+
+  // Never stage or auto-commit files that still contain unresolved Git conflict markers (`<<<<<<<` / `=======` / `>>>>>>>`).
+  const markerFiles = await findConflictMarkerFiles(cwd, projectsDir);
+  if (markerFiles.length > 0) {
     return {
       ok: false,
       committed: false,
       dirty: true,
+      unresolvedConflicts: markerFiles,
       head: null,
-      error: !afterSt.ok ? (afterSt.stderr || 'git status failed.').trim() : 'Worktree still has uncommitted changes after commit.',
+      error: `Unresolved merge conflict markers in ${markerFiles.join(', ')}`,
+    };
+  }
+
+  const idArgs = await gitCommitArgs(cwd, projectsDir);
+  const addRes = await execGit(['add', '-A'], { cwd, projectsDir });
+  if (!addRes.ok) {
+    return { ok: false, committed: false, dirty: true, unresolvedConflicts: [], head: null, error: (addRes.stderr || addRes.stdout || 'git add failed.').trim() };
+  }
+  const staged = await execGit(['status', '--porcelain'], { cwd, projectsDir });
+  if (!staged.ok) {
+    return { ok: false, committed: false, dirty: true, unresolvedConflicts: [], head: null, error: (staged.stderr || staged.stdout || 'git status failed.').trim() };
+  }
+  if (!staged.stdout.trim() && !hasMergeHeadIn(cwd)) {
+    const rev = await execGit(['rev-parse', '--short', 'HEAD'], { cwd, projectsDir });
+    return { ok: true, committed: false, dirty: false, unresolvedConflicts: [], head: rev.ok ? rev.stdout.trim() : null, error: null };
+  }
+  const c = await execGit([...idArgs, 'commit', '-q', '-m', String(message || 'Squad step checkpoint').slice(0, 200)], { cwd, projectsDir });
+  if (!c.ok) {
+    return { ok: false, committed: false, dirty: true, unresolvedConflicts: [], head: null, error: (c.stderr || c.stdout || 'git commit failed.').trim() };
+  }
+  const afterSt = await execGit(['status', '--porcelain'], { cwd, projectsDir });
+  if (!afterSt.ok || afterSt.stdout.trim() || hasMergeHeadIn(cwd)) {
+    return {
+      ok: false,
+      committed: false,
+      dirty: true,
+      unresolvedConflicts: [],
+      head: null,
+      error: !afterSt.ok
+        ? (afterSt.stderr || 'git status failed.').trim()
+        : hasMergeHeadIn(cwd)
+        ? 'Worktree still has an unfinished merge after commit.'
+        : 'Worktree still has uncommitted changes after commit.',
     };
   }
   const rev = await execGit(['rev-parse', '--short', 'HEAD'], { cwd, projectsDir });
-  return { ok: true, committed: true, dirty: false, head: rev.ok ? rev.stdout.trim() : null, error: null };
+  return { ok: true, committed: true, dirty: false, unresolvedConflicts: [], head: rev.ok ? rev.stdout.trim() : null, error: null };
 }
 
 async function cleanupWorktreeAndBranch({ repoDir, wtDir, branch, projectsDir }) {
@@ -257,7 +415,7 @@ async function mergeFeatureWorktree({ projectsDir, folder, feature }) {
         conflict: false,
         branch,
         baseBranch,
-        files: [],
+        files: snap.unresolvedConflicts || [],
         error: `Could not commit feature worktree before approval: ${snap.error || 'worktree still has uncommitted changes.'}`,
       };
     }
@@ -276,7 +434,7 @@ async function mergeFeatureWorktree({ projectsDir, folder, feature }) {
     return { ok: true, merged: true, commit: rev.ok ? rev.stdout.trim() : null, branch, baseBranch };
   }
 
-  const hasMergeHead = fs.existsSync(path.join(repoDir, '.git', 'MERGE_HEAD'));
+  const hasMergeHead = hasMergeHeadIn(repoDir);
   const unmerged = await execGit(['diff', '--name-only', '--diff-filter=U'], { cwd: repoDir, projectsDir });
   const files = unmerged.ok
     ? unmerged.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
@@ -316,6 +474,10 @@ module.exports = {
   gitCeiling,
   projectDir,
   featureWorktreeSpec,
+  resolveGitDir,
+  hasMergeHeadIn,
+  hasConflictMarkers,
+  findConflictMarkerFiles,
   execGit,
   ensureProjectRepo,
   ensureInitialCommit,
@@ -325,3 +487,4 @@ module.exports = {
   removeFeatureWorktree,
   isGitMissing,
 };
+

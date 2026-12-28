@@ -14202,10 +14202,14 @@ vFcT = position.y + 0.5;
     "home.parallelMeta": "{count} features running in parallel worktrees ({items})",
     "review.branchTag": "BRANCH {branch}",
     "review.mergeConflictTitle": "Merge conflict on {branch} into {base}",
-    "review.mergeConflictBody": "Conflicting files: {files}. Request changes so an agent merges {base} and resolves the conflicts in this worktree.",
+    "review.mergeConflictBody": "Conflicting files: {files}. Request changes — the runner will merge {base} into this worktree so an agent can resolve the conflict markers.",
     "review.mergeConflictToast": "Merge conflict ({files}). Resolve via Request changes.",
-    "review.reworkConflictDefault": "Merge branch {base} into {branch} and resolve conflicts in: {files}.",
+    "review.reworkConflictDefault": "Resolve the merge conflicts from {base} in {branch} and remove all conflict markers in: {files}.",
     "room.mergeConflictSys": "Merge conflict while approving {key} ({files}). The main branch was kept clean; request changes to resolve in {branch}.",
+    "room.worktreeConflictMerged": "{key}: merged {base} into {branch}; conflict markers are ready for resolution in: {files}.",
+    "room.unresolvedConflictMarkers": "Unresolved merge conflict markers remain in: {files}. Remove all <<<<<<<, =======, >>>>>>> markers before completing the step.",
+    "prompt.step.conflictHead": "## Active merge conflicts in working directory",
+    "prompt.step.conflictBody": "Branch {base} was merged into {branch} and left Git conflict markers (<<<<<<<, =======, >>>>>>>) in: {files}. Open each listed file with your file tools, integrate both sides, and remove every conflict marker before finishing — the bridge commits the resolved merge automatically at the end of your step (no git commands needed).",
     "log.featureApprovedMerged": "Feature {key} approved and merged ({commit})."
   };
 
@@ -16309,10 +16313,14 @@ vFcT = position.y + 0.5;
     "home.parallelMeta": "{count} features rodando em worktrees paralelos ({items})",
     "review.branchTag": "BRANCH {branch}",
     "review.mergeConflictTitle": "Conflito de merge de {branch} em {base}",
-    "review.mergeConflictBody": "Arquivos em conflito: {files}. Solicite alterações para que um agente faça o merge de {base} e resolva os conflitos neste worktree.",
+    "review.mergeConflictBody": "Arquivos em conflito: {files}. Solicite alterações — o runner fará o merge de {base} neste worktree para que um agente resolva os marcadores de conflito.",
     "review.mergeConflictToast": "Conflito de merge ({files}). Resolva via Solicitar alterações.",
-    "review.reworkConflictDefault": "Fazer merge da branch {base} em {branch} e resolver os conflitos em: {files}.",
+    "review.reworkConflictDefault": "Resolver os conflitos de merge de {base} em {branch} e remover todos os marcadores de conflito em: {files}.",
     "room.mergeConflictSys": "Conflito de merge ao aprovar {key} ({files}). A branch principal foi mantida limpa; solicite alterações para resolver em {branch}.",
+    "room.worktreeConflictMerged": "{key}: merge de {base} iniciado em {branch}; marcadores de conflito prontos para resolução em: {files}.",
+    "room.unresolvedConflictMarkers": "Marcadores de conflito de merge não resolvidos permanecem em: {files}. Remova todos os marcadores <<<<<<<, =======, >>>>>>> antes de concluir a etapa.",
+    "prompt.step.conflictHead": "## Conflitos de merge ativos no diretório de trabalho",
+    "prompt.step.conflictBody": "A branch {base} foi mesclada em {branch} e deixou marcadores de conflito do Git (<<<<<<<, =======, >>>>>>>) em: {files}. Abra cada arquivo listado com suas ferramentas de arquivo, integre os dois lados e remova todos os marcadores de conflito antes de concluir — o bridge faz o commit automático do merge resolvido ao final da sua etapa (não é necessário rodar comandos git).",
     "log.featureApprovedMerged": "Feature {key} aprovada e integrada via merge ({commit})."
   };
 

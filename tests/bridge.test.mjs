@@ -1499,3 +1499,140 @@ test('regression: over 30 server runner workspace writes preserve earlier saved 
   }
 });
 
+test('regression: conflict rework without Bash merges base branch into worktree, rejects unresolved conflict markers, and succeeds on second approval', async () => {
+  const dir = tmp('squad-conflict-rework-'); extraDirs.push(dir);
+  const b = await startBridge(dir);
+  try {
+    const planJson = JSON.stringify({ plan: [{ feature: 'F01', route: ['FRONTEND'] }, { feature: 'F02', route: ['BACKEND'] }] });
+    const ws = buildRunnerWorkspace({
+      projectId: 'p8',
+      code: 'OP-008',
+      folder: 'op-108-conflict-rework',
+      briefing: `Resolve conflicts with file tools only.\nFAKE_PLAN:${planJson}`,
+      concurrency: 2,
+      features: [
+        { id: 'r1', key: 'F01', title: 'Alpha Config', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Write alpha.\nWORKTREE_WRITE:shared/a.txt=alpha-from-f01', criteria: 'Writes a.txt.', outputs: [] },
+        { id: 'r2', key: 'F02', title: 'Beta Config', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Write beta.\nWORKTREE_WRITE:shared/a.txt=beta-from-f02', criteria: 'Writes a.txt.', outputs: [] },
+      ],
+    });
+    // Enforce default preset toolset: file tools only (no `Bash`) with hard `--tools` restriction enabled.
+    const fileOnlyTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
+    for (const a of ws.agents) a.tools = fileOnlyTools;
+    ws.settings.runtime.restrictTools = true;
+
+    assert.equal((await b.api('/api/setup', { method: 'POST', body: JSON.stringify(ws) })).status, 201);
+    assert.equal((await b.api('/api/config', { method: 'POST', body: JSON.stringify({ concurrency: 2 }) })).status, 200);
+
+    // 1) Run F01 and F02 in parallel worktrees
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p8', kind: 'sprint', sprintId: 'sp-1' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p8')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p8/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p8'));
+
+    const mainDir = path.join(projectsRoot, 'op-108-conflict-rework');
+
+    // 2) Approve F01 (200), then approve F02 -> 409 merge conflict on shared/a.txt
+    assert.equal((await b.api('/api/projects/p8/features/r1/approve', { method: 'POST', body: '{}' })).status, 200);
+    assert.equal(readFileSync(path.join(mainDir, 'shared', 'a.txt'), 'utf8').trim(), 'alpha-from-f01');
+
+    const firstApprove = await b.api('/api/projects/p8/features/r2/approve', { method: 'POST', body: '{}' });
+    assert.equal(firstApprove.status, 409);
+    const firstBody = await firstApprove.json();
+    assert.equal(firstBody.conflict, true);
+    assert.ok(firstBody.mergeConflict.files.includes('shared/a.txt'));
+
+    const r2BeforeRework = (await (await b.api('/api/workspace')).json()).workspace.projects[0].features.find(f => f.id === 'r2');
+    const wt2Dir = path.join(projectsRoot, '.worktrees', 'op-108-conflict-rework', r2BeforeRework.branch.replace(/^squad\//, ''));
+    const headBeforeRework = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt2Dir, encoding: 'utf8' }).trim();
+
+    // 3) Rework attempt #1 leaves conflict markers untouched (`WORKTREE_NOOP`):
+    //    runner merges base branch into worktree (writing conflict markers), refuses to auto-commit unresolved markers, and marks step failed.
+    const rw1 = await b.api('/api/projects/p8/features/r2/rework', {
+      method: 'POST',
+      body: JSON.stringify({ notes: 'Attempt without resolving markers.\nWORKTREE_NOOP', step: 0, keepContext: true }),
+    });
+    assert.equal(rw1.status, 200);
+
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p8', kind: 'feature', featureId: 'r2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p8')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p8/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p8'));
+
+    const conflictedDiskText = readFileSync(path.join(wt2Dir, 'shared', 'a.txt'), 'utf8');
+    assert.match(conflictedDiskText, /^<{7} /m, 'runner merged base branch into worktree leaving conflict markers');
+    assert.match(conflictedDiskText, /^={7}$/m);
+    assert.match(conflictedDiskText, /^>{7} /m);
+    assert.equal(
+      execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt2Dir, encoding: 'utf8' }).trim(),
+      headBeforeRework,
+      'step auto-commit must never commit unresolved conflict markers'
+    );
+
+    const afterAttempt1Info = await (await b.api('/api/workspace')).json();
+    const r2After1 = afterAttempt1Info.workspace.projects[0].features.find(f => f.id === 'r2');
+    assert.equal(r2After1.status, 'ready', 'unresolved conflict markers fail the step and return feature to ready');
+    assert.equal(r2After1.outputs.at(-1)?.error, true);
+    assert.match(r2After1.outputs.at(-1)?.text || '', /Unresolved merge conflict markers.*shared\/a\.txt/);
+
+    // Also verify pre-approval guard: if a feature in review has unresolved conflict markers in its worktree, approval aborts (409) without committing or deleting it
+    const forceReviewWs = structuredClone(afterAttempt1Info.workspace);
+    forceReviewWs.projects[0].features.find(f => f.id === 'r2').status = 'review';
+    const putReview = await (await b.api(`/api/workspace?base=${encodeURIComponent(afterAttempt1Info.rev)}`, { method: 'PUT', body: JSON.stringify(forceReviewWs) })).json();
+    assert.equal(putReview.ok, true);
+
+    const blockedApprove = await b.api('/api/projects/p8/features/r2/approve', { method: 'POST', body: '{}' });
+    assert.equal(blockedApprove.status, 409);
+    const blockedBody = await blockedApprove.json();
+    assert.match(blockedBody.error || '', /Unresolved merge conflict markers in shared\/a\.txt/);
+    assert.equal(existsSync(wt2Dir), true, 'worktree with unresolved markers is preserved');
+
+    // 4) Rework attempt #2 resolves conflict markers using file tools ONLY (`WORKTREE_RESOLVE` checks markers existed first, then edits shared/a.txt)
+    const rw2 = await b.api('/api/projects/p8/features/r2/rework', {
+      method: 'POST',
+      body: JSON.stringify({ notes: 'Integrate both configs cleanly.\nWORKTREE_RESOLVE:shared/a.txt=alpha-from-f01+beta-from-f02', step: 0, keepContext: true }),
+    });
+    assert.equal(rw2.status, 200);
+
+    assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p8', kind: 'feature', featureId: 'r2' }) })).status, 201);
+    await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p8')?.phase === 'awaiting');
+    assert.equal((await b.api('/api/runner/p8/approve', { method: 'POST', body: '{}' })).status, 200);
+    await waitFor(async () => !(await (await b.api('/api/runner')).json()).runners?.some(r => r.projectId === 'p8'));
+
+    // Verify spawned rework run had `--tools` without `Bash` and received the active merge-conflicts prompt section
+    const runsList = (await (await b.api('/api/runs?projectId=p8')).json()).runs;
+    const reworkStepRun = runsList.find(r => r.agentId === 'be-1' && r.featureId === 'r2' && r.status === 'done');
+    assert.ok(reworkStepRun);
+    const reworkEvents = await collect(reworkStepRun.id, b.base, b.token);
+    const reworkInit = reworkEvents.find(e => e.type === 'system' && e.subtype === 'init');
+    const reworkExit = reworkEvents.find(e => e.type === 'exit');
+    const toolsIdx = reworkInit.args.indexOf('--tools');
+    assert.ok(toolsIdx >= 0, 'restrictTools passed --tools');
+    assert.equal(reworkInit.args[toolsIdx + 1].split(',').includes('Bash'), false, 'rework agent ran without Bash');
+    assert.match(reworkExit?.result || '', /Active merge conflicts in working directory[\s\S]*shared\/a\.txt/);
+
+    // Verify worktree finalized a 2-parent merge commit and feature reached human review
+    const parentsLine = execFileSync('git', ['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: wt2Dir, encoding: 'utf8' }).trim();
+    assert.equal(parentsLine.split(/\s+/).length, 3, 'worktree HEAD is a 2-parent merge commit incorporating base branch');
+
+    const r2ReadyForSecondApprove = (await (await b.api('/api/workspace')).json()).workspace.projects[0].features.find(f => f.id === 'r2');
+    assert.equal(r2ReadyForSecondApprove.status, 'review');
+
+    // 5) Second human approval now merges cleanly (200), updates main repo, and cleans up worktree + branch
+    const secondApprove = await b.api('/api/projects/p8/features/r2/approve', { method: 'POST', body: '{}' });
+    assert.equal(secondApprove.status, 200, await secondApprove.clone().text());
+    const secondBody = await secondApprove.json();
+    assert.equal(secondBody.ok, true);
+    assert.equal(secondBody.merged, true);
+    assert.equal(secondBody.feature.status, 'done');
+    assert.equal(secondBody.feature.branch, '');
+    assert.equal(secondBody.feature.mergeConflict, null);
+
+    assert.equal(readFileSync(path.join(mainDir, 'shared', 'a.txt'), 'utf8').trim(), 'alpha-from-f01+beta-from-f02');
+    assert.equal(existsSync(wt2Dir), false, 'merged worktree directory is cleaned up');
+    assert.equal(execFileSync('git', ['branch', '--list', 'squad/*'], { cwd: mainDir, encoding: 'utf8' }).trim(), '');
+  } finally {
+    await b.stop();
+  }
+});
+
+

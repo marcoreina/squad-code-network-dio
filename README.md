@@ -298,8 +298,9 @@ created and initialized with `git init` on the first run when Git is available:
   restarts) and stay isolated from `projects/<folder>/` until you click **Approve delivery**, which runs
   `git merge --no-ff` into the main branch and removes the worktree and `squad/<slug>` branch. If parallel features
   edited conflicting lines, the merge aborts cleanly without touching `projects/<folder>/` and keeps the worktree
-  intact; resolving a merge conflict via **Request changes** currently requires the rework agent to have `Bash`
-  enabled (default presets carry file tools only) and permission to run `git` inside the worktree.
+  intact; when you **Request changes**, the runner merges the base branch into the worktree before the rework step
+  (leaving standard Git conflict markers for the agent to edit using file tools alone, without requiring `Bash` or
+  `git` commands) and refuses to auto-commit or approve files that still contain unresolved conflict markers.
 
 `projects/` is git-ignored by SQUAD/CODE and is preserved even if you delete the operation in the UI.
 `GIT_CEILING_DIRECTORIES` keeps agent git commands inside `projects/`, ensuring `git status`, commits, and

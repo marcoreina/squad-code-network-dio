@@ -266,7 +266,7 @@ function stepRunOptions(a, p, agents, r = {}, lang = 'en', liveModels = null) {
   };
 }
 
-function buildStepPrompt(f, a, p, agents, r = {}, lang = 'en', liveModels = null) {
+function buildStepPrompt(f, a, p, agents, r = {}, lang = 'en', liveModels = null, wtInfo = null) {
   const byId = new Map((agents || []).map(x => [x.id, x]));
   const route = (f.route || []).map(id => byId.get(id));
   const next = route[f.step + 1];
@@ -309,6 +309,14 @@ function buildStepPrompt(f, a, p, agents, r = {}, lang = 'en', liveModels = null
         goal: sp.goal ? tr(lang, 'prompt.step.sprintGoal', { goal: sp.goal }) : '',
       })
     : '';
+  const conflictBlock =
+    Array.isArray(wtInfo?.conflicts) && wtInfo.conflicts.length > 0
+      ? `${tr(lang, 'prompt.step.conflictHead')}\n${tr(lang, 'prompt.step.conflictBody', {
+          base: wtInfo.baseBranch || 'main',
+          branch: wtInfo.branch || f.branch || 'worktree',
+          files: wtInfo.conflicts.join(', '),
+        })}`
+      : '';
   return [
     tr(lang, 'prompt.step.opTitle', { code: p.code, name: p.name }),
     `${tr(lang, 'prompt.step.briefingHead')}\n${p.briefing || tr(lang, 'prompt.step.noBriefing')}`,
@@ -327,6 +335,7 @@ function buildStepPrompt(f, a, p, agents, r = {}, lang = 'en', liveModels = null
     deps ? `${tr(lang, 'prompt.step.depsHead')}\n${deps}` : '',
     f.context ? `${tr(lang, 'prompt.step.handoffHead')}\n${clip(f.context, 6000)}` : '',
     f.reworkNotes ? `${tr(lang, 'prompt.step.reworkHead')}\n${clip(f.reworkNotes, 4000)}` : '',
+    conflictBlock,
     previous ? `${tr(lang, 'prompt.step.previousHead')}\n${previous}` : '',
     brief ? `${tr(lang, 'prompt.step.cmdBriefHead')}\n${brief}` : '',
     mates.length ? `${tr(lang, 'prompt.step.matesHead')}\n${tr(lang, 'prompt.step.matesIntro')}\n${mates.join('\n')}` : '',
