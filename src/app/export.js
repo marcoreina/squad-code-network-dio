@@ -35,9 +35,6 @@ export function agentColor(a,slot){if(slot==='commander')return'red';if(slot==='
 /* Project export (PROJECTS page): the operation's squad as Claude Code subagents + the project docs in the layout
    docs/project · docs/architecture (overview, adr/, diagrams/) · docs/standards · docs/features/<NNN-slug>/{spec,acceptance-criteria,tasks}.md.
    .claude/ only holds Claude Code configuration. */
-// Paths used by older GUIDELINES texts; exported agent files are rewritten to the docs/ layout above.
-export const LEGACY_DOC_PATHS=[['`docs/adr/NNNN-titulo-em-kebab-case.md`, com numeração sequencial de 4 dígitos','`docs/architecture/adr/ADR-NNN-titulo-em-kebab-case.md`, com numeração sequencial de 3 dígitos'],['Índice em `docs/adr/README.md`','Índice na seção **Decisões** de `docs/architecture/overview.md`'],['`docs/prd/<feature-em-kebab-case>.md`','`docs/features/<NNN-feature>/spec.md`'],['versionados em `docs/architecture/`','versionados em `docs/architecture/diagrams/`'],['docs/adr/','docs/architecture/adr/'],['docs/prd/','docs/features/']];
-export function modernDocPaths(text,isAdr){for(const [a,b] of LEGACY_DOC_PATHS)text=text.split(a).join(b);return isAdr?text.replace(/NNNN/g,'ADR-NNN').replace(/# ADR-NNN\. /g,'# ADR-NNN: '):text;}
 // docs/standards: which guidelines (base guides by agent family, built-in subsets by group) feed each file; fallback = catalog subsets.
 export const STANDARD_FILES=[
  {file:'coding-style',get title(){return t('export.std.codingStyle.title');},get intro(){return t('export.std.codingStyle.intro');},families:['backend','node','java','dotnet','python','go','php','frontend','vanilla','react','angular','vue','next','mobile','qa'],groups:['style','quality','architecture','tests','frontend'],fallback:['review-checklist','errors']},
@@ -118,7 +115,7 @@ export function projectExportFiles(p){
   let items=[...blocks.values()];const fromCatalog=!items.length;if(fromCatalog)items=def.fallback.map(convSubsetOf).filter(Boolean).map(m=>({title:m.name,content:m.content,sources:[]}));
   const body=items.map(b=>{const md=demote(b.content),head=/^\s*#/.test(md)?'':`## ${b.title}\n\n`;return`${head}${md}${b.sources.length?t('export.std.source',{sources:b.sources.join(', ')}):''}`;}).join('\n\n');
   return{name:`docs/standards/${def.file}.md`,data:[`# ${def.title}`,'',t('export.std.header',{intro:def.intro,squad:q.name,today}),...(fromCatalog?['',t('export.std.fromCatalog')]:[]),'',body,''].join('\n')};});
- // Subagents (same format as /agents); legacy doc paths in the saved guides are rewritten.
+ // Subagents (same format as /agents).
  const USE={commander:t('export.use.commander'),adr:t('export.use.adr'),prd:t('export.use.prd')};
  const WHERE={adr:['',t('export.where.head'),t('export.where.adr')],prd:['',t('export.where.head'),t('export.where.prd')],op:['',t('export.where.head'),t('export.where.op')]};
  const agentFiles=list.map(m=>{const a=m.a,main=m.slots[0],next=a.nextId&&byId.has(a.nextId)?byId.get(a.nextId):null;
@@ -128,7 +125,7 @@ export function projectExportFiles(p){
   const orchestration=main==='commander'?['',t('export.agent.orchHead'),t('export.agent.orchBody',{slug:m.slug})]:[];
   const handoff=['',t('export.agent.handoffHead'),t('export.agent.handoffBody')];
   const tools=main==='commander'?[...new Set([...a.tools,'Agent'])]:a.tools,fam=a.conventions?.family||conventionFamilyOf(a);
-  return{name:`.claude/agents/${m.slug}.md`,data:modernDocPaths(agentMarkdown(a,{slug:m.slug,description,tools,color:agentColor(a,main),extra:[...position,...(WHERE[main]||[]),...orchestration,...handoff].join('\n')}),fam==='adr')};});
+  return{name:`.claude/agents/${m.slug}.md`,data:agentMarkdown(a,{slug:m.slug,description,tools,color:agentColor(a,main),extra:[...position,...(WHERE[main]||[]),...orchestration,...handoff].join('\n')})};});
  // Slash commands: the orchestration the SQUAD/CODE runner does, for the terminal (review -> human approval -> done).
  const commandFiles=[
   {name:'.claude/commands/plan-operation.md',data:['---',`description: ${yq(t('export.cmd.plan.desc',{opTitle}))}`,'---','',t('export.cmd.plan.body',{squad:q.name,opTitle,cmdRef}),''].join('\n')},

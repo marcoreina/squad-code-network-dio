@@ -81,7 +81,7 @@ export function hasCycle(features){const map=new Map(features.map(f=>[f.id,f.dep
 // Backup normalization: explicit fields, bounded sizes, safe identifiers, and image data URLs only.
 export function normalizeWorkspace(raw){
  if(!raw||raw.version!==2||!Array.isArray(raw.agents)||!Array.isArray(raw.projects)||raw.agents.length>80||!raw.projects.length||raw.projects.length>30)throw Error(t('import.err.format'));
- const wsLang=raw.settings?.lang==null||raw.settings.lang===''?'pt-BR':normalizeLang(raw.settings.lang);
+ const wsLang=normalizeLang(raw.settings?.lang);
  const catalogVersion=Number.isInteger(raw.settings?.catalogVersion)&&raw.settings.catalogVersion>0?raw.settings.catalogVersion:3;
  const seen=new Set(),str=(v,max=20000)=>typeof v==='string'?v.slice(0,max):'';
  const validId=v=>{if(typeof v!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(v)||seen.has(v))throw Error(t('import.err.id'));seen.add(v);return v;};
@@ -95,7 +95,7 @@ export function normalizeWorkspace(raw){
  const cleanHellos=(a,l)=>Array.isArray(a.hellos)?a.hellos.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,300)).filter(Boolean).slice(0,8):typeof a.hello==='string'?(a.hello.trim()?[a.hello.trim().slice(0,300)]:[]):defaultSoul(a,l).hellos;
  const agents=raw.agents.map(a=>{
   if(!a||!Object.hasOwn(ROLES,a.role))throw Error(t('import.err.role'));
-  return{id:validId(a.id),name:str(a.name,32)||ROLES[a.role].name,role:a.role,specialty:str(a.specialty,40).trim(),icon:AGENT_ICONS.includes(a.icon)?a.icon:'',description:str(a.description,1200),prompt:str(a.prompt,20000)||rolePrompt(a.role,wsLang),model:typeof a.model==='string'&&/^[A-Za-z0-9._\-\[\]]{1,80}$/.test(a.model)?a.model:'sonnet',effort:EFFORTS.includes(a.effort)?a.effort:'',tools:arr(a.tools,TOOLS.length).filter(t=>TOOLS.includes(t)),image:image(a.image),nextId:ref(a.nextId),productionStage:Object.hasOwn(AGENT_STAGES,a.productionStage)?a.productionStage:'discovery',hex:validHex(a.hex)?{q:a.hex.q,r:a.hex.r}:null,legacyPosition:Number.isFinite(a.position?.x)&&Number.isFinite(a.position?.y)?{x:a.position.x,y:a.position.y}:null,linkId:ref(a.linkId),desk:typeof a.desk==='string'?a.desk:'',template:str(a.template,32),soul:typeof a.soul==='string'?str(a.soul,1200):defaultSoul(a,wsLang).soul,hellos:cleanHellos(a,wsLang),conventions:conv(a.conventions)};
+  return{id:validId(a.id),name:str(a.name,32)||ROLES[a.role].name,role:a.role,specialty:str(a.specialty,40).trim(),icon:AGENT_ICONS.includes(a.icon)?a.icon:'',description:str(a.description,1200),prompt:str(a.prompt,20000)||rolePrompt(a.role,wsLang),model:typeof a.model==='string'&&/^[A-Za-z0-9._\-\[\]]{1,80}$/.test(a.model)?a.model:'sonnet',effort:EFFORTS.includes(a.effort)?a.effort:'',tools:arr(a.tools,TOOLS.length).filter(t=>TOOLS.includes(t)),image:image(a.image),nextId:ref(a.nextId),productionStage:Object.hasOwn(AGENT_STAGES,a.productionStage)?a.productionStage:'discovery',hex:validHex(a.hex)?{q:a.hex.q,r:a.hex.r}:null,linkId:ref(a.linkId),desk:typeof a.desk==='string'?a.desk:'',template:str(a.template,32),soul:typeof a.soul==='string'?str(a.soul,1200):defaultSoul(a,wsLang).soul,hellos:cleanHellos(a,wsLang),conventions:conv(a.conventions)};
  });
  // Agents without a conventions guide get the default of their type.
  agents.forEach(a=>{if(!a.conventions)a.conventions=defaultConventions(a,undefined,wsLang);else if(!a.conventions.family)a.conventions.family=conventionFamilyOf(a);});

@@ -27,6 +27,7 @@ const KEEP_SNAPSHOTS = 30;
 const ROOM_MAX = 800;
 const CHAT_MAX = 300;
 const KEEP_RUNS = 300;
+const INTERRUPTED_ERROR = 'The bridge was closed during execution.';
 const REF_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const CHAT_KEY_RE = { feature: REF_RE, agent: REF_RE, doc: /^[A-Za-z0-9_:+-]{1,800}$/ };
 const ROOM_KINDS = new Set(['system', 'say', 'call', 'baton', 'plan', 'review']);
@@ -349,7 +350,7 @@ function openStore(dataDir) {
     const left = db.prepare("SELECT id FROM runs WHERE status = 'running'").pluck().all();
     db.transaction(() => {
       for (const id of left) {
-        const exit = { type: 'exit', status: 'interrupted', code: null, isError: true, result: '', costUsd: null, durationMs: null, numTurns: null, sessionId: null, error: 'The bridge was closed during execution.' };
+        const exit = { type: 'exit', status: 'interrupted', code: null, isError: true, result: '', costUsd: null, durationMs: null, numTurns: null, sessionId: null, error: INTERRUPTED_ERROR };
         const seq = q.runLastSeq.get(id) + 1;
         q.runEvent.run(id, seq, 'exit', JSON.stringify(exit)); q.runCount.run(q.runSavedCount.get(id), id);
         q.runFinish.run({ id, status: 'interrupted', endedAt: nowISO(), result: JSON.stringify(exit), costUsd: null, durationMs: null, sessionId: null });
@@ -371,4 +372,4 @@ function openStore(dataDir) {
 }
 
 // driverError: why better-sqlite3 did not load ('' when it did); the bridge checks it at start, before any database exists.
-module.exports = { openStore, hash, checkWorkspace, runMeta, driverError };
+module.exports = { openStore, hash, checkWorkspace, runMeta, driverError, INTERRUPTED_ERROR };

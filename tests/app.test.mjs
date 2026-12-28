@@ -700,11 +700,12 @@ test('i18n switches settings.lang, t() strings, and demo banner between en and p
     assert.notEqual(app.t(key), key, `missing pt-BR translation for ${key}`);
   }
 
-  // normalizeWorkspace preserves pt-BR for legacy workspaces saved before settings.lang existed,
-  // keeps explicit 'en'/'pt-BR', and falls back to 'en' for unsupported explicit values.
+  // normalizeWorkspace keeps explicit 'en'/'pt-BR' and falls back to 'en' for a missing, empty, or unsupported value.
   const snap = JSON.parse(JSON.stringify(state));
   delete snap.settings.lang;
-  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'pt-BR');
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
+  snap.settings.lang = '';
+  assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
   snap.settings.lang = 'en';
   assert.equal(app.normalizeWorkspace(snap).settings.lang, 'en');
   snap.settings.lang = 'pt-BR';

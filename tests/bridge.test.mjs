@@ -445,7 +445,7 @@ test('a leftover workspace.json does not create a database at start', async () =
   await b.stop();
 });
 
-test('run history survives a restart; a run cut by a dead bridge comes back interrupted', async () => {
+test('run history survives a restart; a run cut by a closed bridge comes back interrupted, not cancelled', async () => {
   const dir = tmp('squad-runs-'); extraDirs.push(dir);
   let b = await startBridge(dir);
   let res = await b.api('/api/setup', { method: 'POST', body: JSON.stringify({ version: 2, agents: [], projects: [{ id: 'p1', name: 'History ✓' }], squads: [] }) });
@@ -476,6 +476,8 @@ test('run history survives a restart; a run cut by a dead bridge comes back inte
   const cutEvents = await collect(cut, b.base, b.token);
   assert.equal(cutEvents.at(-1).type, 'exit');
   assert.equal(cutEvents.at(-1).status, 'interrupted');
+  assert.equal(cutEvents.at(-1).error, 'The bridge was closed during execution.');
+  assert.equal(cutEvents.some(e => e.subtype === 'cancel'), false);
   try { process.kill(cutEvents.find(e => e.subtype === 'spawned').pid); } catch {}
   const detail = await (await b.api(`/api/runs/${done}`)).json();
   assert.equal(detail.run.status, 'done');

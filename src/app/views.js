@@ -428,7 +428,7 @@ export async function dbSetupImport(file){
  let raw;try{raw=JSON.parse(await file.text());}catch{return toast(t('settings.restore.invalid'),'error');}
  dbSetupCreate(raw,'import');
 }
-export const VERSION_ORIGIN={disk:'settings.versions.origin.disk',browser:'settings.versions.origin.browser',migration:'settings.versions.origin.migration',disco:'settings.versions.origin.disk',navegador:'settings.versions.origin.browser','migração':'settings.versions.origin.migration'};
+export const VERSION_ORIGIN={disk:'settings.versions.origin.disk',browser:'settings.versions.origin.browser'};
 export const versionWhen=at=>new Date(at).toLocaleString(lang(),{dateStyle:'short',timeStyle:'short'});
 export function versionsHTML(list){return list.length?list.map(v=>{const origin=VERSION_ORIGIN[v.origin]?t(VERSION_ORIGIN[v.origin]):v.origin;return`<div class="ws-version"><div><strong>${E(versionWhen(v.createdAt))}</strong><span>${E(t('settings.versions.meta',{origin,projects:v.projects??'?',agents:v.agents??'?'}))}</span>${v.label?`<small>${E(v.label)}</small>`:''}</div><button class="btn sm" data-action="ws-restore" data-id="${E(v.id)}" ${runner?'disabled':''}>${icon('upload')}${E(t('settings.versions.restore'))}</button></div>`;}).join(''):`<span class="hint">${E(t('settings.versions.empty'))}</span>`;}
 export async function loadVersions(){
