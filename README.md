@@ -206,7 +206,7 @@ npm run dev                  # or: npm run dev -- --port 5000
 ```
 
 Builds `index.html` from `src/` via `esbuild` (no Python needed), starts the bridge, rebuilds on `src/` changes,
-and restarts the bridge on `server.js` or `db.js` changes. Reload the browser after each change.
+and restarts the bridge on `server.js`, `db.js`, or `providers/` changes. Reload the browser after each change.
 
 ### Demo mode (without Claude Code)
 
@@ -326,7 +326,7 @@ workspace** / **Import backup** in Settings to back up and restore JSON snapshot
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Build `index.html`, start the bridge, rebuild on `src/` and `catalog/` changes, restart on `server.js`/`db.js` changes |
+| `npm run dev` | Build `index.html`, start the bridge, rebuild on `src/` and `catalog/` changes, restart on `server.js`/`db.js`/`providers/` changes |
 | `npm run build` | Bundle `src/app/main.js` with `esbuild` and regenerate `index.html` (`node scripts/build.mjs [--copy]`) |
 | `npm start` | Start the bridge only (`node server.js`) |
 | `python build.py` | Full build: regenerates `src/avatars.js` (requires Pillow) then runs `scripts/build.mjs` (`python3` on macOS/Linux) |
@@ -355,6 +355,7 @@ Set `CHROMIUM_EXECUTABLE` to use a specific Chromium binary and `SQUAD_PREVIEW_D
 squad-code-network/
 ├── index.html          # Self-contained built app (generated — do not edit)
 ├── server.js           # Local bridge: serves the app and spawns claude -p
+├── providers/          # Provider adapters (Claude Code) and shared process helpers
 ├── db.js               # SQLite store (workspace, snapshots, rooms, chats, run history)
 ├── package.json        # npm scripts, better-sqlite3 runtime dep, esbuild devDep
 ├── build.py            # Full build wrapper (avatars + index.html)

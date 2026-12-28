@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -782,5 +782,57 @@ test('history SSE replay matches live seq across unpersisted stream_event gaps, 
   await b.stop();
 });
 
+test('provider registry defaults to the Claude adapter and rejects unknown providers', () => {
+  const { createProviders } = createRequire(import.meta.url)('../providers/index.js');
+  const getProvider = createProviders({ root: ROOT, home, getTmpDir: () => tempRoot });
+  assert.equal(getProvider(), getProvider('claude'));
+  assert.equal(getProvider().id, 'claude');
+  assert.throws(() => getProvider('nope'), /Unknown provider: nope/);
+});
 
+test('Claude adapter: command line, temp files, env and result fields', async () => {
+  const { createProviders } = createRequire(import.meta.url)('../providers/index.js');
+  const dir = tmp('squad-adapter-'); extraDirs.push(dir);
+  const claude = createProviders({ root: ROOT, home, getTmpDir: () => dir })();
+  const opts = { ...claude.validateOptions({
+    model: 'opus', resume: 'session-1', permissionMode: 'acceptEdits', effort: 'high', maxBudgetUsd: 2, tools: ['Read', 'Agent'], allowedTools: ['Read'],
+    disallowedTools: ['Bash(rm:*)'], addDirs: [dir], partial: true, agents: { helper: { description: 'Helps', prompt: 'Help.' } }, forwardSubagents: true,
+  }), projectRun: true };
+  const plan = await claude.prepareRun({ id: 'run-1', prompt: 'Do it', systemPrompt: 'Be brief', opts });
+  assert.deepEqual(plan.displayArgs, ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none',
+    '--append-system-prompt-file', '<system-prompt-file>', '--settings', '<settings-file>', '--agents', '<agents-file>', '--forward-subagent-text',
+    '--resume', 'session-1', '--model', 'opus', '--permission-mode', 'acceptEdits', '--effort', 'high', '--max-budget-usd', '2',
+    '--tools', 'Read,Agent', '--allowedTools', 'Read', '--disallowedTools', 'Bash(rm:*)', '--add-dir', realpathSync.native(dir), '--include-partial-messages']);
+  assert.equal(plan.stdin, 'Do it');
+  assert.equal(plan.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1');
+  assert.deepEqual(plan.files.map(f => path.basename(f)), ['run-1.system.md', 'run-1.settings.json', 'run-1.agents.json']);
+  assert.equal(readFileSync(plan.files[0], 'utf8'), 'Be brief');
+  for (const file of plan.files) assert.ok(plan.args.includes(file));
 
+  const bare = await claude.prepareRun({ id: 'run-2', prompt: 'Hi', systemPrompt: '', opts: claude.validateOptions({}) });
+  assert.deepEqual(bare.args, ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none']);
+  assert.deepEqual(bare.files, []);
+  assert.ok(!('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS' in bare.env));
+
+  assert.deepEqual(claude.parseEvent('not json'), { type: 'raw', text: 'not json' });
+  const event = claude.parseEvent('{"type":"result","is_error":true,"result":"boom","total_cost_usd":0.5,"duration_ms":7,"num_turns":2,"session_id":"s"}');
+  assert.ok(claude.isResult(event));
+  assert.deepEqual(claude.readResult(event), { isError: true, error: 'boom', text: 'boom', costUsd: 0.5, durationMs: 7, numTurns: 2, sessionId: 's' });
+  assert.deepEqual(claude.readResult(null), { isError: false, error: '', text: '', costUsd: null, durationMs: null, numTurns: null, sessionId: null });
+});
+
+test('a run that fails to start leaves no temp files behind', async () => {
+  const { createProviders } = createRequire(import.meta.url)('../providers/index.js');
+  const dir = tmp('squad-adapter-'); extraDirs.push(dir);
+  const claude = createProviders({ root: ROOT, home, getTmpDir: () => dir })();
+  mkdirSync(path.join(dir, 'run-1.settings.json')); // writing the second file fails
+  await assert.rejects(claude.prepareRun({ id: 'run-1', prompt: 'Hi', systemPrompt: 'Be brief', opts: { ...claude.validateOptions({}), projectRun: true } }));
+  assert.ok(!existsSync(path.join(dir, 'run-1.system.md')));
+
+  // The command line is over the system's limit, so the spawn itself throws.
+  const tempFiles = () => readdirSync(tempRoot, { recursive: true }).filter(f => /\.(system\.md|settings\.json|agents\.json)$/.test(f)).sort();
+  const before = tempFiles();
+  const res = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'Hi', systemPrompt: 'Be brief', options: { project: 'spawn-fails', allowedTools: [`mcp__${'x'.repeat(300000)}`] } }) });
+  assert.equal(res.status, 400);
+  assert.deepEqual(tempFiles().filter(f => !before.includes(f)), []);
+});
