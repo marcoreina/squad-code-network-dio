@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -819,4 +819,20 @@ test('Claude adapter: command line, temp files, env and result fields', async ()
   assert.ok(claude.isResult(event));
   assert.deepEqual(claude.readResult(event), { isError: true, error: 'boom', text: 'boom', costUsd: 0.5, durationMs: 7, numTurns: 2, sessionId: 's' });
   assert.deepEqual(claude.readResult(null), { isError: false, error: '', text: '', costUsd: null, durationMs: null, numTurns: null, sessionId: null });
+});
+
+test('a run that fails to start leaves no temp files behind', async () => {
+  const { createProviders } = createRequire(import.meta.url)('../providers/index.js');
+  const dir = tmp('squad-adapter-'); extraDirs.push(dir);
+  const claude = createProviders({ root: ROOT, home, getTmpDir: () => dir })();
+  mkdirSync(path.join(dir, 'run-1.settings.json')); // writing the second file fails
+  await assert.rejects(claude.prepareRun({ id: 'run-1', prompt: 'Hi', systemPrompt: 'Be brief', opts: { ...claude.validateOptions({}), projectRun: true } }));
+  assert.ok(!existsSync(path.join(dir, 'run-1.system.md')));
+
+  // The command line is over the system's limit, so the spawn itself throws.
+  const tempFiles = () => readdirSync(tempRoot, { recursive: true }).filter(f => /\.(system\.md|settings\.json|agents\.json)$/.test(f)).sort();
+  const before = tempFiles();
+  const res = await api('/api/runs', { method: 'POST', body: JSON.stringify({ prompt: 'Hi', systemPrompt: 'Be brief', options: { project: 'spawn-fails', allowedTools: [`mcp__${'x'.repeat(300000)}`] } }) });
+  assert.equal(res.status, 400);
+  assert.deepEqual(tempFiles().filter(f => !before.includes(f)), []);
 });

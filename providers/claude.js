@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { IS_WIN, longPath, resolveBin, spawnBin, killTree } = require('./process.js');
+const { IS_WIN, longPath, resolveBin, spawnBin, killTree, removeFiles } = require('./process.js');
 
 const PERMISSION_MODES = ['acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -204,26 +204,22 @@ function createClaudeAdapter({ root, home, getTmpDir }) {
   /** Writes the run's temp files and builds its command line. */
   async function prepareRun({ id, prompt, systemPrompt, opts }) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none'];
-    let sysFile = null, settingsFile = null, agentsFile = null;
+    const files = [], placeholders = new Map();
     // OS temp cleanup can remove the (usually empty) folder while the bridge keeps running.
     const tmpDir = (systemPrompt.trim() || opts.projectRun || opts.agents) ? getTmpDir() : '';
-    if (systemPrompt.trim()) {
-      sysFile = path.join(tmpDir, `${id}.system.md`);
-      await fsp.writeFile(sysFile, systemPrompt, 'utf8');
-      args.push('--append-system-prompt-file', sysFile);
-    }
-    if (opts.projectRun) {
-      settingsFile = path.join(tmpDir, `${id}.settings.json`);
+    const addFile = async (flag, suffix, placeholder, text) => {
+      const file = path.join(tmpDir, `${id}.${suffix}`);
+      files.push(file); placeholders.set(file, placeholder);
+      await fsp.writeFile(file, text, 'utf8');
+      args.push(flag, file);
+    };
+    try {
+      if (systemPrompt.trim()) await addFile('--append-system-prompt-file', 'system.md', '<system-prompt-file>', systemPrompt);
       // The file tools also refuse reads outside the project folder (and --add-dir), so agents never take this app or the
       // person's other folders for the project.
-      await fsp.writeFile(settingsFile, JSON.stringify({ claudeMdExcludes: memoryExcludes, permissions: { blockReadsOutsideWorkingDirectories: true } }), 'utf8');
-      args.push('--settings', settingsFile);
-    }
-    if (opts.agents) {
-      agentsFile = path.join(tmpDir, `${id}.agents.json`);
-      await fsp.writeFile(agentsFile, JSON.stringify(opts.agents), 'utf8');
-      args.push('--agents', agentsFile);
-    }
+      if (opts.projectRun) await addFile('--settings', 'settings.json', '<settings-file>', JSON.stringify({ claudeMdExcludes: memoryExcludes, permissions: { blockReadsOutsideWorkingDirectories: true } }));
+      if (opts.agents) await addFile('--agents', 'agents.json', '<agents-file>', JSON.stringify(opts.agents));
+    } catch (e) { await removeFiles(files); throw e; }
     if (opts.forwardSubagents) args.push('--forward-subagent-text');
     if (opts.resume) args.push('--resume', opts.resume);
     if (opts.model) args.push('--model', opts.model);
@@ -235,13 +231,12 @@ function createClaudeAdapter({ root, home, getTmpDir }) {
     if (opts.disallowedTools.length) args.push('--disallowedTools', opts.disallowedTools.join(','));
     for (const d of opts.addDirs) args.push('--add-dir', d);
     if (opts.partial) args.push('--include-partial-messages');
-    const placeholders = new Map([[sysFile, '<system-prompt-file>'], [settingsFile, '<settings-file>'], [agentsFile, '<agents-file>']]);
     return {
       args, displayArgs: args.map(a => placeholders.get(a) ?? a),
       // With squad colleagues, calls run in the foreground: the Agent tool result is the colleague's answer, not a launch notice.
       env: { ...entrypoint(), ...(opts.agents ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } : {}) },
       stdin: prompt,
-      files: [sysFile, settingsFile, agentsFile].filter(Boolean),
+      files,
     };
   }
 

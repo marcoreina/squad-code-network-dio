@@ -20,7 +20,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
-const { IS_WIN, longPath, resolveBin, cmdQuote, spawnBin, killTree } = require('./providers/process.js');
+const { IS_WIN, longPath, resolveBin, cmdQuote, spawnBin, killTree, removeFiles } = require('./providers/process.js');
 const { createProviders } = require('./providers/index.js');
 const { memoryExcludesFor } = require('./providers/claude.js');
 
@@ -207,12 +207,15 @@ async function startRun(body) {
   const id = crypto.randomUUID();
   const plan = await provider.prepareRun({ id, prompt, systemPrompt, opts });
 
-  const child = spawnBin(resolved, plan.args, {
-    cwd: opts.cwd, windowsHide: true, detached: !IS_WIN,
-    // Project runs: git stops at PROJECTS_DIR (see ensureProjectRepo), even when the folder's own .git is missing.
-    env: { ...process.env, ...plan.env, ...(opts.projectRun ? { GIT_CEILING_DIRECTORIES: gitCeiling() } : {}) },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  let child;
+  try {
+    child = spawnBin(resolved, plan.args, {
+      cwd: opts.cwd, windowsHide: true, detached: !IS_WIN,
+      // Project runs: git stops at PROJECTS_DIR (see ensureProjectRepo), even when the folder's own .git is missing.
+      env: { ...process.env, ...plan.env, ...(opts.projectRun ? { GIT_CEILING_DIRECTORIES: gitCeiling() } : {}) },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch (e) { await removeFiles(plan.files); throw e; } // e.g. a command line over the system's limit
   const startedAt = new Date().toISOString();
   const run = {
     id, status: 'running', startedAt, lastActivityAt: startedAt, endedAt: null, label: String(body.label || '').slice(0, 200),
@@ -260,7 +263,7 @@ async function startRun(body) {
     if (run.persist) try { store.finishRun(run, exit); } catch (e) { console.warn(`Run history ${id} not finalized: ${e.message}`); }
     for (const res of run.clients) res.end();
     run.clients.clear();
-    for (const file of run.files) fsp.rm(file, { force: true }).catch(() => {});
+    removeFiles(run.files);
     run.child = null;
     // Keep finished runs for 30 minutes so late subscribers can replay.
     setTimeout(() => runs.delete(id), 30 * 60 * 1000).unref();

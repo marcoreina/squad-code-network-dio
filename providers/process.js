@@ -1,6 +1,7 @@
 'use strict';
 // Process helpers shared by the bridge (server.js) and the provider adapters: find, spawn and stop a CLI on Windows and POSIX.
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 
@@ -55,4 +56,7 @@ function killTree(child, { win = IS_WIN, execFileFn = execFile, killGroup = proc
   escalate.unref?.();
 }
 
-module.exports = { IS_WIN, longPath, resolveBin, cmdQuote, spawnBin, killTree };
+/** Removes a run's temp files; a file that is missing or busy is left for the temp folder cleanup at shutdown. */
+const removeFiles = files => Promise.all(files.map(f => fsp.rm(f, { force: true }).catch(() => {})));
+
+module.exports = { IS_WIN, longPath, resolveBin, cmdQuote, spawnBin, killTree, removeFiles };
