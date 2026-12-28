@@ -35,9 +35,10 @@ switching between **English** and **Portuguese (pt-BR)** in **Settings > Workspa
 ## 🧩 How it works
 
 ```text
- Browser (index.html)  ──HTTP + token──▶  server.js (bridge, 127.0.0.1:4317)  ──stdin──▶  claude -p
-   state, 3D map, chats                     validates options and streams                  one process per step,
-   and orchestration                        events over SSE                                inside projects/<folder>/
+ Browser (index.html)  ──HTTP + SSE──▶  server.js + runner/ + providers/ (127.0.0.1:4317)  ──stdin──▶  claude -p
+   3D map, HUD, chats,                    autonomous sprint/feature runner, SQLite store,               parallel feature steps in
+   and human reviews                      and live SSE sync across reloads / tabs                       projects/.worktrees/<folder>/<slug>
+                                                                                                        (merged into projects/<folder>/ on approval)
 ```
 
 The app has three modes:
@@ -205,8 +206,9 @@ confirm creates the database and the other reloads into it.
 npm run dev                  # or: npm run dev -- --port 5000
 ```
 
-Builds `index.html` from `src/` via `esbuild` (no Python needed), starts the bridge, rebuilds on `src/` changes,
-and restarts the bridge on `server.js`, `db.js`, or `providers/` changes. Reload the browser after each change.
+Builds `index.html` from `src/` and `catalog/` via `esbuild` (no Python needed), starts the bridge, rebuilds on
+`src/` or `catalog/` changes, and restarts the bridge on `server.js`, `db.js`, `providers/`, or `runner/` changes.
+Reload the browser after each change.
 
 ### Demo mode (without Claude Code)
 
@@ -228,18 +230,22 @@ features organized into sprints). Like every operation, it begins with **F00 Pro
    each feature, in what order, and with what brief.
 3. Review the plan and click **Execute plan**. Nothing runs before your approval; **Cancel** leaves every feature
    untouched.
-4. Follow progress in the chat or the 3D office: each agent announces its step, displays tool activity as chips
-   (files read/edited, commands run), and hands the baton to the next specialist. Drag the right edge of the
-   docked chat to resize it (double-click resets to default), or minimize it to watch agents walk and work across
-   the office.
-5. Deliverables stop in **Human review**. Open the feature to approve it (or request changes with notes, a target
-   resume step, and optional `--resume`). Only approval marks a feature done and unlocks dependent features.
+4. Follow progress in the chat or the 3D office: in live mode, the bridge's autonomous runner executes ready
+   features in parallel up to the configured concurrency (`1..8`, with at most one active feature baton per agent
+   at a time), keeping running even if you reload or close the browser tab and syncing live across open tabs. Each
+   agent announces its step, displays tool activity as chips (files read/edited, commands run), and hands the baton
+   to the next specialist. Drag the right edge of the docked chat to resize it (double-click resets to default), or
+   minimize it to watch agents walk and work simultaneously across the office.
+5. Deliverables stop in **Human review**. Open the feature to approve it (which merges its isolated `squad/<slug>`
+   worktree branch into the main project repository and unlocks dependent features) or request changes (with notes,
+   a target resume step, and optional `--resume` inside the preserved worktree).
 
-In live mode, each step spawns `claude -p` inside `projects/op-001-atlas-commerce/` and bills your Claude account.
-To try the flow with zero cost, switch **Agent execution** to **Local simulation (demo)** in **Settings > Claude Code**.
+In live mode, each feature step spawns `claude -p` inside its isolated git worktree under `projects/.worktrees/`
+and bills your Claude account. To try the flow with zero cost, switch **Agent execution** to **Local simulation
+(demo)** in **Settings > Claude Code**.
 
 Useful shortcuts: `G` opens Squad Studio, `A` creates an agent, `F` opens features, `C` opens the Claude Code
-console. See the [full guide](docs/GUIDE.md#-controls) for all shortcuts.
+console, `T` follows the selected agent on the map. See the [full guide](docs/GUIDE.md#-controls) for all shortcuts.
 
 ---
 
@@ -273,27 +279,38 @@ Open **Settings** (gear button in the top bar or click the Claude Code status in
   mode, step interval, JSON export/import, workspace reset, and **Saved snapshots**.
 - **Claude Code tab:** execution mode (live or demo), Claude binary path, permission mode (default `acceptEdits`),
   global model & effort overrides, max budget per step (`--max-budget-usd`), step timeout (default 900 s), bridge
-  concurrency (default 2), extra `allowedTools` rules, `--add-dir`, tool restriction toggle, and live terminal
-  command preview.
+  concurrency (`1..8`, default 2), extra `allowedTools` rules, `--add-dir`, tool restriction toggle, and live
+  terminal command preview.
 - **settings.json tab:** reads, validates, and writes real Claude Code `settings.json` files (user, project, or
   local scope), creating a `.bak` backup before every write.
 
 ### Where agents work
 
-Every operation runs in its own folder under `projects/<folder>/` (for example `projects/op-001-atlas-commerce/`),
-created on the first run. Every live run (commander plan, feature steps, subagent calls, and chats) uses that
-folder as its working directory, and the step prompt instructs agents to keep all files inside it. `projects/` is
-git-ignored by SQUAD/CODE and is preserved even if you delete the operation in the UI.
+Every operation owns a main git repository under `projects/<folder>/` (for example `projects/op-001-atlas-commerce/`),
+created and initialized with `git init` on the first run when Git is available:
 
-Each project folder is initialized as its own git repository (`git init` before the first run when Git is
-available), and `GIT_CEILING_DIRECTORIES` keeps agent git commands inside `projects/`. That ensures `git status`,
-commits, and `.claude/settings.json` apply to the project rather than this SQUAD/CODE checkout.
+- **Main operation folder (`projects/<folder>/`):** holds **approved** deliverables, and serves as the working
+  directory for Commander planning, agent chats, feature co-writing, Agent Teams kickoffs, and direct `/api/runs`
+  calls.
+- **Isolated per-feature worktrees (`projects/.worktrees/<folder>/<slug>`):** when the autonomous runner executes a
+  feature, it checks out branch `squad/<slug>` in a dedicated `git worktree` so parallel features never overwrite
+  each other's files. Changes are auto-committed at the end of every step (surviving handoffs, rework, and bridge
+  restarts) and stay isolated from `projects/<folder>/` until you click **Approve delivery**, which runs
+  `git merge --no-ff` into the main branch and removes the worktree and `squad/<slug>` branch. If parallel features
+  edited conflicting lines, the merge aborts cleanly without touching `projects/<folder>/` and keeps the worktree
+  intact; resolving a merge conflict via **Request changes** currently requires the rework agent to have `Bash`
+  enabled (default presets carry file tools only) and permission to run `git` inside the worktree.
 
-With the default `acceptEdits` permission mode, edits outside the project folder require approval, which headless
-mode automatically denies. Exceptions are **Additional directories** (`--add-dir`) and `bypassPermissions`.
-Generated temp settings also enable `permissions.blockReadsOutsideWorkingDirectories` and `claudeMdExcludes`, so
-file tools do not read outside the project folder and agents never inherit SQUAD/CODE's own `CLAUDE.md`. Note that
-shell commands (`Bash`), when granted to an agent, are not sandboxed by Claude Code on Windows.
+`projects/` is git-ignored by SQUAD/CODE and is preserved even if you delete the operation in the UI.
+`GIT_CEILING_DIRECTORIES` keeps agent git commands inside `projects/`, ensuring `git status`, commits, and
+`.claude/settings.json` apply to the operation rather than this SQUAD/CODE checkout.
+
+With the default `acceptEdits` permission mode, edits outside the active working directory require approval, which
+headless mode automatically denies. Exceptions are **Additional directories** (`--add-dir`) and
+`bypassPermissions`. Generated temp settings also enable `permissions.blockReadsOutsideWorkingDirectories` and
+`claudeMdExcludes`, so file tools do not read outside the step's own worktree (or main project folder) and agents
+never inherit SQUAD/CODE's own `CLAUDE.md`. Note that shell commands (`Bash`), when granted to an agent, are not
+sandboxed by Claude Code on Windows.
 
 ### Workspace data
 
@@ -302,18 +319,19 @@ When served by the bridge, all state lives in a local SQLite database at `data/s
 
 - **Workspace:** agents, squads, operations, ADRs, sprints, features, deliverables, logs, and handoffs — one table
   per entity (queryable with any SQLite client, e.g. `select name, role from agents`).
-- **Operation rooms:** per-operation chat messages (newest 800 kept).
+- **Operation rooms:** per-operation chat messages (newest 800 kept, streamed live over `/api/runner/events`).
 - **Chats:** feature co-writing, agent chat, and Agent Teams history.
-- **Run history:** every `claude -p` invocation and its streamed events, replayable in **Console > History** even
-  after a bridge restart.
+- **Run history:** every `claude -p` invocation and its streamed events (with monotonic sequence numbers for
+  lossless SSE resume), replayable in **Console > History** even after a bridge restart.
 
 SQLite is the source of truth: clearing browser storage, switching browsers, or switching between `localhost:4317`
 and `127.0.0.1:4317` preserves your data. The browser keeps a working cache in `localStorage`.
 
 **Saved snapshots** (**Settings > Workspace**): SQLite automatically captures a snapshot before the first write of
 each bridge start, before importing or restoring a backup, and when another tab overwrites the workspace (newest 30
-kept, each restorable with one click). If the bridge goes offline, changes stay in the browser (`SAVED IN BROWSER
-ONLY` in the footer) and sync on the next load.
+kept, each restorable with one click; autonomous server runner progress updates do not flood or evict your saved
+versions). If the bridge goes offline, changes stay in the browser (`SAVED IN BROWSER ONLY` in the footer) and sync
+on the next load.
 
 When opened directly as a file (`index.html`, demo mode), state lives only in browser `localStorage`. Use **Export
 workspace** / **Import backup** in Settings to back up and restore JSON snapshots.
@@ -322,11 +340,11 @@ workspace** / **Import backup** in Settings to back up and restore JSON snapshot
 
 ## 🛠️ Development, build, and tests
 
-> `index.html` is a build artifact: always edit files under `src/` and rebuild with `npm run build`, `npm run dev`, or `python build.py`.
+> `index.html` is a build artifact: always edit files under `src/` or `catalog/` and rebuild with `npm run build`, `npm run dev`, or `python build.py`.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Build `index.html`, start the bridge, rebuild on `src/` and `catalog/` changes, restart on `server.js`/`db.js`/`providers/` changes |
+| `npm run dev` | Build `index.html`, start the bridge, rebuild on `src/` and `catalog/` changes, restart on `server.js`/`db.js`/`providers/`/`runner/` changes |
 | `npm run build` | Bundle `src/app/main.js` with `esbuild` and regenerate `index.html` (`node scripts/build.mjs [--copy]`) |
 | `npm start` | Start the bridge only (`node server.js`) |
 | `python build.py` | Full build: regenerates `src/avatars.js` (requires Pillow) then runs `scripts/build.mjs` (`python3` on macOS/Linux) |
@@ -354,9 +372,11 @@ Set `CHROMIUM_EXECUTABLE` to use a specific Chromium binary and `SQUAD_PREVIEW_D
 ```text
 squad-code-network/
 ├── index.html          # Self-contained built app (generated — do not edit)
-├── server.js           # Local bridge: serves the app and spawns claude -p
+├── server.js           # Local HTTP/SSE bridge: serves the app, runner API, and claude -p runs
+├── runner/             # Autonomous server-side runner, prompt builder, and git worktree manager
 ├── providers/          # Provider adapters (Claude Code) and shared process helpers
 ├── db.js               # SQLite store (workspace, snapshots, rooms, chats, run history)
+├── catalog/            # Bilingual Markdown templates for agent presets, roles, and souls
 ├── package.json        # npm scripts, better-sqlite3 runtime dep, esbuild devDep
 ├── build.py            # Full build wrapper (avatars + index.html)
 ├── src/                # Frontend source code
@@ -366,25 +386,25 @@ squad-code-network/
 │   │   ├── main.js     # Entry point, delegated events, compatibility globals
 │   │   ├── i18n.js     # i18n engine (en/pt-BR) + locales/
 │   │   ├── state.js    # Workspace normalization, disk sync, state mutations
-│   │   ├── views.js    # HUD, modals, Dashboard, and Projects views
-│   │   ├── runner.js   # Commander planning, execution loop, operation chat
+│   │   ├── views.js    # HUD, attention triage queue, modals, Dashboard, and Projects views
+│   │   ├── runner.js   # Server/demo runner controls, review/rework modals, operation chat
 │   │   ├── chat.js     # Feature co-writing, Agent Teams, and agent chat
-│   │   ├── bridge.js   # Bridge fetch, SSE streaming, console, command preview
+│   │   ├── bridge.js   # Bridge fetch, SSE streaming, silence watchdog, console, command preview
 │   │   ├── squads.js   # Squad Studio command tree and slot picker
-│   │   ├── catalog.js  # Roles, scopes, and agent presets
+│   │   ├── catalog.js  # Roles, scopes, and compiled agent presets
 │   │   └── ...         # conventions-ui.js, dom.js, export.js, grid.js, icons.js, models.js
 │   ├── city.js         # 3D hexagonal city and isometric office (Three.js)
 │   ├── conventions.js  # Agent guidelines catalog (base templates + subsets)
-│   ├── souls.js        # Agent personalities and greeting variations
+│   ├── souls.js        # Generic soul helpers + compiled catalog souls
 │   ├── portraits.js    # Embedded role portraits
 │   ├── avatars.js      # Avatar gallery generated from assets/*.{png,jpg,jpeg}
 │   └── vendor/         # Embedded three.min.js
-├── scripts/            # Build script, dev runner, avatar builder, Three.js vendor script
+├── scripts/            # Build script, catalog compiler, dev runner, avatar & Three.js builders
 ├── assets/             # Source avatar images
 ├── tests/              # Unit, bridge (fake Claude), and Playwright UI tests
 ├── docs/GUIDE.md       # Complete feature guide
 ├── docs/TASKS.md       # Shared task board and workflow protocol
-└── projects/           # Per-operation working folders (created at runtime, git-ignored)
+└── projects/           # Per-operation git repos & .worktrees/ (created at runtime, git-ignored)
 ```
 
 ---

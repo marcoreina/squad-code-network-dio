@@ -24,25 +24,34 @@ the chat):
    return a valid plan, the app falls back to deterministic scope routing with a notice.
 2. **Approval.** The plan appears as a card with **Execute plan** and **Cancel**. Nothing is written to features
    and nothing executes until you approve. Cancelling leaves every feature unchanged.
-3. **Execution.** Each agent announces its step, streams commentary and tool-use chips (files read/edited,
-   commands run), and hands off via a **baton card** to the next specialist. The final specialist hands the baton
-   to you with a **Review** button. When the round completes, the commander summarizes what reached review and what
-   remains pending.
+3. **Autonomous server-side execution & parallel pipeline.** In live mode, the bridge's `runner/` executes the
+   approved plan autonomously on the server — runs keep progressing even if you reload or close every browser tab,
+   and live state re-hydrates via `#squad-runner` and `/api/runner/events` SSE across open tabs. Ready features execute
+   concurrently up to **Concurrent runs** (`1..8`), with **at most one active feature baton per agent** at a time
+   (when two features need the same specialist next, the second waits cleanly for that specialist). Each agent
+   announces its step, streams commentary and tool-use chips (files read/edited, commands run), and hands off via a
+   **baton card** to the next specialist. The final specialist hands the baton to you with a **Review** button. When
+   the round completes, the commander summarizes what reached review and what remains pending.
 4. **Colleague calls.** During a step, an agent can call another squad member via Claude Code's `Agent` tool
    (subagents): a purple call card shows the request, the colleague's response streams into the thread, and the
    result closes the card. The called specialist uses its own instructions, guidelines, model, and effort inside
-   the same project folder.
+   the step's working directory.
 
 The operation chat spans the full left edge above the top bar (moving tabs and status to the right while the map
 recenters in the remaining area). Drag its right edge to resize (arrow keys also work; double-click resets), and
-the width persists in the workspace. The crew strip at the top shows who holds the baton, who is answering a call,
-who is queued, and who already delivered. Minimizing the chat during a run collapses it to a bottom bar with the
-latest message and unread badge while office popups keep showing live activity above each agent. After a run, the
-chat stays open with the summary until closed and can be reopened via **Operation chat** or by clicking the **War
-Room**. Individual spawns skip commander planning but still run inside the operation chat.
+the width persists in the workspace. The crew strip at the top shows every active specialist holding a baton, who is
+answering a call, who is queued, and who already delivered. Minimizing the chat during a run collapses it to a bottom
+bar with the latest message and unread badge while office popups keep showing live activity above each active agent.
+After a run, the chat stays open with the summary until closed and can be reopened via **Operation chat** or by
+clicking the **War Room**. Individual spawns skip commander planning but still run through the server runner and
+operation chat.
 
 With the bridge connected and **Live Claude Code** mode enabled, each route step spawns a `claude -p` process:
 
+- **Isolated per-feature `git worktree`:** each running feature executes inside its own worktree at
+  `projects/.worktrees/<folder>/<slug>` on branch `squad/<slug>`, auto-checkpointed with a git commit at the end of
+  every step so progress survives handoffs, rework, and restarts without touching `projects/<folder>/` before review.
+  (Commander planning, agent chats, feature co-writing, and Agent Teams kickoffs run directly in `projects/<folder>/`.)
 - **System prompt:** the agent's instructions plus its guidelines guide, passed via `--append-system-prompt-file`.
 - **Prompt (via stdin):** project briefing, feature details, acceptance criteria, approved dependency deliverables,
   handoff context, rework notes (if any), previous route deliverables, commander's brief, and the list of
@@ -57,12 +66,27 @@ With the bridge connected and **Live Claude Code** mode enabled, each route step
   `--permission-prompts none`, so actions requiring interactive approval are denied and logged in the Console.
 
 Each agent's deliverable becomes handoff context for the next step. The final step sends the feature to **Human
-review**; only human approval marks it done and unlocks downstream features. **Pause** lets the in-flight step
-finish cleanly; **Stop** terminates the active process tree (`taskkill /T` on Windows, `SIGTERM` → `SIGKILL` on
-POSIX). Failed steps return the feature to Ready.
+review**; clicking **Approve delivery** merges `squad/<slug>` into `projects/<folder>/` (`git merge --no-ff`),
+removes the worktree and branch, marks the feature done, and unlocks downstream dependent features. If parallel
+features edited conflicting lines, the merge aborts cleanly without altering `projects/<folder>/`, preserves the
+worktree, and displays a merge-conflict banner in **Review** that pre-fills **Request changes** (note: resolving a
+git merge conflict from an agent rework step currently requires that agent to have `Bash` enabled — default presets
+only carry file tools — and permission to run `git` to merge the base branch inside the worktree). **Pause** lets
+in-flight steps finish cleanly before holding new dispatches; **Stop** terminates active process trees (`taskkill /T`
+on Windows, `SIGTERM` → `SIGKILL` on POSIX).
+Step failures are isolated per feature (returning only the failing feature to **Ready** while healthy parallel
+features continue).
 
-The **Console** (`C`, or click the transmission strip during a live run) streams the spawned command, session ID,
-tools used, agent output, permission denials, and USD cost, plus replayable **History** from SQLite.
+**Honest run states & attention triage.** Every active run tracks live telemetry (`working`, `waiting`, `done`,
+`error`, `disconnected`, and `unknown` after 30 s of stream silence — flagging silent processes visually without
+ever auto-killing them). Direct runs surviving a browser reload can be **Re-attached** via lossless SSE sequence
+resume (`?after=<seq>`) or **Cancelled**. On **Dashboard** (and the left HUD badge), an **Attention queue** ranks
+items needing human action (`ALL` / `RUNS` / `PLANS` / `REVIEWS`): plans awaiting approval, failed/disconnected
+runs, silent (`unknown`) runs, and features in human review.
+
+The **Console** (`C`, or click the transmission strip during a live run) attaches tabs automatically for active
+steps, streaming the spawned command, session ID, tools used, agent output, permission denials, and USD cost, plus
+replayable **History** from SQLite.
 
 ### Bridge security
 
@@ -79,19 +103,20 @@ Open **Settings** (top-bar gear icon or status pill):
 - **Workspace tab:** interface language (`English` / `Português (Brasil)` — English by default), motion & transmissions, high-quality
   city graphics, planet mode, step interval, JSON export/import, workspace reset, and **Saved snapshots**.
 - **Claude Code tab:** execution mode (live/demo), Claude executable path, read-only projects root, permission
-  mode, global model and effort overrides, max budget per step (`--max-budget-usd`), step timeout, concurrent runs,
+  mode, global model and effort overrides, max budget per step (`--max-budget-usd`), step timeout, concurrent runs (`1..8`),
   extra `allowedTools`, `--add-dir`, tool restriction toggle, and live terminal command preview. **Test connection**
   checks `claude --version` via the bridge.
 - **settings.json tab:** loads, validates, and writes real Claude Code configuration files at
   `~/.claude/settings.json` (user), `projects/<folder>/.claude/settings.json` (project), or
   `projects/<folder>/.claude/settings.local.json` (local), creating a `.bak` backup before every write.
 
-**One folder per project.** Each operation works inside `projects/<folder>/` next to `server.js`. The slug is
-derived from the operation's code and name on creation (e.g. `op-001-atlas-commerce`) and stays stable across
-renames. The bridge creates the folder on the first run, initializes it as an isolated git repository (`git init`
-when Git is available), sets `GIT_CEILING_DIRECTORIES` to `projects/`, blocks reads outside working directories,
-and passes `claudeMdExcludes` so agents never read SQUAD/CODE's own `CLAUDE.md`. Deleting an operation in the UI
-keeps its folder on disk. Use `SQUAD_PROJECTS_DIR` to change the projects root.
+**One folder per project + isolated feature worktrees.** Each operation owns `projects/<folder>/` next to `server.js`
+(while active feature branches check out into `projects/.worktrees/<folder>/<slug>`). The folder slug is derived from
+the operation's code and name on creation (e.g. `op-001-atlas-commerce`) and stays stable across renames. The bridge
+creates the folder on the first run, initializes it as an isolated git repository (`git init` when Git is available),
+sets `GIT_CEILING_DIRECTORIES` to `projects/`, blocks reads outside working directories, and passes
+`claudeMdExcludes` so agents never read SQUAD/CODE's own `CLAUDE.md`. Deleting an operation in the UI keeps its
+folder on disk. Use `SQUAD_PROJECTS_DIR` to change the projects root.
 
 ## 👥 Agent Studio
 
@@ -113,7 +138,7 @@ Each built-in specialty provides a default codename, instructions, icon, and por
 | Engineering | Architect | PROPHET |
 | Engineering | Backend Engineer | FORGE |
 | Engineering | Frontend Engineer | PIXEL |
-| Engineering | Mobile Engineer | VALETE |
+| Engineering | Mobile Engineer | JACK |
 | Engineering | QA / Reviewer | SENTINEL |
 | Platform & Security | DevOps / SRE | DEPLOYER |
 | Platform & Security | Security (AppSec) | MOTHER WOLF |
@@ -244,9 +269,10 @@ Three.js is vendored in `src/vendor/three.min.js` (MIT license) and can be updat
 
 | Control | Action |
 |---|---|
-| Drag background | Pan the map |
+| Drag background or Arrow keys (`Shift` = faster) | Pan the map |
 | Right-click + drag | Orbit camera |
 | `[` / `]` or rotate buttons | Rotate camera 45° (city and office) |
+| `T` or follow button | Follow selected agent continuously (manual pan or `0` exits) |
 | Double-click empty hex / desk | Recruit a new agent at that spot |
 | `V` or view button | Toggle hexagonal city / isometric office |
 | `P` or planet button | Fold / unfold city planet mode |

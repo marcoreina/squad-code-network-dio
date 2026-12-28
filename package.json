@@ -1,6 +1,6 @@
 {
   "name": "squad-code-network",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "SQUAD/CODE: network of development agents run with Claude Code (claude -p) through a local bridge.",
   "scripts": {
