@@ -714,7 +714,7 @@ function createRunnerManager({
     let wt = preWt;
     if (!wt) {
       try {
-        wt = await ensureFeatureWorktree({ projectsDir, folder: p.folder, feature: f });
+        wt = await ensureFeatureWorktree({ projectsDir, folder: p.folder, feature: f, syncBase: isFeatureStart });
       } catch (err) {
         if (runners.get(op.projectId) === op && !shuttingDown) {
           recordFeatureStepFailure(
@@ -769,7 +769,7 @@ function createRunnerManager({
       }
 
       const curRt = curWs.settings?.runtime || runtime;
-      prompt = buildStepPrompt(feat, agent, proj, agents, curRt, lg);
+      prompt = buildStepPrompt(feat, agent, proj, agents, curRt, lg, null, wt);
       systemPrompt = agentSystemPrompt(agent, lg);
       const built = stepRunOptions(agent, proj, agents, curRt, lg);
       options = built.options;
@@ -794,6 +794,18 @@ function createRunnerManager({
       );
     });
 
+    if (Array.isArray(wt.conflicts) && wt.conflicts.length > 0) {
+      roomPush(op.projectId, {
+        kind: 'system',
+        tone: 'warn',
+        text: tr(lang, 'room.worktreeConflictMerged', {
+          key: f.key,
+          base: wt.baseBranch || 'main',
+          branch: wt.branch || f.key,
+          files: wt.conflicts.join(', '),
+        }),
+      });
+    }
     if (isFeatureStart && op.kind !== 'spawn') {
       const cmd = byId.get(p.commanderId);
       roomPush(op.projectId, {
@@ -893,13 +905,14 @@ function createRunnerManager({
 
       // Keep `activeStep` in `op.active` while checkpointing the worktree so a concurrent sibling `pump()`
       // never re-launches this step (still `'running'` in SQLite) or concludes the round prematurely.
+      let cp = null;
       if (activeStep.worktree && activeStep.cwd) {
-        const cp = await commitWorktreeStep({
+        cp = await commitWorktreeStep({
           cwd: activeStep.cwd,
           projectsDir,
           message: `${activeStep.featureKey}: step ${activeStep.step + 1}/${activeStep.totalSteps} (${exit.status})`,
         });
-        if (!cp.ok && !shuttingDown && runners.get(op.projectId) === op) {
+        if (!cp.ok && !cp.unresolvedConflicts?.length && !shuttingDown && runners.get(op.projectId) === op) {
           roomPush(op.projectId, {
             kind: 'system',
             tone: 'warn',
@@ -918,7 +931,14 @@ function createRunnerManager({
       const byId = new Map((ws.agents || []).map(x => [x.id, x]));
       const a = byId.get(activeStep.agentId);
 
-      if (exit.isError || exit.error) {
+      const unresolvedMsg =
+        cp?.nonMarkerConflicts?.length > 0
+          ? tr(lang, 'room.unresolvedNonMarkerConflicts', { files: cp.nonMarkerConflicts.join(', ') })
+          : cp?.unresolvedConflicts?.length > 0
+          ? tr(lang, 'room.unresolvedConflictMarkers', { files: cp.unresolvedConflicts.join(', ') })
+          : '';
+
+      if (exit.isError || exit.error || unresolvedMsg) {
         releaseActive();
         // Decision 3A: isolate failure to this feature, let parallel healthy features continue.
         recordFeatureStepFailure(
@@ -933,7 +953,7 @@ function createRunnerManager({
             costUsd: exit.costUsd ?? null,
             sessionId: exit.sessionId ?? null,
           },
-          exit.error || tr(lang, 'chat.claudeFail')
+          exit.error || unresolvedMsg || tr(lang, 'chat.claudeFail')
         );
         await pumpAll();
         return;
@@ -1163,7 +1183,7 @@ function createRunnerManager({
           // so parallel steps start executing back-to-back without worktree creation eating into sibling run windows on Windows.
           let wt;
           try {
-            wt = await ensureFeatureWorktree({ projectsDir, folder: proj.folder, feature: f });
+            wt = await ensureFeatureWorktree({ projectsDir, folder: proj.folder, feature: f, syncBase: item.isStart });
           } catch (err) {
             if (runners.get(projectId) === op && !shuttingDown) {
               recordFeatureStepFailure(

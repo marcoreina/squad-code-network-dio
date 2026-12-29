@@ -69,11 +69,13 @@ Each agent's deliverable becomes handoff context for the next step. The final st
 review**; clicking **Approve delivery** merges `squad/<slug>` into `projects/<folder>/` (`git merge --no-ff`),
 removes the worktree and branch, marks the feature done, and unlocks downstream dependent features. If parallel
 features edited conflicting lines, the merge aborts cleanly without altering `projects/<folder>/`, preserves the
-worktree, and displays a merge-conflict banner in **Review** that pre-fills **Request changes** (note: resolving a
-git merge conflict from an agent rework step currently requires that agent to have `Bash` enabled — default presets
-only carry file tools — and permission to run `git` to merge the base branch inside the worktree). **Pause** lets
-in-flight steps finish cleanly before holding new dispatches; **Stop** terminates active process trees (`taskkill /T`
-on Windows, `SIGTERM` → `SIGKILL` on POSIX).
+worktree, and displays a merge-conflict banner in **Review** that pre-fills **Request changes**. Before the rework
+step runs, the runner merges the base branch into the feature worktree (leaving standard `<<<<<<<` / `=======` /
+`>>>>>>>` conflict markers on text conflicts so even default file-only agents without `Bash` can resolve them), refuses
+to auto-commit or approve files with full or partial conflict markers or marker-less binary / modify-delete conflicts
+(which require explicit `git` resolution), and finalizes the merge commit once resolved.
+**Pause** lets in-flight steps finish cleanly before holding new dispatches; **Stop** terminates active process trees
+(`taskkill /T` on Windows, `SIGTERM` → `SIGKILL` on POSIX).
 Step failures are isolated per feature (returning only the failing feature to **Ready** while healthy parallel
 features continue).
 
