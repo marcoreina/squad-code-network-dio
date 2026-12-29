@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stand-in for `claude` used by bridge tests: mimics `claude -p --output-format stream-json`.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
@@ -120,7 +120,7 @@ process.stdin.on('end', () => {
           emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: `expected conflict markers in ${m[1]}`, session_id: 'fake-session' });
           process.exit(1);
         }
-        writeFileSync(fp, m[2] + '\n', 'utf8');
+        writeFileSync(fp, m[2].replace(/\\n/g, '\n') + '\n', 'utf8');
         resolved.add(m[1]);
         written.push(m[1]);
       }
@@ -139,8 +139,9 @@ process.stdin.on('end', () => {
       for (const m of input.matchAll(/WORKTREE_WRITE:([^\s=|]+)=([^\n\r|]+)/g)) {
         if (resolved.has(m[1])) continue;
         const fp = path.join(process.cwd(), m[1]);
+        if (existsSync(fp) && readFileSync(fp, 'utf8').includes('<<<<<<<')) continue;
         mkdirSync(path.dirname(fp), { recursive: true });
-        writeFileSync(fp, m[2] + '\n', 'utf8');
+        writeFileSync(fp, m[2].replace(/\\n/g, '\n') + '\n', 'utf8');
         written.push(m[1]);
       }
     }
@@ -149,6 +150,17 @@ process.stdin.on('end', () => {
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'working' }] } });
     emit({ type: 'result', subtype: 'success', is_error: false, result: `ECHO:${input.trim()}|SYS:${system.trim()}`, total_cost_usd: 0.001, duration_ms: 12, num_turns: 1, session_id: 'fake-session' });
   };
+  const silentFileMatch = input.match(/SILENT_FILE:([^\s|]+)/);
+  if (silentFileMatch) {
+    const flagPath = path.join(process.cwd(), silentFileMatch[1]);
+    const deadline = Date.now() + 15_000;
+    const poll = () => {
+      if (existsSync(flagPath) || Date.now() >= deadline) finish();
+      else setTimeout(poll, 15);
+    };
+    setTimeout(poll, 15);
+    return;
+  }
   const silentMatch = input.match(/SILENT:(\d+)/) || (!noTools ? input.match(/WORKTREE_DELAY:(\d+)/) : null);
   if (silentMatch) { setTimeout(finish, Number(silentMatch[1])); return; }
   finish();

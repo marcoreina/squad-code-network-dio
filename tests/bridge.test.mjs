@@ -676,60 +676,68 @@ test('cmdQuote escapes % for Windows .cmd/.bat without expanding environment var
 });
 
 test('silent child process keeps status running with alive=true and stable lastActivityAt, never erroring, and SSE resumes via ?after=', async () => {
-  const res = await api('/api/runs', {
-    method: 'POST',
-    body: JSON.stringify({ prompt: 'deep thought SILENT:450', label: 'FORGE / F02', meta: { projectId: 'project-atlas', agentId: 'agent-backend', featureId: 'f2', kind: 'step' }, options: { cwd: workdir } }),
-  });
-  assert.equal(res.status, 201);
-  const { runId } = await res.json();
+  const releaseName = `release-silent-${Date.now()}.flag`;
+  const releaseFile = path.join(workdir, releaseName);
+  rmSync(releaseFile, { force: true });
+  try {
+    const res = await api('/api/runs', {
+      method: 'POST',
+      body: JSON.stringify({ prompt: `deep thought SILENT_FILE:${releaseName}`, label: 'FORGE / F02', meta: { projectId: 'project-atlas', agentId: 'agent-backend', featureId: 'f2', kind: 'step' }, options: { cwd: workdir } }),
+    });
+    assert.equal(res.status, 201);
+    const { runId } = await res.json();
 
-  // Poll until initial spawned + system:init events arrive (spawning Node can take >100ms on Windows)
-  let mid1;
-  for (let i = 0; i < 100; i++) {
-    mid1 = await (await api(`/api/runs/${runId}`)).json();
-    if (mid1.run?.eventSeq >= 2) break;
-    await new Promise(r => setTimeout(r, 20));
+    // Poll until initial spawned + system:init events arrive (spawning Node can take >100ms on Windows)
+    let mid1;
+    for (let i = 0; i < 250; i++) {
+      mid1 = await (await api(`/api/runs/${runId}`)).json();
+      if (mid1.run?.eventSeq >= 2) break;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.equal(mid1.ok, true);
+    assert.equal(mid1.run.status, 'running');
+    assert.equal(mid1.run.alive, true);
+    assert.equal(mid1.run.clients, 0);
+    assert.ok(Number.isInteger(mid1.run.pid) && mid1.run.pid > 0);
+    assert.ok(mid1.run.eventSeq >= 2);
+    const silentActivityAt = mid1.run.lastActivityAt;
+    assert.ok(Number.isFinite(Date.parse(silentActivityAt)));
+
+    // Still silent 120ms later: lastActivityAt has NOT moved, status is STILL running (never error), alive is STILL true
+    await new Promise(r => setTimeout(r, 120));
+    const mid2 = await (await api(`/api/runs/${runId}`)).json();
+    assert.equal(mid2.run.status, 'running');
+    assert.equal(mid2.run.alive, true);
+    assert.equal(mid2.run.lastActivityAt, silentActivityAt);
+    const listMid = await (await api('/api/runs?projectId=project-atlas&limit=5')).json();
+    const listed = listMid.runs.find(r => r.id === runId);
+    assert.ok(listed);
+    assert.equal(listed.status, 'running');
+    assert.equal(listed.alive, true);
+    assert.equal(listed.clients, 0);
+    assert.equal(listed.pid, mid1.run.pid);
+    assert.ok(listed.eventSeq >= 2);
+    assert.equal(listed.lastActivityAt, silentActivityAt);
+
+    // Resume SSE stream from after the initial events (?after=mid1.run.eventSeq) and release the child: receives only subsequent events without duplicates
+    const resumedPromise = fetch(`${BASE}/api/runs/${runId}/events?token=${token}&after=${mid1.run.eventSeq}`).then(r => r.text());
+    writeFileSync(releaseFile, 'ok\n', 'utf8');
+    const resumedText = await resumedPromise;
+    const resumedEvents = resumedText.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+    assert.ok(!resumedEvents.some(e => e.type === 'bridge' && e.subtype === 'spawned'), 'already-seen spawned event must not replay');
+    assert.ok(!resumedEvents.some(e => e.type === 'system' && e.subtype === 'init'), 'already-seen init event must not replay');
+    assert.ok(resumedEvents.some(e => e.type === 'assistant'));
+    assert.equal(resumedEvents.at(-1).type, 'exit');
+    assert.equal(resumedEvents.at(-1).status, 'done');
+    assert.equal(resumedEvents.at(-1).isError, false);
+
+    const after = await (await api(`/api/runs/${runId}`)).json();
+    assert.equal(after.run.status, 'done');
+    assert.equal(after.run.alive, false);
+    assert.ok(Date.parse(after.run.lastActivityAt) > Date.parse(silentActivityAt), 'lastActivityAt advances when child resumes output');
+  } finally {
+    rmSync(releaseFile, { force: true });
   }
-  assert.equal(mid1.ok, true);
-  assert.equal(mid1.run.status, 'running');
-  assert.equal(mid1.run.alive, true);
-  assert.equal(mid1.run.clients, 0);
-  assert.ok(Number.isInteger(mid1.run.pid) && mid1.run.pid > 0);
-  assert.ok(mid1.run.eventSeq >= 2);
-  const silentActivityAt = mid1.run.lastActivityAt;
-  assert.ok(Number.isFinite(Date.parse(silentActivityAt)));
-
-  // Still silent 120ms later: lastActivityAt has NOT moved, status is STILL running (never error), alive is STILL true
-  await new Promise(r => setTimeout(r, 120));
-  const mid2 = await (await api(`/api/runs/${runId}`)).json();
-  assert.equal(mid2.run.status, 'running');
-  assert.equal(mid2.run.alive, true);
-  assert.equal(mid2.run.lastActivityAt, silentActivityAt);
-  const listMid = await (await api('/api/runs?projectId=project-atlas&limit=5')).json();
-  const listed = listMid.runs.find(r => r.id === runId);
-  assert.ok(listed);
-  assert.equal(listed.status, 'running');
-  assert.equal(listed.alive, true);
-  assert.equal(listed.clients, 0);
-  assert.equal(listed.pid, mid1.run.pid);
-  assert.ok(listed.eventSeq >= 2);
-  assert.equal(listed.lastActivityAt, silentActivityAt);
-
-  // Resume SSE stream from after the initial events (?after=mid1.run.eventSeq): receives only subsequent events without duplicates
-  const resumedRes = await fetch(`${BASE}/api/runs/${runId}/events?token=${token}&after=${mid1.run.eventSeq}`);
-  const resumedText = await resumedRes.text();
-  const resumedEvents = resumedText.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
-  assert.ok(!resumedEvents.some(e => e.type === 'bridge' && e.subtype === 'spawned'), 'already-seen spawned event must not replay');
-  assert.ok(!resumedEvents.some(e => e.type === 'system' && e.subtype === 'init'), 'already-seen init event must not replay');
-  assert.ok(resumedEvents.some(e => e.type === 'assistant'));
-  assert.equal(resumedEvents.at(-1).type, 'exit');
-  assert.equal(resumedEvents.at(-1).status, 'done');
-  assert.equal(resumedEvents.at(-1).isError, false);
-
-  const after = await (await api(`/api/runs/${runId}`)).json();
-  assert.equal(after.run.status, 'done');
-  assert.equal(after.run.alive, false);
-  assert.ok(Date.parse(after.run.lastActivityAt) > Date.parse(silentActivityAt), 'lastActivityAt advances when child resumes output');
 });
 
 function parseSseFrames(raw) {
@@ -1376,14 +1384,15 @@ test('regression: over 30 server runner workspace writes preserve earlier saved 
   const dir = tmp('squad-snaps-'); extraDirs.push(dir);
   let b = await startBridge(dir);
   try {
-    // Build 14 features so one sprint + approvals executes >40 server `mutateProject` writes (3 + 14 * 3 = 45 writes).
-    const count = 14;
+    // Build 6 three-step features so one sprint + approvals executes >40 server `mutateProject` writes (3 + 6 * 7 = 45 writes) with only 6 worktrees.
+    const count = 6;
+    const roles = ['FRONTEND', 'BACKEND', 'QA'];
     const planItems = [];
     const features = [];
     for (let i = 1; i <= count; i++) {
       const key = `F${String(i).padStart(2, '0')}`;
-      const role = i % 3 === 1 ? 'FRONTEND' : i % 3 === 2 ? 'BACKEND' : 'QA';
-      planItems.push({ feature: key, route: [role] });
+      const route = [roles[(i - 1) % 3], roles[i % 3], roles[(i + 1) % 3]];
+      planItems.push({ feature: key, route });
       features.push({
         id: `sv-${i}`,
         key,
@@ -1476,7 +1485,7 @@ test('regression: over 30 server runner workspace writes preserve earlier saved 
     await waitFor(async () => {
       const snap = await (await b.api('/api/runner')).json();
       return !(snap.runners || []).some(r => r.projectId === 'p7');
-    }, 30000);
+    }, 90000);
 
     for (let i = 1; i <= count; i++) {
       const app = await b.api(`/api/projects/p7/features/sv-${i}/approve`, { method: 'POST', body: '{}' });
@@ -1776,8 +1785,8 @@ test('regression: partially removed conflict markers (deleting only <<<<<<< or >
       briefing: `Partial marker protection.\nFAKE_PLAN:${planJson}`,
       concurrency: 2,
       features: [
-        { id: 'm1', key: 'F01', title: 'Doc Main', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Write doc.\nWORKTREE_WRITE:shared/doc.txt=from-main', criteria: 'Writes doc.', outputs: [] },
-        { id: 'm2', key: 'F02', title: 'Doc Feat', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Write doc.\nWORKTREE_WRITE:shared/doc.txt=from-feature', criteria: 'Writes doc.', outputs: [] },
+        { id: 'm1', key: 'F01', title: 'Doc Main', scope: 'frontend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['fe-1'], dependencies: ['f-setup'], description: 'Write doc.\nWORKTREE_WRITE:shared/doc.txt=from-main\nWORKTREE_WRITE:shared/headings.md=Main Heading\\n=======\\nmain-body', criteria: 'Writes doc.', outputs: [] },
+        { id: 'm2', key: 'F02', title: 'Doc Feat', scope: 'backend', priority: 'P1', sprintId: 'sp-1', status: 'ready', step: 0, route: ['be-1'], dependencies: ['f-setup'], description: 'Write doc.\nWORKTREE_WRITE:shared/doc.txt=from-feature\nWORKTREE_WRITE:shared/headings.md=Feature Heading\\n=======\\nfeature-body', criteria: 'Writes doc.', outputs: [] },
       ],
     });
     const fileOnlyTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
@@ -1834,12 +1843,12 @@ test('regression: partially removed conflict markers (deleting only <<<<<<< or >
     assert.equal(m2After2.status, 'ready', 'leftover <<<<<<< marker must fail the rework step');
     assert.equal(m2After2.outputs.at(-1)?.error, true);
 
-    // 3) Restore full conflict block then delete BOTH `<<<<<<<` and `>>>>>>>` (leaving lone `=======`): must also fail and block approval!
+    // 3) Restore full conflict block then delete BOTH `<<<<<<<` and `>>>>>>>` (leaving lone conflict `=======` in both doc.txt and headings.md): must fail and block approval!
     writeFileSync(path.join(wt2Dir, 'shared', 'doc.txt'), '<<<<<<< HEAD\nfrom-feature\n=======\nfrom-main\n>>>>>>> main\n', 'utf8');
     const forcedMid = structuredClone(wsInfo2.workspace);
     forcedMid.projects[0].features.find(f => f.id === 'm2').status = 'review';
     assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo2.rev)}`, { method: 'PUT', body: JSON.stringify(forcedMid) })).json()).ok, true);
-    assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Strip outer markers leaving separator.\nWORKTREE_STRIP_BOTH:shared/doc.txt', step: 0 }) })).status, 200);
+    assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Strip outer markers leaving separator.\nWORKTREE_STRIP_BOTH:shared/doc.txt\nWORKTREE_STRIP_BOTH:shared/headings.md', step: 0 }) })).status, 200);
     assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'feature', featureId: 'm2' }) })).status, 201);
     await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
     assert.equal((await b.api('/api/runner/p11/approve', { method: 'POST', body: '{}' })).status, 200);
@@ -1849,6 +1858,8 @@ test('regression: partially removed conflict markers (deleting only <<<<<<< or >
     const m2After3 = wsInfo3.workspace.projects[0].features.find(f => f.id === 'm2');
     assert.equal(m2After3.status, 'ready', 'lone ======= separator must fail the rework step');
     assert.equal(m2After3.outputs.at(-1)?.error, true);
+    assert.match(m2After3.outputs.at(-1)?.text || '', /shared\/doc\.txt/);
+    assert.match(m2After3.outputs.at(-1)?.text || '', /shared\/headings\.md/);
     const loneSepDisk = readFileSync(path.join(wt2Dir, 'shared', 'doc.txt'), 'utf8');
     assert.equal(loneSepDisk.includes('<<<<<<<') || loneSepDisk.includes('>>>>>>>'), false);
     assert.equal(loneSepDisk.includes('======='), true);
@@ -1858,8 +1869,14 @@ test('regression: partially removed conflict markers (deleting only <<<<<<< or >
     assert.equal((await (await b.api(`/api/workspace?base=${encodeURIComponent(wsInfo3.rev)}`, { method: 'PUT', body: JSON.stringify(forced3) })).json()).ok, true);
     assert.equal((await b.api('/api/projects/p11/features/m2/approve', { method: 'POST', body: '{}' })).status, 409);
 
-    // 4) Cleanly remove all conflict markers -> commits merge and approves (200)
-    assert.equal((await b.api('/api/projects/p11/features/m2/rework', { method: 'POST', body: JSON.stringify({ notes: 'Clean resolution.\nWORKTREE_RESOLVE:shared/doc.txt=from-main+from-feature', step: 0 }) })).status, 200);
+    // 4) Cleanly remove conflict markers while keeping BOTH sides' Markdown setext `=======` headings -> commits merge and approves (200)
+    assert.equal((await b.api('/api/projects/p11/features/m2/rework', {
+      method: 'POST',
+      body: JSON.stringify({
+        notes: 'Clean resolution keeping both setext headings.\nWORKTREE_RESOLVE:shared/doc.txt=from-main+from-feature\nWORKTREE_RESOLVE:shared/headings.md=Main Heading\\n=======\\nmain-body\\n\\nFeature Heading\\n=======\\nfeature-body',
+        step: 0,
+      }),
+    })).status, 200);
     assert.equal((await b.api('/api/runner/start', { method: 'POST', body: JSON.stringify({ projectId: 'p11', kind: 'feature', featureId: 'm2' }) })).status, 201);
     await waitFor(async () => (await (await b.api('/api/runner')).json()).runners?.find(r => r.projectId === 'p11')?.phase === 'awaiting');
     assert.equal((await b.api('/api/runner/p11/approve', { method: 'POST', body: '{}' })).status, 200);
@@ -1868,6 +1885,10 @@ test('regression: partially removed conflict markers (deleting only <<<<<<< or >
     const finalApprove = await b.api('/api/projects/p11/features/m2/approve', { method: 'POST', body: '{}' });
     assert.equal(finalApprove.status, 200, await finalApprove.clone().text());
     assert.equal(readFileSync(path.join(mainDir, 'shared', 'doc.txt'), 'utf8').trim(), 'from-main+from-feature');
+    assert.equal(
+      readFileSync(path.join(mainDir, 'shared', 'headings.md'), 'utf8').trim(),
+      'Main Heading\n=======\nmain-body\n\nFeature Heading\n=======\nfeature-body'
+    );
   } finally {
     await b.stop();
   }

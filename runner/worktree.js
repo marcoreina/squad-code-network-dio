@@ -203,7 +203,7 @@ function countSeparatorLines(text) {
 
 /**
  * Stricter check for files that were unmerged: rejects any remaining `<<<<<<<`, `|||||||`, or `>>>>>>>` line,
- * plus any `=======` separator line beyond what already existed in either merge parent (`allowedSeparators`).
+ * plus any `=======` separator line beyond the combined 3-way parent count (`allowedSeparators`).
  */
 function hasUnmergedMarkerLine(text, allowedSeparators = 0) {
   let separators = 0;
@@ -315,18 +315,27 @@ async function isNonTextMergePath(rel, stages, cwd, projectsDir) {
   return false;
 }
 
-async function maxParentSeparators(rel, stages, inMerge, cwd, projectsDir) {
-  let maxSep = 0;
-  const specs = stages?.['2'] || stages?.['3']
-    ? [stages['2']?.hash, stages['3']?.hash].filter(Boolean).map(h => ['cat-file', 'blob', h])
-    : inMerge
-    ? [['show', `HEAD:${rel}`], ['show', `MERGE_HEAD:${rel}`]]
-    : [];
-  for (const args of specs) {
+async function allowedParentSeparators(rel, stages, inMerge, cwd, projectsDir) {
+  const countSpec = async args => {
+    if (!args) return 0;
     const res = await execGit(args, { cwd, projectsDir, timeout: 5000 });
-    if (res.ok) maxSep = Math.max(maxSep, countSeparatorLines(res.stdout));
+    return res.ok ? countSeparatorLines(res.stdout) : 0;
+  };
+  let base = 0;
+  let ours = 0;
+  let theirs = 0;
+  if (stages?.['2'] || stages?.['3']) {
+    base = await countSpec(stages['1']?.hash ? ['cat-file', 'blob', stages['1'].hash] : null);
+    ours = await countSpec(stages['2']?.hash ? ['cat-file', 'blob', stages['2'].hash] : null);
+    theirs = await countSpec(stages['3']?.hash ? ['cat-file', 'blob', stages['3'].hash] : null);
+  } else if (inMerge) {
+    const mb = await execGit(['merge-base', 'HEAD', 'MERGE_HEAD'], { cwd, projectsDir, timeout: 5000 });
+    const baseCommit = mb.ok ? mb.stdout.trim().split(/\s+/)[0] : '';
+    base = await countSpec(baseCommit ? ['show', `${baseCommit}:${rel}`] : null);
+    ours = await countSpec(['show', `HEAD:${rel}`]);
+    theirs = await countSpec(['show', `MERGE_HEAD:${rel}`]);
   }
-  return maxSep;
+  return Math.max(ours, theirs, ours + theirs - base);
 }
 
 /**
@@ -364,7 +373,7 @@ async function inspectWorktreeConflicts(cwd, projectsDir) {
     let hasMarker = false;
     if (wasUnmerged.has(rel)) {
       const allowedSep = countSeparatorLines(text) > 0
-        ? await maxParentSeparators(rel, unmergedMap.get(rel), inMerge, cwd, projectsDir)
+        ? await allowedParentSeparators(rel, unmergedMap.get(rel), inMerge, cwd, projectsDir)
         : 0;
       hasMarker = hasUnmergedMarkerLine(text, allowedSep) || hasConflictMarkers(text);
     } else {
