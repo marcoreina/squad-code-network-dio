@@ -1886,7 +1886,7 @@ test('regression: partially removed conflict markers (deleting only <<<<<<< or >
     assert.equal(finalApprove.status, 200, await finalApprove.clone().text());
     assert.equal(readFileSync(path.join(mainDir, 'shared', 'doc.txt'), 'utf8').trim(), 'from-main+from-feature');
     assert.equal(
-      readFileSync(path.join(mainDir, 'shared', 'headings.md'), 'utf8').trim(),
+      readFileSync(path.join(mainDir, 'shared', 'headings.md'), 'utf8').replace(/\r\n/g, '\n').trim(),
       'Main Heading\n=======\nmain-body\n\nFeature Heading\n=======\nfeature-body'
     );
   } finally {
